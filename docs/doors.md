@@ -163,14 +163,14 @@ after it has left the second room, and the room between is re-checked once its l
 stays on when:
 
 - the agent is in it: its tracked room, or the side of this doorway it has just come in by;
-- another NPC is tracked in it (`Keeping room 'X' loaded: <name> is in it`);
-- the player's room is it;
+- the player or an active, living NPC tracks it or is inside its detection volume;
 - the player is outside on a spacewalk (`SpaceStation.OnStationExit` shows every room then);
 - a mod keeps it ([a-kept-room-stays-loaded](invariants.md#a-kept-room-stays-loaded));
 - any other doorway into it has an open door, or no door;
 - that doorway is one the game keeps loaded on both sides (`optimize` off, as at the docking airlock).
 
 The side test only counts while the tracked room is one of this doorway's two rooms (§2).
+The game's door optimizer also checks occupancy before switching a room off.
 
 A room it leaves with the door open stays on until someone shuts that door, as for the player. Ship
 rooms are never switched off this way: they have no doorway sensors. A room an agent never walks out

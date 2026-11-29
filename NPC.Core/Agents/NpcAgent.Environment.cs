@@ -368,10 +368,9 @@ namespace NPC.Core.Agents
         {
             // The forced room's listener would switch it straight back on - any NPC's.
             if (room == forcedRoom || room == currentRoomRef) return "the NPC is still tracked in it";
-            if (NpcRegistry.OtherTrackedIn(room, this) is { } other) return other.Name + " is in it";
+            if (NpcRooms.DoorOccupant(room) is { } occupant) return occupant;
 
             Player? pilot = NpcPlayer.Pilot;
-            if (pilot != null && pilot.CurrentRoom == room) return "you are in it";
             // SpaceStation.OnStationExit switches every room on for the view from outside.
             if (pilot != null && IsPlayerInSpace(pilot)) return "you are outside";
             // docs/invariants.md#a-kept-room-stays-loaded

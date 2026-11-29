@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Space;
 
 namespace NPC.Core.World
 {
@@ -59,11 +60,12 @@ namespace NPC.Core.World
         /// <summary>
         /// From the SetContentEnabled prefix: false refuses a switch-off.
         /// </summary>
-        internal static bool AllowSwitch(Room room, bool state)
+        internal static bool AllowSwitch(Room room, bool state, bool doorOptimization)
         {
-            if (state || Keepers.Count == 0 || room == null) return true;
+            if (state || room == null) return true;
 
-            string? reason = ReasonToKeep(room);
+            string? reason = doorOptimization ? DoorOccupant(room) : null;
+            reason ??= ReasonToKeep(room);
             if (reason == null) return true;
 
             if (Logged.Add(room.GetEntityId()))
@@ -72,6 +74,21 @@ namespace NPC.Core.World
                                    " (logged once per room)");
             }
             return false;
+        }
+
+        internal static string? DoorOccupant(Room room)
+        {
+            Player? player = NpcPlayer.Pilot;
+            if (player != null && (player.CurrentRoom == room || room.Contains(player.transform.position)))
+                return "you are in it";
+
+            foreach (INpc npc in NpcRegistry.Snapshot())
+            {
+                if (NpcRegistry.IsGone(npc) || !npc.IsActive || npc.IsDead) continue;
+
+                if (npc.TracksRoom(room) || room.Contains(npc.Transform.position)) return npc.Name + " is in it";
+            }
+            return null;
         }
     }
 }

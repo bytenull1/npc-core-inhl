@@ -149,6 +149,9 @@ namespace NPC.Core
             [ThreadStatic]
             private static Player? _keepRoomFor;
 
+            [ThreadStatic]
+            private static bool _optimizingDoorRooms;
+
             [HarmonyPatch(typeof(EntryDetector), "ClaimContents")]
             [HarmonyPrefix]
             public static void EntryDetector_ClaimContents_Prefix(EntryDetector __instance, out Player? __state)
@@ -156,7 +159,11 @@ namespace NPC.Core
                 __state = _keepRoomFor;
                 try
                 {
-                    if (ClosedAwayFromPlayer(__instance, out _, out Player? player)) _keepRoomFor = player;
+                    if (ClosedAwayFromPlayer(__instance, out _, out Player? player) ||
+                        PlayerBetweenDoorRooms(__instance, player))
+                    {
+                        _keepRoomFor = player;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -171,6 +178,42 @@ namespace NPC.Core
             [HarmonyPatch(typeof(Player), nameof(Player.SetCurrentRoom))]
             [HarmonyPrefix]
             public static bool Player_SetCurrentRoom_Prefix(Player __instance) => !ReferenceEquals(__instance, _keepRoomFor);
+
+            [HarmonyPatch(typeof(EntryDetector), "Optimize")]
+            [HarmonyPrefix]
+            public static bool EntryDetector_Optimize_Prefix(EntryDetector __instance, out bool __state)
+            {
+                __state = _optimizingDoorRooms;
+                _optimizingDoorRooms = true;
+                try
+                {
+                    // The closer releases both sides after the game's item and furniture claims.
+                    return !ClosedAwayFromPlayer(__instance, out _, out _);
+                }
+                catch (Exception ex)
+                {
+                    Failed(ex);
+                    return true;
+                }
+            }
+
+            [HarmonyPatch(typeof(EntryDetector), "Optimize")]
+            [HarmonyFinalizer]
+            public static void EntryDetector_Optimize_Finalizer(bool __state) => _optimizingDoorRooms = __state;
+
+            internal static bool OptimizingDoorRooms => _optimizingDoorRooms;
+
+            private static bool PlayerBetweenDoorRooms(EntryDetector detector, Player? player)
+            {
+                if (player == null) return false;
+
+                NpcDoors.RoomsOf(detector, out Room? inner, out Room? outer);
+                if (inner == null || outer == null || (player.CurrentRoom != inner && player.CurrentRoom != outer))
+                    return false;
+
+                Vector3 position = player.transform.position;
+                return inner.Contains(position) && outer.Contains(position);
+            }
 
             [HarmonyPatch(typeof(EntryDetector), "ClaimContents")]
             [HarmonyPostfix]
@@ -247,7 +290,7 @@ namespace NPC.Core
             {
                 try
                 {
-                    return NpcRooms.AllowSwitch(__instance, state);
+                    return NpcRooms.AllowSwitch(__instance, state, Doors.OptimizingDoorRooms);
                 }
                 catch (Exception ex)
                 {

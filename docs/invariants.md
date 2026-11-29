@@ -774,15 +774,17 @@ open the doors to every NPC for a second.
 
 ### npc-closes-must-not-move-the-player
 
-**Rule.** A door an NPC closes away from the player must not reassign the player's current room.
-The door still claims items and furniture. The closer releases unneeded rooms after the game
-finishes its optimization.
+**Rule.** A door an NPC closes away from the player preserves the player's tracked room.
+A close also preserves that room when the player is inside both doorway rooms and tracks one of
+them. The door still claims items and furniture. For a close away from the player, the NPC takes
+over room optimization.
 
 **Why.** The two room volumes can overlap. The last room to claim the player would otherwise win
 even if the player stayed on the same side of the door.
 
-**Enforced in.** `Patches.Doors` scopes the guard on `Player.SetCurrentRoom` to
-`EntryDetector.ClaimContents`, gated on `NpcDoors.WasClosedByNpc` and `PlayerAtDoorwayRadius`.
+**Enforced in.** `Patches.Doors` scopes the player guard to `EntryDetector.ClaimContents`.
+It scopes the room guard to `EntryDetector.Optimize` and skips the game's optimization for NPC
+closes away from the player.
 
 ### pending-closes-are-a-list
 
@@ -884,7 +886,8 @@ rooms off only as the game does when the player fully leaves one: once a door it
 closing, away from the player, **both** rooms that doorway joins go off, whoever switched them on.
 A room stays on while any active NPC or the player is in it, while the player is outside, while a mod
 keeps it ([a-kept-room-stays-loaded](#a-kept-room-stays-loaded)), or while another open door looks into
-it. An agent's room is its tracked room. The release is done by the agent that shut the door, and
+it. For occupancy, count both the tracked room and the room detection volume containing the
+player or an active, living NPC. The release is done by the agent that shut the door, and
 `EntryDetector`'s side test may only overrule its tracked room for the two rooms of its own doorway.
 Never across a doorway the game keeps loaded (`optimize` off).
 
@@ -892,8 +895,8 @@ Never across a doorway the game keeps loaded (`optimize` off).
 - It used to load both rooms at every doorway within 3.5 m, open or shut, and switch none of them
   off. A walk down a corridor left every side room loaded. The game kept running them and saved them
   as loaded (`Room.Data.enabled`), so every load brought them back.
-- The game's own unload on that close never runs, because an NPC's close away from the player is
-  hidden from `EntryDetector` ([npc-closes-must-not-move-the-player](#npc-closes-must-not-move-the-player)).
+- A doorway keeps the last player it detected. Using that player's tracked room alone can switch off
+  an occupied room after a close ([npc-closes-must-not-move-the-player](#npc-closes-must-not-move-the-player)).
 - "Only rooms the NPC loaded" is no test: a room restored from a save is nobody's.
 - "Only the room it left, by the side test" failed twice:
   - A late close was judged from a third room. The YardCryo door's plane puts most of YardHallway on
@@ -901,7 +904,7 @@ Never across a doorway the game keeps loaded (`optimize` off).
   - A room kept for a door still closing was never looked at again.
 
 **Enforced in.** `NpcAgent.UpdateRoomTracking`, `LoadRoom`, `ReleaseRoomsAt` / `ReleaseRoom` /
-`ReasonToKeepLoaded` (with `NpcRegistry.OtherTrackedIn` and `NpcRooms.ReasonToKeep`),
+`ReasonToKeepLoaded` (with `NpcRooms.DoorOccupant` and `NpcRooms.ReasonToKeep`),
 `LoadRoomsAroundGate`, `SetForcedRoom`; the `EntryDetector` postfix, which finds the closer through
 `NpcDoors.WasClosedByNpc` and calls its `INpcDoorUser.OnDoorClosedAway`.
 

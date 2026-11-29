@@ -24,7 +24,8 @@ namespace NPC.Core
             {
                 foreach (string line in NavProbe.DescribeGates()) NpcConsole.Print(line);
             });
-            NpcConsole.Register(Owner, "npc_node", Node);
+            NpcConsole.Register(Owner, "npc_node", Node, "<subcommand>",
+                ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork"]);
             NpcConsole.Register(Owner, "node_editor", delegate
             {
                 NodeEditor? editor = NpcCorePlugin.NodeEditor;
@@ -56,7 +57,7 @@ namespace NPC.Core
                                  (NpcLog.Level == 0 ? " (quiet)" :
                                   NpcLog.Level == 1 ? " (normal)" :
                                   NpcLog.Level == 2 ? " (thinking)" : " (obstacle)"));
-            });
+            }, "<0-3>", ["0", "1", "2", "3"]);
 
             // Debug only, and deliberately not persisted: docs/reference.md#2-console-commands
             NpcConsole.Register(Owner, "ai_disable", delegate (string[] args)
@@ -81,13 +82,13 @@ namespace NPC.Core
 
                 NpcMonster.Apply();
                 NpcConsole.Print("AI: " + NpcMonster.Describe());
-            });
+            }, "[npc|monster|all] [on|off]", ["npc", "monster", "all", "buddy"]);
             NpcConsole.Register(Owner, "ai_notarget", delegate (string[] args)
             {
                 NpcMonster.NoTarget = NpcConsole.Toggle(args, 0, NpcMonster.NoTarget);
                 NpcMonster.Apply();
                 NpcConsole.Print("AI: " + NpcMonster.Describe());
-            });
+            }, "[on|off]", ["on", "off"]);
         }
 
         private static void Node(string[] args)

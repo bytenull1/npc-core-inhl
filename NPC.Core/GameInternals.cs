@@ -136,12 +136,27 @@ namespace NPC.Core
         }
 
         /// <summary>
-        /// ConsoleMenu: the private command dictionary and console print method.
+        /// ConsoleMenu: command, suggestion and output access.
         /// </summary>
         internal static class ConsoleMenuAccess
         {
             private static readonly MethodInfo? PrintMethod = Method(typeof(ConsoleMenu), "Print", [typeof(string)], "console command output");
             private static readonly FieldInfo? Commands = Field<Dictionary<string, Action<string[]>>>(typeof(ConsoleMenu), "commands", "console command registration");
+            private static readonly FieldInfo? Usages = Field<Dictionary<string, string>>(
+                typeof(ConsoleMenu), "usages", "console usage hints");
+            private static readonly FieldInfo? ArgumentValues = Field<Dictionary<string, Func<IEnumerable<string>>>>(
+                typeof(ConsoleMenu), "argumentValues", "console argument completion");
+
+            internal static void SetCompletion(ConsoleMenu? console, string name, string? usage,
+                IEnumerable<string>? firstArguments)
+            {
+                if (!string.IsNullOrEmpty(usage) && Get<Dictionary<string, string>>(Usages, console) is { } usages)
+                    usages[name] = usage;
+
+                if (firstArguments != null &&
+                    Get<Dictionary<string, Func<IEnumerable<string>>>>(ArgumentValues, console) is { } arguments)
+                    arguments[name] = () => firstArguments;
+            }
 
             internal static void Print(ConsoleMenu? console, string text)
             {

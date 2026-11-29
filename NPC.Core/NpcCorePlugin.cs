@@ -14,6 +14,8 @@ using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// NPC.Core - the shared library NPC mods for Isolated Inhale build on. One copy serves every mod:
     /// depend on it with <c>[BepInDependency(NpcCorePlugin.Guid, NpcCorePlugin.Version)]</c>, never ship it

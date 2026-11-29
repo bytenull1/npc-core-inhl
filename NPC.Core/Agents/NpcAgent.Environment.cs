@@ -8,6 +8,8 @@ using UnityEngine;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Room tracking and content loading, floor plane tracking, environment and space protection, atmosphere damage, Breathless catch and death.
     /// </summary>
@@ -59,7 +61,7 @@ namespace NPC.Core.Agents
         /// How near a doorway the NPC must be for room tracking to consult it.
         /// </summary>
         private const float DoorwaySideRadius = 3.5f;
-        private readonly Dictionary<int, float> roomLoadLoggedAt = [];
+        private readonly Dictionary<EntityId, float> roomLoadLoggedAt = [];
         private static readonly HashSet<Room> LoadedRoomSet = [];
 
         private static readonly WaitForSeconds CatchReleaseDelay = new(1.5f);
@@ -401,7 +403,7 @@ namespace NPC.Core.Agents
         {
             if (NpcLog.Level < 1) return;
 
-            int id = room.GetInstanceID();
+            EntityId id = room.GetEntityId();
             if (roomLoadLoggedAt.TryGetValue(id, out float last) && Time.time - last < RoomLoadLogCooldown) return;
 
             roomLoadLoggedAt[id] = Time.time;
@@ -1160,7 +1162,7 @@ namespace NPC.Core.Agents
             if (cachedEnvironments != null && Time.time < environmentsRefreshAt) return;
             if (!SceneScan.MayRescan(cachedEnvironments == null)) return;
 
-            cachedEnvironments = [.. FindObjectsOfType<Environment>()];
+            cachedEnvironments = [.. FindObjectsByType<Environment>()];
             environmentsRefreshAt = Time.time + 5f;
         }
     }

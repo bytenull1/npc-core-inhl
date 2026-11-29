@@ -79,7 +79,7 @@ skipped; the other mods' handlers still run.
 |---|---|
 | `Tick` | every `GameManager.FixedUpdate`: exactly while a game scene is loaded |
 | `GameStarting(newGame)` | `GameManager.Start`, before the game wakes the player; `newGame` is the game's own test ([game-model.md](game-model.md#a-new-game)) |
-| `SaveLoaded(saveName)` | `SceneLoader.LoadGame` accepted a save; read your sidecar here, act once the scene is ready |
+| `SaveLoaded(saveName)` | Before `GameManager.Start` wakes the player, after the loader has assigned the accepted save. Read your sidecar here and apply it once the scene is ready |
 | `WorldReset` | a new scene is coming, before either of the two above: drop your scene caches |
 
 ---
@@ -161,7 +161,7 @@ except, margin)` and `SellStationClearance` keep an NPC out of sell station pens
 
 | Member | Use |
 |---|---|
-| `NpcPlayer.Pilot`, `Controller` | the player and its `CharacterController`; null outside a game scene |
+| `NpcPlayer.Pilot`, `Controller` | the local player and its `CharacterController`, including outside the pilot seat |
 | `NpcPlayer.FootstepEvents()` | the player's step sounds, for `NpcBody.FootstepEvents` |
 | `NpcCorpse` | add it to a loose ragdoll and call `Init(npc, rigidbody)`: the player can carry it, as they carry the helper robot's |
 | `INpcLifeform` | implement it and the lifecare terminal shows your NPC while `ShowsOnLifecare`; `IsAboardPlayerShip()` from the floor, `TrackedRoomName` for the log ([lifecare.md](lifecare.md)) |
@@ -243,9 +243,9 @@ Mods must not duplicate these, or two copies of the same state fight:
 - the game's Interact key for NPCs, and the input handover to the UI
   ([one-interact-owner](invariants.md#one-interact-owner));
 - the sidecar extension `npccore`;
-- the Harmony patches on `GameManager.FixedUpdate` and `Start`, `SceneLoader.LoadGame`,
+- the Harmony patches on `GameManager.FixedUpdate` and `Start`,
   `ConsoleMenu.Init`, `EntryDetector.ClaimContents`, `Player.SetCurrentRoom`, `Gate.FailClose`, `Room.SetContentEnabled`,
-  `SaveParser.WriteSaveFile` / `DeleteSaveFile` / `ClearSaveFiles` / `SyncSavePreviews`,
+  `SaveParser.WriteSaveFile` / `DeleteSaveFile` / `ClearSaveFiles` / `SyncSavePreviews(SaveData)`,
   `BreathlessController.PlayerEntered` / `DetectItem`, `BreathlessAggressor.DetectItem`,
   `LifecareDisplay.UpdatePlayerIcon` / `UpdateLifeformsCount`, `HidingSpot.Interact`, `Docker.Undock`,
   `ShipEditor.DestroyRoomSafely` and `SpaceShip.SetContentEnabled`

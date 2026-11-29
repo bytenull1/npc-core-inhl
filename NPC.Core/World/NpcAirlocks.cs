@@ -30,7 +30,7 @@ namespace NPC.Core.World
             if (!SceneScan.MayRescan(Listening.Count == 0)) return;
 
             _rescanAt = Time.time + RescanSeconds;
-            foreach (Airlock airlock in Object.FindObjectsOfType<Airlock>(true))
+            foreach (Airlock airlock in Object.FindObjectsByType<Airlock>(FindObjectsInactive.Include))
             {
                 if (airlock == null || Listening.ContainsKey(airlock)) continue;
 

@@ -1,7 +1,7 @@
 # NPC.Core
 
-A shared library for NPC mods of *Isolated Inhale* 0.9.0 (Mono, BepInEx 5). The game has no navmesh and no NPC
-navigation; NPC.Core provides it, and keeps several NPC mods from getting in each other's way.
+A shared library for NPC mods of *Isolated Inhale* 0.9.0 (Mono, BepInEx 5). NPC.Core provides
+navigation for modded NPCs and coordinates the state their mods share.
 
 - **Navigation:** a hand-placed station graph, shipped ready-made, with A* for stairs, decks and
   doors. Editor-built ships use local movement.
@@ -28,6 +28,16 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 1. Install **[BepInEx 5](https://github.com/BepInEx/BepInEx/releases)** for Isolated Inhale (Windows x64, Linux x64 or macOS universal).
 2. Put `NPC.Core.dll` into `BepInEx/plugins/`, next to the NPC mods that use it. One copy serves them all.
 3. Launch the game (on Linux and macOS, through `run_bepinex.sh`). The configuration file is `BepInEx/config/com.bytenull1.npccore.cfg`.
+
+On Windows with 0.9.0 dev build 6, set the following entries in `BepInEx/config/BepInEx.cfg`.
+`SceneLoader.Awake` starts BepInEx after Unity's assembly reload.
+
+```ini
+[Preloader.Entrypoint]
+Assembly = Assembly-CSharp.dll
+Type = SceneLoader
+Method = Awake
+```
 
 Coming from YourBuddy 1.0.x: your own nav graph and editor keys are carried over on first start.
 

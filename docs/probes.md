@@ -20,7 +20,7 @@ as solid. Nothing else may raycast for navigation - [one-probe-basis](invariants
 | `DistanceToSegment(p, a, b)` | 3D point-to-segment distance |
 | `IsDoorGeometryNearOpenGate(collider, hitPoint)` | should whisker steering push through this |
 | `ProbeLayers` | layers the walker's body collides with; an agent's own body probes use `BodyMaskFor` of its controller's layer ([probe-what-the-body-collides-with](invariants.md#probe-what-the-body-collides-with)) |
-| `Gates` | cached gate list - use it instead of `FindObjectsOfType` |
+| `Gates` | cached gate list - use it instead of a scene-wide search |
 | `SegmentCrossesGate(gate, a, b, pad)` | does this stretch pass *through* that gate |
 | `InvalidateGates()` | force a gate rescan |
 | `DescribeGates()` | one line per gate: its carve-out and why |

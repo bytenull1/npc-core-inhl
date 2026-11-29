@@ -1,10 +1,11 @@
-using NPC.Core.Navigation;
 using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
-    /// Whole-scene FindObjectsOfType sweeps cost milliseconds each, so they are budgeted here.
+    /// Whole-scene searches cost milliseconds each, so they are budgeted here.
     /// docs/invariants.md#scene-sweeps-are-budgeted
     /// </summary>
     public static class SceneScan
@@ -71,7 +72,7 @@ namespace NPC.Core
         internal static bool SweptThisFrame => _rescanFrame == Time.frameCount || _arrayFrame == Time.frameCount;
 
         /// <summary>
-        /// FindObjectsOfType, swept once per frame: a decision's Count and the winner's TryStart share it.
+        /// One sweep per frame, shared by a decision's Count and the winner's TryStart.
         /// Read only. docs/invariants.md#scene-sweeps-are-budgeted
         /// </summary>
         public static T[] ThisFrame<T>() where T : Object => FrameArray<T>.Get();
@@ -85,7 +86,7 @@ namespace NPC.Core
             {
                 if (_frame == Time.frameCount) return _items;
 
-                _items = Object.FindObjectsOfType<T>();
+                _items = Object.FindObjectsByType<T>();
                 _frame = Time.frameCount;
                 _arrayFrame = _frame;
                 return _items;

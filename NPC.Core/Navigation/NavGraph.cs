@@ -1252,7 +1252,7 @@ namespace NPC.Core.Navigation
 
             SpaceObjects.Clear();
             SpaceObjectNames.Clear();
-            SpaceObjects.AddRange(UnityEngine.Object.FindObjectsOfType<SpaceObject>());
+            SpaceObjects.AddRange(UnityEngine.Object.FindObjectsByType<SpaceObject>());
             // Read once, so the owner scan never touches `.name`:
             // docs/invariants.md#unity-name-reads-allocate
             foreach (SpaceObject so in SpaceObjects) SpaceObjectNames.Add(so == null ? null : so.gameObject.name);
@@ -1460,7 +1460,7 @@ namespace NPC.Core.Navigation
                 Transform child = rooms.GetChild(i);
                 if (!child.TryGetComponent(out CustomRoom room) || !room.Enabled) continue;
 
-                signature = signature * 31 + room.GetInstanceID();
+                signature = signature * 31 + room.GetEntityId().GetHashCode();
                 signature = signature * 31 + child.localPosition.GetHashCode();
                 signature = signature * 31 + child.localRotation.GetHashCode();
                 signature = signature * 31 + child.localScale.GetHashCode();

@@ -4,6 +4,8 @@ using static NPC.Core.Agents.ReachTask;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// A walk that ends by doing something at an object: plan to the nearest node with a probed straight
     /// walk to a stand point, then walk it into reach. docs/agent.md#6-walking-into-reach

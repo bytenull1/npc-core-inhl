@@ -272,8 +272,7 @@ own, which only `ai_disable` stops.
 **Neither override touches the save.** Both avoid `Breathless.Enabled` and `SetAggressive`, which
 write the player's save ([mod-state-never-enters-the-vanilla-save](invariants.md#mod-state-never-enters-the-vanilla-save)).
 They live in `NpcMonster` ([the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner)),
-are re-asserted every tick, and are cleared by a save load (`ResetOverrides`, from the `LoadGame`
-postfix), restoring the current monster first in case the load is refused.
+are re-asserted every tick, and are cleared when the loaded scene starts.
 
 ---
 

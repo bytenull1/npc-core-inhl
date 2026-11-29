@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace NPC.Core.World
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Which vessel the floor under a point belongs to. Tri-state on purpose:
     /// docs/invariants.md#aboard-is-answered-by-the-floor
@@ -93,7 +95,7 @@ namespace NPC.Core.World
 
             if (owner == NavGraph.WorldOwner) return gm.WorldObjects;
 
-            foreach (SpaceObject spaceObject in Object.FindObjectsOfType<SpaceObject>())
+            foreach (SpaceObject spaceObject in Object.FindObjectsByType<SpaceObject>())
             {
                 if (spaceObject == null || spaceObject.gameObject.name != owner) continue;
 

@@ -21,7 +21,7 @@ namespace NPC.Core
         public static event Action<bool>? GameStarting;
 
         /// <summary>
-        /// SceneLoader.LoadGame read a save: its name. Not raised when the game refused the file.
+        /// The accepted save's name, raised at GameManager.Start before GameStarting.
         /// </summary>
         public static event Action<string>? SaveLoaded;
 

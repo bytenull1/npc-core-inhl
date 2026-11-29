@@ -7,6 +7,8 @@ using Object = UnityEngine.Object;
 
 namespace NPC.Core.World
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// An NPC that opens and closes doors, told what the game did to a door it closed. Optional beside
     /// <see cref="INpc"/>. docs/doors.md
@@ -173,7 +175,7 @@ namespace NPC.Core.World
             _detectorsRead = lead == 0f;
 
             DetectorsByGate.Clear();
-            foreach (EntryDetector detector in Object.FindObjectsOfType<EntryDetector>(true))
+            foreach (EntryDetector detector in Object.FindObjectsByType<EntryDetector>(FindObjectsInactive.Include))
             {
                 if (detector.gameObject.activeInHierarchy) _detectors.Add(detector);
 
@@ -536,7 +538,7 @@ namespace NPC.Core.World
             if (_airlocks != null && Time.time + lead < _airlocksRefreshAt) return;
             if (!SceneScan.MayRescan(_airlocks == null)) return;
 
-            _airlocks = [.. Object.FindObjectsOfType<Airlock>()];
+            _airlocks = [.. Object.FindObjectsByType<Airlock>()];
             _airlocksRefreshAt = Time.time + SceneCacheTtl;
             _airlocksRead = lead == 0f;
             _airlockAndPinFills++;
@@ -568,7 +570,7 @@ namespace NPC.Core.World
             if (Time.time + lead < _passwordGatesRefreshAt || !SceneScan.MayRescan(_passwordGatesRefreshAt <= 0f)) return;
 
             PasswordGates.Clear();
-            foreach (DoorPinCode pin in Object.FindObjectsOfType<DoorPinCode>(true))
+            foreach (DoorPinCode pin in Object.FindObjectsByType<DoorPinCode>(FindObjectsInactive.Include))
             {
                 Gate? wired = GameInternals.DoorPinCodeAccess.GetWiredGate(pin);
                 if (wired != null) PasswordGates[wired] = pin;

@@ -76,7 +76,7 @@ namespace NPC.Core.Interaction
                 if (subscribedTo != null)
                 {
                     subscribedTo.OnInteract.AddListener(NpcInteraction.OnInteractPressed);
-                    NpcLog.Core.LogInfo($"[talk] Listening for Interact on InputHandler #{subscribedTo.GetInstanceID()}");
+                    NpcLog.Core.LogInfo($"[talk] Listening for Interact on InputHandler #{subscribedTo.GetEntityId()}");
                 }
             }
 

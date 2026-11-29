@@ -18,7 +18,7 @@ namespace NPC.Core.World
             if (item == null) return 0;
 
             int left = 0;
-            foreach (ItemDetector zone in Object.FindObjectsOfType<ItemDetector>(true))
+            foreach (ItemDetector zone in Object.FindObjectsByType<ItemDetector>(FindObjectsInactive.Include))
             {
                 if (zone != null && GameInternals.ItemDetectorAccess.Forget(zone, item)) left++;
             }

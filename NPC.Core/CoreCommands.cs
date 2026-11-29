@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// The console commands NPC.Core owns: the nav graph, the gate inventory, the node editor, the
     /// shared debug level and the AI overrides. docs/reference.md#2-console-commands

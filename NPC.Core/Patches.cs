@@ -15,6 +15,8 @@ using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Every Harmony patch NPC.Core applies, one nested class per feature, so a game update that breaks
     /// one target disables only that feature (NpcCorePlugin.ApplyPatches). Each game method is patched
@@ -68,7 +70,7 @@ namespace NPC.Core
             }
         }
 
-        [HarmonyPatch, Description("NpcEvents.GameStarting and the scene reset on a new game")]
+        [HarmonyPatch, Description("scene reset, NpcEvents.SaveLoaded and NpcEvents.GameStarting")]
         internal static class GameStart
         {
             /// <summary>
@@ -92,7 +94,14 @@ namespace NPC.Core
             private static void StartScene()
             {
                 SaveData? save = SceneLoader.Instance != null ? SceneLoader.Instance.SaveData : null;
+                NavProbe.InvalidateGates();
+                NpcMonster.ResetOverrides();
                 ResetScene();
+                if (save != null && !string.IsNullOrEmpty(save.fileName))
+                {
+                    NpcLog.Core.LogInfo($"[save] Starting scene for save '{save.fileName}'");
+                    NpcEvents.RaiseSaveLoaded(save.fileName);
+                }
                 NpcEvents.RaiseGameStarting(save is { worldTime: 0 });
             }
         }
@@ -109,50 +118,6 @@ namespace NPC.Core
             NpcMonster.ResetScene();
             NpcRegistry.ResetScene();
             NpcEvents.RaiseWorldReset();
-        }
-
-        [HarmonyPatch, Description("scene caches on a save load, NpcEvents.SaveLoaded")]
-        internal static class Load
-        {
-            /// <summary>
-            /// New scene: the 5 s gate caches may reference destroyed gates, and the debug overrides
-            /// belong to the last scene's monster.
-            /// </summary>
-            [HarmonyPatch(typeof(SceneLoader), "LoadGame")]
-            [HarmonyPostfix]
-            public static void SceneLoader_LoadGame_Postfix(string saveName)
-            {
-                try
-                {
-                    Loaded(saveName);
-                }
-                catch (Exception ex)
-                {
-                    Failed(ex);
-                }
-            }
-
-            private static void Loaded(string saveName)
-            {
-                NavProbe.InvalidateGates();
-                NpcMonster.ResetOverrides();
-                ResetScene();
-                NpcLog.Core.LogInfo($"[save] LoadGame('{saveName}') detected");
-                if (SceneLoader.Instance == null) return;
-
-                SaveData? data = SceneLoader.Instance.SaveData;
-                if (data == null)
-                {
-                    NpcLog.Core.LogWarning("[save] SaveData is null after load - save failed to load");
-                    return;
-                }
-                if (data.fileName != saveName)
-                {
-                    NpcLog.Core.LogWarning($"[save] Save name mismatch: requested '{saveName}', data holds '{data.fileName}'");
-                    return;
-                }
-                NpcEvents.RaiseSaveLoaded(saveName);
-            }
         }
 
         [HarmonyPatch, Description("console commands of every NPC mod")]
@@ -350,10 +315,9 @@ namespace NPC.Core
             }
 
             /// <summary>
-            /// Self-healing sweep for sidecars whose save vanished by some other route. Runs on menu open
-            /// and after every write, and touches nothing else.
+            /// Prune orphaned sidecars when the preview list is refreshed, including after a save write.
             /// </summary>
-            [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.SyncSavePreviews))]
+            [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.SyncSavePreviews), typeof(SaveData))]
             [HarmonyPostfix]
             public static void SaveParser_SyncSavePreviews_Postfix()
             {

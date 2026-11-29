@@ -9,8 +9,9 @@ Rules live in [invariants.md](invariants.md).
 
 ## 1. The model
 
-The game has no navmesh. Routing runs over a graph of **hand-placed** nodes (F8 editor, see
-[reference.md](reference.md#3-node-editor)).
+NPC.Core routes over its own graph of **hand-placed** nodes (F8 editor, see
+[reference.md](reference.md#3-node-editor)). In builds with a vanilla navigation graph,
+the Breathless uses it to choose patrol destinations and find routes toward the player.
 
 Every node has an `Owner`:
 

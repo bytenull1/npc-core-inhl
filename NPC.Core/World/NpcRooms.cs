@@ -22,7 +22,7 @@ namespace NPC.Core.World
     public static class NpcRooms
     {
         private static readonly List<IRoomKeeper> Keepers = [];
-        private static readonly HashSet<int> Logged = [];
+        private static readonly HashSet<UnityEngine.EntityId> Logged = [];
 
         public static void AddKeeper(IRoomKeeper keeper)
         {
@@ -66,7 +66,7 @@ namespace NPC.Core.World
             string? reason = ReasonToKeep(room);
             if (reason == null) return true;
 
-            if (Logged.Add(room.GetInstanceID()))
+            if (Logged.Add(room.GetEntityId()))
             {
                 NpcLog.Log.LogInfo("[world] Keeping room '" + room.gameObject.name + "' loaded: " + reason +
                                    " (logged once per room)");

@@ -51,6 +51,9 @@
     <Reference Include="$(GameManagedDir)\UnityEngine.CoreModule.dll">
       <Private>false</Private>
     </Reference>
+    <Reference Include="$(GameManagedDir)\UnityEngine.MathematicsModule.dll">
+      <Private>false</Private>
+    </Reference>
     <Reference Include="$(GameManagedDir)\UnityEngine.PhysicsModule.dll">
       <Private>false</Private>
     </Reference>

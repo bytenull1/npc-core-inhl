@@ -7,6 +7,8 @@ using Random = UnityEngine.Random;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// The walks a brain picks from (Pursue, Wander, Stay, SimpleAdvance, a committed plan) and A* route
     /// following: docs/agent.md#5-walks

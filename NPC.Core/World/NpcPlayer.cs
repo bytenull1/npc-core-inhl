@@ -16,14 +16,14 @@ namespace NPC.Core.World
         private static readonly List<Collider> PlayerColliders = [];
 
         /// <summary>
-        /// The player, or null outside a game scene.
+        /// The local player, or null outside a game scene.
         /// </summary>
         public static Player? Pilot
         {
             get
             {
                 GameManager gm = GameManager.Instance;
-                return gm != null && gm.PlayerShip != null ? gm.PlayerShip.Pilot : null;
+                return gm != null && gm.PlayerShip != null ? Players.Local : null;
             }
         }
 

@@ -1279,7 +1279,7 @@ largest allocation after the HUD. `SpaceShip.rooms` is a fixed array, so its ref
 
 ### scene-sweeps-are-budgeted
 
-**Rule.** A cache that re-runs `FindObjectsOfType` on a timer asks `SceneScan.MayRescan` first: one
+**Rule.** A cache that re-runs `FindObjectsByType` on a timer asks `SceneScan.MayRescan` first: one
 rescan per frame, none inside a path search. A sweep made for one decision reads `SceneScan.ThisFrame`.
 Only a first fill or a forced rescan (`InvalidateGates`, a destroyed entry) skips the budget. The
 caches routing reads are refreshed `PrefetchLead` before they expire if something read them since

@@ -109,7 +109,7 @@ namespace NPC.Core.Agents
             // A resting item is already kinematic (SettleAndSleep), and Unity warns on setting its velocity.
             if (!rb.isKinematic)
             {
-                rb.velocity = Vector3.zero;
+                rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
             }
             rb.interpolation = RigidbodyInterpolation.None;
@@ -232,7 +232,7 @@ namespace NPC.Core.Agents
             item.transform.position = at - (item.transform.TransformPoint(centre) - item.transform.position);
             Release();
             if (blocker != null && body.gameObject.activeInHierarchy) body.StartCoroutine(IgnoreBlockerFor(item));
-            if (!item.CachedRigidbody.isKinematic) item.CachedRigidbody.velocity = velocity;
+            if (!item.CachedRigidbody.isKinematic) item.CachedRigidbody.linearVelocity = velocity;
         }
 
         /// <summary>

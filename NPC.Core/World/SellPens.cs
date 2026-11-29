@@ -76,7 +76,7 @@ namespace NPC.Core.World
             _pensAt = Time.time + SellPenRefresh;
             Pens.Clear();
             Measured.Clear();
-            foreach (SellStation station in Object.FindObjectsOfType<SellStation>(true))
+            foreach (SellStation station in Object.FindObjectsByType<SellStation>(FindObjectsInactive.Include))
             {
                 if (!station.gameObject.activeSelf) continue;
 

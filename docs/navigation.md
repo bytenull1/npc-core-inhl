@@ -46,9 +46,9 @@ agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, 
 ### Ship nodes follow the ship's upgrades
 
 The ship editor can sell, place and flip rooms and swap wall schemes
-([game-model.md](game-model.md#the-players-ship-is-rebuilt-by-its-upgrade-stage)).
-Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records in an older
-`nodegraph.json` are ignored on load.
+([game-model.md](game-model.md#the-players-ship-is-built-from-editor-rooms)).
+Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records and links
+to them in an older `nodegraph.json` are ignored on load and omitted on the next save.
 Templates use the prefab name and the room structure's cell positions. Each instance transforms
 the points with its room, including both mirror axes. Both three-cell corridors supply one
 walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no

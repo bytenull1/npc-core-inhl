@@ -1,6 +1,6 @@
 # AGENTS.md - rules for AI agents in this repository
 
-**NPC.Core** is a BepInEx 5 library plugin for *Isolated Inhale* v0.8.9 (Unity 2022.1.20f1) that NPC
+**NPC.Core** is a BepInEx 5 library plugin for *Isolated Inhale* 0.9.0 (Unity 6000.6.5f1) that NPC
 mods build on: navigation, probes, and the state several NPC mods must share. The game has **no navmesh
 and no AI navigation**; everything is custom. Its reference user is
 [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl).

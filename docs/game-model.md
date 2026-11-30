@@ -113,7 +113,7 @@ Reactivating it fires `OnTriggerEnter`, which sets nearby `SpaceObject`s to `Opt
 mid-spacewalk unloads what the player went out to; docked, it unloads nothing. An NPC aboard must
 hold no room loaded while the undocked ship is unloaded.
 
-### The player's ship is rebuilt by its upgrade stage
+### The player's ship is built from editor rooms
 
 The ship editor installs rooms under `SpaceShip.RoomsParent` and parks sold rooms inactive at
 the scene root. It places rooms on a 2.875 by 3.75 m grid, with flips expressed as local scale.

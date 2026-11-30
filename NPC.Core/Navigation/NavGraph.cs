@@ -275,6 +275,12 @@ namespace NPC.Core.Navigation
 
             if (user != null) Ingest(user, false);
 
+            int dropped = ManualLinks.RemoveAll(l => !UsedIds.Contains(l.A) || !UsedIds.Contains(l.B));
+            if (dropped > 0)
+            {
+                NpcLog.Log.LogInfo($"[nav] Dropped {dropped} dangling link(s) to removed nodes");
+            }
+
             _edgesDirty = true;
         }
 

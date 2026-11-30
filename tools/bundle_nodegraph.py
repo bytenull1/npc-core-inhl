@@ -119,6 +119,7 @@ def carry_unforked(graph, previous):
         return []
     taken = {owner_name(g) for g in graph.get("Graphs", [])}
     taken.update(graph.get("ForkedOwners") or [])
+    taken.add("ship")
     kept = [g for g in previous.get("Graphs", []) if owner_name(g) not in taken]
     if not kept:
         return []
@@ -163,7 +164,32 @@ def main():
     if version is None:
         version = (previous_bundle or {}).get("BundleVersion", 0) + 1
 
+    retired_ship_ids = set()
+    for src in (graph, previous_bundle):
+        if not src:
+            continue
+        for g in src.get("Graphs", []):
+            if owner_name(g) == "ship":
+                retired_ship_ids.update(n.get("Id") for n in g.get("Nodes", []))
+    graph["Graphs"] = [g for g in graph.get("Graphs", []) if owner_name(g) != "ship"]
+    if "ForkedOwners" in graph and graph["ForkedOwners"]:
+        graph["ForkedOwners"] = [o for o in graph["ForkedOwners"] if o != "ship"]
+
     carried = carry_unforked(graph, previous_bundle)
+
+    all_ids = {n.get("Id") for g in graph.get("Graphs", []) for n in g.get("Nodes", [])}
+    links = graph.get("Links", [])
+    kept_links = []
+    dropped_links = 0
+    for link in links:
+        ends = (link.get("A"), link.get("B"))
+        if any(e in retired_ship_ids or (isinstance(e, int) and e < USER_ID_BASE and e not in all_ids) for e in ends):
+            dropped_links += 1
+            continue
+        kept_links.append(link)
+    graph["Links"] = kept_links
+    if dropped_links:
+        print("Dropped %d link(s) to retired bundled nodes." % dropped_links)
 
     # ForkedOwners is a user-file concept; a bundle that carried one would tell every
     # installation that the player had already taken that owner over.

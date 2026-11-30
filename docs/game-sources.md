@@ -10,8 +10,9 @@ copyright. Generate them locally; all of it is gitignored.
 | Serialized field values, prefabs, settings | `assetripper/unity/` | [assetripper/README.md](../assetripper/README.md) |
 | Meshes (`.glb`) and textures (`.png`) | `assetripper/primary/` | [assetripper/README.md](../assetripper/README.md) |
 
-After any export, `python tools/cleanexports.py --apply` moves folders into this layout and
-deletes duplicates. Without `--apply` it only prints what it would do.
+For Build 6 Mono, use the [versioned export workflow](../assetripper/README.md#build-6-mono).
+For legacy AssetRipper exports, `python tools/cleanexports.py` previews folder moves
+and duplicate cleanup. Add `--apply` to apply them.
 
 ## Which to use
 
@@ -57,9 +58,9 @@ What it relies on, if you need to extend it:
   match them against the field order of the class in the decompile. A false hit is
   possible but rare.
 
-Why not UnityPy: it needs pip and native wheels, and it only decodes script fields by name
-after generating type trees from the game's DLLs. For named field values, grep the
-AssetRipper YAML instead.
+The Build 6 scene works with these same hierarchy and reference commands. UnityPy
+handles mesh and image payloads. For named script fields, use an available type tree
+or inspect the serialized values against the decompile.
 
 ## What is deliberately not kept
 

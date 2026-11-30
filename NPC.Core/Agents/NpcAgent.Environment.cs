@@ -264,14 +264,14 @@ namespace NPC.Core.Agents
         /// </summary>
         public string DescribeSurroundings()
         {
-            // The room is the last EntryDetector the NPC crossed, not a volume test -
-            // the game has no room volumes, so this label is sticky by design.
+            // Keep the tracked doorway room visible while showing the air in use.
             string text = "Room: " + (currentRoomRef != null ? currentRoomRef.gameObject.name : "unknown");
-            if (currentEnvironmentRef != null)
+            Environment? air = Air;
+            if (air != null)
             {
-                text += "\nEnv: " + currentEnvironmentRef.gameObject.name +
-                        " (O2 " + currentEnvironmentRef.Data.Oxygen +
-                        ", temp " + currentEnvironmentRef.Data.Temperature + ")";
+                text += "\nEnv: " + air.gameObject.name +
+                        " (O2 " + air.Data.Oxygen +
+                        ", temp " + air.Data.Temperature + ")";
             }
             else
             {
@@ -442,8 +442,9 @@ namespace NPC.Core.Agents
             if (currentRoomRef != null &&
                 NavGraph.TryVesselOf(currentRoomRef.transform.parent, out SpaceShip? ship, out SpaceObject? spaceObject))
             {
-                // TryVesselOf returned true without a ship, so it found a SpaceObject.
-                env = ship != null ? GameManager.Instance.PlayerShip.Environment : spaceObject!.GetComponentInChildren<Environment>();
+                env = ship != null ? GameManager.Instance.PlayerShip.Environment
+                    : spaceObject is SpaceStation station ? station.Environment
+                    : spaceObject != null ? spaceObject.GetComponentInChildren<Environment>() : null;
             }
 
             if (env == null && (hasKnownRoom || IsEnclosed())) env = FindNearestEnvironment();

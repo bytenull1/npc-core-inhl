@@ -245,6 +245,9 @@ What the player's sum has and an agent's does not (so the player can die first i
 | out of bounds in low gravity | 10 | a floating agent keeps with the player instead ([agent.md §8](agent.md#8-floating)) |
 | heartbeat > 160 / > 200 | 3 / 10 | not reachable from buffs alone |
 
+For a tracked station room, the agent reads the station's configured indoor environment.
+The HUD displays the same air that feeds its atmosphere checks and reports exposure outside.
+
 **Suits.** `Player.Temperature` adds the suit's `TemperatureResistance`; an `isolated` suit reads
 22 °C and 22 % O2 regardless.
 

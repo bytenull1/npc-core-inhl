@@ -283,7 +283,8 @@ and configurable in the `NodeEditor` config section.
 
 Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
 count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.
-**F9** toggles dormant gray ship markers for inspection.
+**F7** toggles dormant gray ship markers for inspection. On startup, a legacy marker binding
+using F9 moves to F7 to free F9 for the game's Quick Load. The HUD shows the configured key.
 
 **L** adds ship connections, including the dock seam. Green links pass the current routing door
 checks. Red links show blocked gates or rejected room borders. The panel shows the endpoints and

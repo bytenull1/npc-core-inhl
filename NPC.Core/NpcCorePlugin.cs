@@ -111,8 +111,13 @@ namespace NPC.Core
                 "Removes the node nearest to the player.");
             ConfigEditorLinksKey = Config.Bind("NodeEditor", "EditorLinksKey", new KeyboardShortcut(KeyCode.L),
                 "Toggles rendering of node connections. Previously C, which fights the game's crouch key.");
-            ConfigEditorLegacyShipKey = Config.Bind("NodeEditor", "EditorLegacyShipKey", new KeyboardShortcut(KeyCode.F9),
-                "Toggles dormant legacy ship waypoints in the node editor.");
+            KeyboardShortcut legacyShipDefault = new(KeyCode.F7);
+            ConfigEditorLegacyShipKey = Config.Bind("NodeEditor", "EditorLegacyShipKey", legacyShipDefault,
+                "Toggles dormant legacy ship waypoints in the node editor. F9 is reserved for the game's Quick Load.");
+            if (ConfigEditorLegacyShipKey.Value.MainKey == KeyCode.F9)
+            {
+                ConfigEditorLegacyShipKey.Value = legacyShipDefault;
+            }
             ConfigEditorForceLinkKey = Config.Bind("NodeEditor", "EditorForceLinkKey", new KeyboardShortcut(KeyCode.K),
                 "Press once to mark the selected node, then again at another node to link them - the connection " +
                 "always works and skips the hull probe (use for ramps/stair flights the probe rejects). Press again " +

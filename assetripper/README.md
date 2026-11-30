@@ -1,6 +1,6 @@
-# AssetRipper export - generate this yourself
+# Local game asset exports
 
-**This folder is intentionally empty in the repository.** It holds AssetRipper exports of
+**This folder contains only documentation in Git.** The legacy layout holds AssetRipper exports of
 the game's data - the developer's copyrighted assets, not ours to redistribute. Everything
 here except this file is gitignored. What each export answers: [docs/game-sources.md](../docs/game-sources.md).
 
@@ -53,3 +53,14 @@ Open the `primary/` `.glb` files in Blockbench with the glTF Importer plugin
 - A `guid` points at an asset; `grep -rl <guid> --include=*.meta assetripper/unity` names it.
   Script GUIDs resolve to `Assets/Scripts/Assembly-CSharp/<Class>.cs.meta`; read the class
   itself in [`decompiled/`](../decompiled/README.md).
+
+## Build 6 Mono
+
+Use the UnityPy export tool from the sibling YourBuddy checkout. `export_unity_assets.py images`
+extracts Texture2D PNGs and the English table. `export_unity_assets.py model` extracts a static mesh
+and base-color materials as OBJ, MTL and PNG for Blender. Pass the game data path and an output
+under YourBuddy's ignored `assetripper/0.9.0_v6/UnityPy/` tree. Run either subcommand with `--help`
+for its arguments. Use UABEA or UABEANext to inspect individual serialized records.
+
+NPC.Core's `unityscene.py` reads the scene hierarchy and references directly. Keep its layouts
+in sync with YourBuddy's copy. `cleanexports.py` handles the legacy AssetRipper layout.

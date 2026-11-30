@@ -534,8 +534,19 @@ namespace NPC.Core
                 {
                     if (NpcRegistry.IsGone(npc) || npc is not NpcAgent agent) continue;
 
-                    if (agent.gameObject.activeInHierarchy &&
-                        NavProbe.TryFloorCollider(agent.transform.position, out Collider? floor) && floor != null &&
+                    if (!agent.gameObject.activeInHierarchy) continue;
+
+                    try
+                    {
+                        using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
+                        agent.OnDockPassageClosing(docker);
+                    }
+                    catch (Exception ex)
+                    {
+                        Failed(ex);
+                    }
+
+                    if (NavProbe.TryFloorCollider(agent.transform.position, out Collider? floor) && floor != null &&
                         floor.GetComponentInParent<Docker>() == docker)
                     {
                         collar.Add(agent);

@@ -9,15 +9,16 @@ Rules live in [invariants.md](invariants.md).
 
 ## 1. The model
 
-NPC.Core routes over its own graph of **hand-placed** nodes (F8 editor, see
-[reference.md](reference.md#3-node-editor)). In builds with a vanilla navigation graph,
+NPC.Core routes over hand-placed nodes (F8 editor, see [reference.md](reference.md#3-node-editor))
+and room-local ship templates. In builds with a vanilla navigation graph,
 the Breathless uses it to choose patrol destinations and find routes toward the player.
 
 Every node has an `Owner`:
 
 | Owner | Stored in | Active when |
 |---|---|---|
-| `"ship"` | player-ship-local space, plus the legacy room anchor | dormant ([below](#ship-nodes-follow-the-ships-upgrades)) |
+| `"ship"` | room-local templates in memory | their room is installed and the ship is active |
+| legacy `"ship"` | player-ship-local space, plus the legacy room anchor | dormant ([below](#ship-nodes-follow-the-ships-upgrades)) |
 | station name (e.g. `ShipyardStation`) | that station's local space | the ship is docked to it |
 | `"world"` | `WorldObjects` space | always |
 
@@ -48,14 +49,22 @@ agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, 
 The ship editor can sell, place and flip rooms and swap wall schemes
 ([game-model.md](game-model.md#the-players-ship-is-rebuilt-by-its-upgrade-stage)).
 NPC.Core keeps legacy ship records in graph files and excludes them from routing and editing.
-The graph refreshes its edge and gate caches when the installed rooms or walls change.
+Templates use the prefab name and the room structure's cell positions. Each instance transforms
+the points with its room, including both mirror axes. Both three-cell corridors supply one
+walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no
+room parts and uses hand-placed floor positions.
+The graph refreshes edges and gate references after edits. Room content can unload without
+removing the structure's graph.
 See [a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room).
 
 ### Links
 
-Nodes connect only through links the player draws (editor key `K`, or `npc_node link`). A link
-is an edge regardless of line of sight or height - there is no automatic, distance-based
-connection.
+Station and world nodes use hand-drawn links. Ship templates link adjacent cells through their
+current wall schemes and retain the gates on each border. Both graph edges and direct walks check
+the current gates with NPC.Core's door policy.
+The airlock chamber uses the ship's actual gates. The dock passage joins the chamber to an existing
+station waypoint and is usable once both passage gates open. Undocking drops routes that still
+cross the passage.
 
 ### Where the nodes come from
 
@@ -118,7 +127,7 @@ move the user's markers). Rule: [floor-to-floor](invariants.md#floor-to-floor).
 
 ## 3. Edge cache
 
-`RebuildEdges` builds `_edges` (node id → outgoing edges) directly from the player's links: every
+`RebuildEdges` builds `_edges` (node id → outgoing edges) from saved links and ship templates: every
 live node gets an entry, even an empty one, since `FindPath` treats `_edges.Keys` as the set of
 nodes it may seed from or route through. It rebuilds when the graph is dirty or the dock or ship
 layout changes, and clears the node hover cache.

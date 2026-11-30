@@ -795,6 +795,32 @@ namespace NPC.Core.Agents
             NpcLog.Log.LogInfo("[ai] Player ship loaded again - unparked");
         }
 
+        internal void OnDockPassageClosing(Docker dock)
+        {
+            Gate? outer = dock.DockedShip != null && dock.DockedShip.Airlock != null
+                ? dock.DockedShip.Airlock.OuterDoor : null;
+            if (IsDead || navPlan is not { } plan || outer == null || dock.Door == null) return;
+
+            Vector3 outward = dock.Door.transform.position - outer.transform.position;
+            outward.y = 0f;
+            Vector3 from = transform.position;
+            for (int i = navPathIndex; i < plan.Count; i++)
+            {
+                Vector3 to = plan[i];
+                if (NavProbe.CrossesPassagePlane(outer, from, to, outward) ||
+                    NavProbe.CrossesPassagePlane(dock.Door, from, to, outward))
+                {
+                    DropPlan();
+                    hasMoveTarget = false;
+                    brain.OnInterrupted("the ship undocked");
+                    brain.OnShipRebuilt();
+                    NpcLog.Log.LogInfo("[ai] Undocked: route across the docking passage dropped.");
+                    return;
+                }
+                from = to;
+            }
+        }
+
         /// <summary>
         /// Drops navigation state from the old ship layout. docs/invariants.md#an-npc-rides-its-own-floor
         /// </summary>

@@ -14,7 +14,7 @@ namespace NPC.Core.Navigation
     /// name) in that owner's local space, which is what keeps them valid across
     /// flight, docking and saves. See docs/navigation.md.
     /// </summary>
-    public static class NavGraph
+    public static partial class NavGraph
     {
         /// <summary>
         /// "Does this straight stretch pass through a door no NPC can open?"
@@ -46,7 +46,7 @@ namespace NPC.Core.Navigation
 
         private static bool DoorBlocks(Vector3 a, Vector3 b)
         {
-            if (SegmentBlockedByDoor == null || !SegmentBlockedByDoor(a, b)) return false;
+            if (!ShipBarrierBlocks(a, b) && SegmentBlockedByDoor?.Invoke(a, b) != true) return false;
 
             LastPathBlockedByDoor = true;
             return true;
@@ -85,6 +85,7 @@ namespace NPC.Core.Navigation
             /// </summary>
             public string? Anchor;
             public Vector3 AnchorAt;
+            public Transform? TemplateTransform;
         }
 
         private sealed class ManualLink(int a, int b, Vector3 offset)
@@ -98,10 +99,12 @@ namespace NPC.Core.Navigation
             public readonly Vector3 Offset = offset;
         }
 
-        private readonly struct Edge(int to, float cost)
+        private readonly struct Edge(int to, float cost, Gate[]? gates = null, Docker? dock = null)
         {
             public readonly int To = to;
             public readonly float Cost = cost;
+            public readonly Gate[]? Gates = gates;
+            public readonly Docker? Dock = dock;
         }
 
         // A route entry candidate: its distance, its seed cost and the A* f it would enter with.
@@ -738,20 +741,18 @@ namespace NPC.Core.Navigation
 
         private static Vector3 RandomNodeCore(string? owner, bool outdoors)
         {
-            EnsureLoaded();
+            EnsureEdgesFresh();
             OwnerSnapshot owners = new();
-            List<int> active = [];
-            for (int i = 0; i < Nodes.Count; i++)
+            List<Node> active = [];
+            foreach (Node node in RoutingNodes())
             {
-                if (owner != null && Nodes[i].Owner != owner) continue;
+                if (owner != null && node.Owner != owner) continue;
+                if ((node.Type == NodeType.Outdoor) != outdoors || !owners.IsLive(node)) continue;
 
-                if ((Nodes[i].Type == NodeType.Outdoor) != outdoors) continue;
-
-                if (owners.IsLive(Nodes[i])) active.Add(i);
+                active.Add(node);
             }
-            if (active.Count == 0) return Vector3.zero;
-
-            return owners.WorldOf(Nodes[active[UnityEngine.Random.Range(0, active.Count)]]);
+            return active.Count == 0 ? Vector3.zero
+                : owners.WorldOf(active[UnityEngine.Random.Range(0, active.Count)]);
         }
 
         /// <summary>
@@ -770,11 +771,11 @@ namespace NPC.Core.Navigation
         /// </summary>
         public static string? NearestActiveNodeOwner(Vector3 worldPos, float maxDist)
         {
-            EnsureLoaded();
+            EnsureEdgesFresh();
             OwnerSnapshot owners = new();
             string? best = null;
             float bestDistanceSquared = maxDist * maxDist;
-            foreach (Node n in Nodes)
+            foreach (Node n in RoutingNodes())
             {
                 if (!owners.IsLive(n)) continue;
 
@@ -792,10 +793,10 @@ namespace NPC.Core.Navigation
         /// </summary>
         public static void CollectActiveNodes(List<Vector3> into)
         {
-            EnsureLoaded();
+            EnsureEdgesFresh();
             into.Clear();
             OwnerSnapshot owners = new();
-            foreach (Node n in Nodes)
+            foreach (Node n in RoutingNodes())
             {
                 if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
             }
@@ -831,10 +832,10 @@ namespace NPC.Core.Navigation
         /// </summary>
         internal static void CollectActiveNodes(List<ActiveNode> into)
         {
-            EnsureLoaded();
+            EnsureEdgesFresh();
             into.Clear();
             OwnerSnapshot owners = new();
-            foreach (Node n in Nodes)
+            foreach (Node n in RoutingNodes())
             {
                 if (owners.IsLive(n)) into.Add(new ActiveNode(n, owners.WorldOf(n)));
             }
@@ -1355,13 +1356,14 @@ namespace NPC.Core.Navigation
             }
 
             /// <summary>
-            /// Walkable now: the owner is reachable and the node does not belong to the legacy ship.
+            /// Walkable now: a live template floor or a live station/world owner.
             /// docs/invariants.md#a-ship-node-rides-its-room
             /// </summary>
             public bool IsLive(Node n)
             {
                 // Legacy ship nodes and links describe the 0.8.9 upgrade layouts.
-                return n.Owner != ShipOwner && IsActive(n.Owner);
+                return n.TemplateTransform != null ? n.TemplateTransform.gameObject.activeInHierarchy
+                    : n.Owner != ShipOwner && IsActive(n.Owner);
             }
 
             /// <summary>
@@ -1375,7 +1377,9 @@ namespace NPC.Core.Navigation
                 return shipT != null ? shipT.InverseTransformPoint(room!.transform.position) - n.AnchorAt : Vector3.zero;
             }
 
-            public Vector3 WorldOf(Node n) => ToWorld(n.LocalPos + ShiftOf(n), TransformOf(n.Owner));
+            public Vector3 WorldOf(Node n) => n.TemplateTransform != null
+                ? n.TemplateTransform.TransformPoint(n.LocalPos)
+                : ToWorld(n.LocalPos + ShiftOf(n), TransformOf(n.Owner));
 
             /// <summary>
             /// A manual link holds only in the ship layout it was drawn in.
@@ -1454,7 +1458,7 @@ namespace NPC.Core.Navigation
             if (gm == null || gm.PlayerShip == null || gm.PlayerShip.RoomsParent == null) return 0;
 
             Transform rooms = gm.PlayerShip.RoomsParent;
-            int signature = 17;
+            int signature = rooms.GetEntityId().GetHashCode();
             for (int i = 0; i < rooms.childCount; i++)
             {
                 Transform child = rooms.GetChild(i);
@@ -1661,8 +1665,7 @@ namespace NPC.Core.Navigation
                 if (owners.IsLive(n)) _edges[n.Id] = [];
             }
 
-            // The graph has no other source of edges - every connection is a link the
-            // player drew. A pair linked twice keeps the first: docs/invariants.md#a-ship-node-rides-its-room
+            // Saved links keep their layout and routing semantics. Generated edges are added below.
             foreach (ManualLink l in ManualLinks)
             {
                 Node? la = NodesById.GetValueOrDefault(l.A);
@@ -1676,6 +1679,7 @@ namespace NPC.Core.Navigation
                 edgesB.Add(new Edge(la.Id, dist));
             }
 
+            BuildShipTemplates(owners, _edges);
             _edgesDirty = false;
             _lastDockSig = dockSig;
         }
@@ -1867,11 +1871,12 @@ namespace NPC.Core.Navigation
         private static Node? NodeAt(Vector3 worldPos)
         {
             // Called per waypoint check, so one snapshot is reused, cleared per call. NodeAt never nests.
+            EnsureEdgesFresh();
             OwnerSnapshot owners = NodeAtOwners;
             owners.Clear();
             Node? best = null;
             float bestDistanceSquared = 0.25f;
-            foreach (Node n in Nodes)
+            foreach (Node n in RoutingNodes())
             {
                 if (!owners.IsLive(n)) continue;
 
@@ -1951,8 +1956,6 @@ namespace NPC.Core.Navigation
         {
             EnsureLoaded();
             LastPathBlockedByDoor = false;
-            if (Nodes.Count == 0) return null;
-
             EnsureEdgesFresh();
             if (_edges == null || _edges.Count == 0) return null;
 
@@ -1969,7 +1972,7 @@ namespace NPC.Core.Navigation
             foreach (int id in _edges.Keys)
             {
                 Node? n = NodeById(id);
-                if (n == null) continue;
+                if (n == null || !owners.IsLive(n)) continue;
 
                 Vector3 w = owners.WorldOf(n);
                 world[id] = w;
@@ -2190,7 +2193,7 @@ namespace NPC.Core.Navigation
                     if (excluded != null && excluded.Contains(e.To)) continue;
                     // Links are filtered too: their LOS exemption is about sight lines, and a
                     // locked door is not one. docs/invariants.md#locked-doors-block-edges
-                    if (DoorBlocks(world[current], world[e.To])) continue;
+                    if (TemplateEdgeBlocked(e) || DoorBlocks(world[current], world[e.To])) continue;
                     // An Outdoor node is entered only by a walk allowed outside.
                     // docs/navigation.md#node-types
                     if (!mayGoOutside && NodeById(e.To)?.Type == NodeType.Outdoor) continue;
@@ -2332,7 +2335,7 @@ namespace NPC.Core.Navigation
             foreach (KeyValuePair<int, Vector3> kv in world)
             {
                 Node? n = NodeById(kv.Key);
-                if (n == null || !owners.IsLive(n)) continue;
+                if (n == null || n.TemplateTransform != null || !owners.IsLive(n)) continue;
 
                 if (excluded != null && excluded.Contains(kv.Key)) continue;
 

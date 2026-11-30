@@ -578,6 +578,20 @@ namespace NPC.Core.Navigation
             return local;
         }
 
+        internal static bool CrossesPassagePlane(Gate gate, Vector3 a, Vector3 b, Vector3 normal)
+        {
+            Vector3 origin = gate.transform.position;
+            float sideA = Vector3.Dot(a - origin, normal);
+            float sideB = Vector3.Dot(b - origin, normal);
+            if ((sideA > 0f) == (sideB > 0f)) return false;
+
+            // The passage keeps its width while its gate leaves move or its content unloads.
+            Vector3 offset = Vector3.LerpUnclamped(a, b, sideA / (sideA - sideB)) - origin;
+            float height = Mathf.Abs(offset.y);
+            offset.y = 0f;
+            return height <= GateOpeningHalfHeight && offset.sqrMagnitude <= GateOpeningRadius * GateOpeningRadius;
+        }
+
         /// <summary>
         /// The box, in `t`'s space, around `colliders`; the ones on `t` itself only when `ownToo`.
         /// </summary>

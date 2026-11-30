@@ -691,14 +691,16 @@ new target and walked back down.
 
 ### a-ship-node-rides-its-room
 
-**Rule.** Legacy ship nodes and links stay dormant on editor-built ships. They describe a fixed
-layout and old room anchors. Keep their saved coordinates and anchors so the migration does not
-rewrite the player's graph.
+**Rule.** Generated ship nodes use room-local coordinates and stay in memory. The room's transform
+places them even when its contents unload. Generate nodes from walkable cells and author floor
+points for rooms without usable cell positions. Legacy ship nodes and links stay dormant on
+editor-built ships. Keep their saved coordinates and anchors so the migration preserves the
+player's graph.
 
 **Why.** A ship editor can put a wall where a legacy link crossed, mirror the floor under a node,
 or remove that floor entirely.
 
-**Enforced in.** `NavGraph.OwnerSnapshot.IsLive`, `NavGraph.AddNode` and `NavGraph.ShipLayoutSignature`.
+**Enforced in.** `NavGraph.BuildShipTemplates`, `NavGraph.OwnerSnapshot` and `NavGraph.ShipLayoutSignature`.
 
 ### a-station-owns-its-interior-by-reference
 
@@ -853,10 +855,9 @@ the ship's own included, and a wander picks nodes on its own side only.
 
 **Why.** An airlock's doorway is not a room `EntryDetector`, so room tracking left an NPC on the
 surface "in FuelMain"; and with airlock doors always routable, an NPC outside planned to indoor
-nodes and walked into the shut inner door. An undocked ship's graph still has its collar node past
-the airlock's outer door, and a wander walked into that door. The ship's airlock is left out of the
-door test only: its outer door opens onto a docking collar, and `Docker.Dock` opens both doors at
-once. Its cycle never runs on a dock, so the cycle is the ship airlock's only test.
+nodes and walked into the shut inner door. At a dock the ship's outer gate opens onto a collar.
+The passage also requires the station gate to be fully open. A dock event can precede both doors
+opening, and an unloaded ship gate still bounds the chamber.
 
 Coming in, the NPC's tracked room becomes the airlock's `connectedRoom`, where `Enter` puts the player.
 Its gravity is the player's: `ExitGravity` out, 9.81 in ([agent.md §8](agent.md#8-floating)).

@@ -20,7 +20,6 @@ namespace NPC.Core.Navigation
         private float lastDeleteTime = 0f;
         private float visUpdateTimer = 0f;
         private bool showConnections = false;
-        private bool showLegacyShip;
 
         // Cached node positions (refreshed each frame while editor is active)
         private List<Vector3>? cachedNodes = null;
@@ -141,12 +140,6 @@ namespace NPC.Core.Navigation
                 visUpdateTimer = 0f;
             }
 
-            if (KeyDown(NpcCorePlugin.ConfigEditorLegacyShipKey))
-            {
-                showLegacyShip = !showLegacyShip;
-                visUpdateTimer = 0f;
-            }
-
             // Key: K (by default) - two-phase linking. First press marks the selected
             // node; the second press (at another node) creates or removes the link
             // between the marked and the currently selected node.
@@ -227,10 +220,7 @@ namespace NPC.Core.Navigation
             bool created = NavGraph.ToggleLink(markedNode, selectedNode);
             NpcLog.Log.LogInfo(!created
                 ? $"[editor] Link removed between #{markedNode} and #{selectedNode}"
-                : $"[editor] Link created: #{markedNode} <-> #{selectedNode}" +
-                  (NavGraph.LinkIsStageBound(markedNode, selectedNode)
-                      ? " (holds only while the ship's rooms stand as they do now)"
-                      : ""));
+                : $"[editor] Link created: #{markedNode} <-> #{selectedNode}");
             markedNode = -1;
             UpdateVisualization();
         }
@@ -322,8 +312,6 @@ namespace NPC.Core.Navigation
 
             for (int i = 0; cachedNodes != null && i < cachedNodes.Count; i++)
             {
-                if (!showLegacyShip && NavGraph.GetNodeOwner(i) == NavGraph.ShipOwner) continue;
-
                 Vector3 p = cachedNodes[i];
                 // Skip distant nodes, which would bloat the LineRenderer pool with
                 // off-screen markers. Selected and marked nodes are always nearby.
@@ -381,9 +369,8 @@ namespace NPC.Core.Navigation
                 float dist = player != null && player.Controller != null
                     ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selectedNode])
                     : 0f;
-                string? anchor = NavGraph.GetNodeAnchor(selectedNode);
                 text += "\nNearest: #" + selectedNode + " (" + dist.ToString("0.0") + "m)" +
-                        " [" + NavGraph.GetNodeOwner(selectedNode) + (anchor != null ? "/" + anchor : "") +
+                        " [" + NavGraph.GetNodeOwner(selectedNode) +
                         NodeTypeLabel(NavGraph.GetNodeType(selectedNode)) +
                         "]";
             }
@@ -402,9 +389,6 @@ namespace NPC.Core.Navigation
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorClearLinksKey) + ": Clear the node's links";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorTypeKey) + ": Node type ground/stair/outdoor";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorSaveKey) + ": Save nodes";
-
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorLegacyShipKey) + ": Legacy ship markers " +
-                    (showLegacyShip ? "[ON]" : "[OFF]");
 
             float boxW = Mathf.Min(490f, Screen.width - 20f);
             const float y = 10f;

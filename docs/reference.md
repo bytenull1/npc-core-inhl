@@ -29,7 +29,6 @@ Before changing any height threshold, read
 | `UserIdBase` | 100000 | first id for nodes you place |
 | `NodeHoverTtl` | 3 s | age at which a node's floor offset is probed again |
 | `HoverReprobesPerFrame` | 16 | aged floor offsets probed again per frame; the rest keep theirs a frame longer |
-| `LinkShiftTolerance` | 0.1 m | how far a link's room offset may drift and still hold |
 
 ### Probes - `NavProbe.cs`
 
@@ -282,8 +281,6 @@ and configurable in the `NodeEditor` config section.
 
 Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
 count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.
-**F7** toggles dormant gray ship markers for inspection. On startup, a legacy marker binding
-using F9 moves to F7 to free F9 for the game's Quick Load. The HUD shows the configured key.
 
 **L** adds ship connections, including the dock seam. Green links pass the current routing door
 checks. Red links show blocked gates or rejected room borders. The panel shows the endpoints and
@@ -294,7 +291,7 @@ with an obstructed approach. Furniture and other movement obstacles are checked 
 - **F6 saves, never F5** - F5 is the game's QuickSave.
 - `U` removes every manual link of the selected node. It forks only that node's owner.
 - Node colours: green normal, orange stair, red selected, magenta pending link, grey inactive
-  (other station, or unbuilt ship room - cannot be selected).
+  (other station - cannot be selected).
 - The console-open check is `NpcConsole.IsOpen`, read from `PlayerOverlay.ConsoleMenu.Opened`.
   Never reflect for it.
 

@@ -39,7 +39,6 @@ namespace NPC.Core
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorPlaceKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorDeleteKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorLinksKey;
-        internal static ConfigEntry<KeyboardShortcut> ConfigEditorLegacyShipKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorForceLinkKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorClearLinksKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorTypeKey;
@@ -99,8 +98,8 @@ namespace NPC.Core
                 "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
                 "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
             ConfigEntry<bool> bundledGraph = Config.Bind("Navigation", "BundledGraph", true,
-                "Use the ready-made nav graph shipped with NPC.Core for stations and the ship. " +
-                "Your own nodes always win: the moment you edit anything on a ship or station, " +
+                "Use the ready-made nav graph shipped with NPC.Core for stations. " +
+                "Your own nodes always win: the moment you edit anything on a station, " +
                 "that one becomes yours and updates stop changing it. " +
                 "'npc_node bundled' shows which is which, 'npc_node unfork <owner>' hands one back.");
             ConfigEditorToggleKey = Config.Bind("NodeEditor", "EditorToggleKey", new KeyboardShortcut(KeyCode.F8),
@@ -111,13 +110,6 @@ namespace NPC.Core
                 "Removes the node nearest to the player.");
             ConfigEditorLinksKey = Config.Bind("NodeEditor", "EditorLinksKey", new KeyboardShortcut(KeyCode.L),
                 "Toggles rendering of node connections. Previously C, which fights the game's crouch key.");
-            KeyboardShortcut legacyShipDefault = new(KeyCode.F7);
-            ConfigEditorLegacyShipKey = Config.Bind("NodeEditor", "EditorLegacyShipKey", legacyShipDefault,
-                "Toggles dormant legacy ship waypoints in the node editor. F9 is reserved for the game's Quick Load.");
-            if (ConfigEditorLegacyShipKey.Value.MainKey == KeyCode.F9)
-            {
-                ConfigEditorLegacyShipKey.Value = legacyShipDefault;
-            }
             ConfigEditorForceLinkKey = Config.Bind("NodeEditor", "EditorForceLinkKey", new KeyboardShortcut(KeyCode.K),
                 "Press once to mark the selected node, then again at another node to link them - the connection " +
                 "always works and skips the hull probe (use for ramps/stair flights the probe rejects). Press again " +

@@ -116,7 +116,7 @@ NPC.Core deletes them when the game deletes or wipes saves, and prunes any whose
 | anything reflected from the game | an accessor in `GameInternals.cs`, never `GetField` elsewhere |
 | a tuning constant | [reference.md](reference.md), and [same-level-tolerance-ceiling](invariants.md#same-level-tolerance-ceiling) |
 | the shipped node graph | regenerate with `tools/bundle_nodegraph.py` **and bump `BundleVersion`**, or installs won't pick it up |
-| which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`, `LinkIsLive`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
+| which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
 | matching a scene object to its vessel | only `TryVesselOf` ([a-station-owns-its-interior-by-reference](invariants.md#a-station-owns-its-interior-by-reference)) |
 | a game hook every NPC mod needs | a patch group here, never one per mod ([one-patch-per-game-hook](invariants.md#one-patch-per-game-hook)); an `NpcEvents` event or an optional interface if mods must act on it |
 | which doors NPCs may open, or route around | only `NpcDoors.MayOpen` / `BlocksRouting` ([opening-is-not-passing](invariants.md#opening-is-not-passing)) |

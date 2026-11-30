@@ -18,7 +18,6 @@ Every node has an `Owner`:
 | Owner | Stored in | Active when |
 |---|---|---|
 | `"ship"` | room-local templates in memory | their room is installed and the ship is active |
-| legacy `"ship"` | player-ship-local space, plus the legacy room anchor | dormant ([below](#ship-nodes-follow-the-ships-upgrades)) |
 | station name (e.g. `ShipyardStation`) | that station's local space | the ship is docked to it |
 | `"world"` | `WorldObjects` space | always |
 
@@ -48,7 +47,8 @@ agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, 
 
 The ship editor can sell, place and flip rooms and swap wall schemes
 ([game-model.md](game-model.md#the-players-ship-is-rebuilt-by-its-upgrade-stage)).
-NPC.Core keeps legacy ship records in graph files and excludes them from routing and editing.
+Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records in an older
+`nodegraph.json` are ignored on load.
 Templates use the prefab name and the room structure's cell positions. Each instance transforms
 the points with its room, including both mirror axes. Both three-cell corridors supply one
 walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no
@@ -79,7 +79,7 @@ Both live in `BepInEx/config/NPC.Core/`:
 A graph edited while it lived in YourBuddy (`BepInEx/config/YourBuddyRoutes/nodegraph.json`) is copied
 over once, while `NPC.Core/` has none; the old file is never written or deleted.
 
-**Per owner:** your nodes replace the bundled ones for that ship or station; owners you never
+**Per owner:** your nodes replace the bundled ones for that station; owners you never
 touched come from the bundle. Editing a bundled owner *forks* it - the whole owner is copied into
 your file and stops following updates. `npc_node bundled` shows the split; `npc_node unfork
 <owner>` hands one back. Forked owners are listed explicitly, so "I want no nodes here" differs
@@ -87,9 +87,8 @@ from "I never touched this". Anything finer than per-owner would make updates un
 
 Your nodes are numbered from `UserIdBase` (100000) so bundle ids never collide. Regenerate the
 bundle with [`tools/bundle_nodegraph.py`](../tools/bundle_nodegraph.py). It takes your forked
-owners and keeps every other owner, with its links, from the current bundle: your file holds only
-what you forked, and copying it alone once shipped a bundle with no ship graph. To drop an owner,
-fork it and empty it.
+owners and keeps every other owner, with its links, from the current bundle, since your file holds
+only what you forked. To drop an owner, fork it and empty it.
 
 > **A link only acts while A\* traverses edges.** If one seems ignored, check the route chains at
 > `debug_level 2`. A one-hop route (`via #99 -> goal`) never used an edge - that is a seeding

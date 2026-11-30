@@ -66,6 +66,8 @@ def problems(graph, bundled):
             found.append("BundleVersion is missing or not an integer.")
         if "ForkedOwners" in graph:
             found.append("ForkedOwners must not be bundled.")
+        if any(owner_name(g) == "ship" for g in graph.get("Graphs", [])):
+            found.append("Owner 'ship' must not be bundled; ship waypoints are generated at runtime.")
     return found
 
 
@@ -169,9 +171,8 @@ def main():
     bundled = {"Version": graph.get("Version", 4), "BundleVersion": version}
     bundled.update({k: v for k, v in graph.items() if k not in ("Version", "BundleVersion")})
 
-    # Checked against the merged graph, not the raw source: a link from a node you own to
-    # one in an owner you never forked (e.g. your station node to the ship's airlock) is
-    # only resolvable once carry_unforked has pulled that owner in.
+    # Checked against the merged graph, not the raw source, so links inside carried-over
+    # owners resolve before validation.
     found = problems(bundled, bundled=True)
     if found:
         sys.exit("\n".join(found))

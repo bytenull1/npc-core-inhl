@@ -49,13 +49,13 @@ Coming from YourBuddy 1.0.x: your own nav graph and editor keys are carried over
 |---|---|---|---|
 | `DebugLevel` | Debug | `1` | Log verbosity of every NPC mod: `0` warnings only, `1` normal, `2` path planning and gate audits, `3` per-frame obstacle reports. Also `debug_level`. |
 | `BundledGraph` | Navigation | `true` | Use the ready-made nav graph for each station you have not edited yourself. |
-| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6, F9 | The node editor's keys. |
+| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6 | The node editor's keys. |
 
 ## Console commands
 
 | Command | Arguments | Description |
 |---|---|---|
-| `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>`, `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | Manage the nav graph. `link` toggles a link; `bundled` shows which ships and stations use the shipped graph; `unfork` hands one back to it. |
+| `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>`, `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | Manage the nav graph. `link` toggles a link; `bundled` shows which stations use the shipped graph; `unfork` hands one back to it. |
 | `npc_gates` | – | Every gate in the scene and the doorway carve-out it was given. |
 | `node_editor` | – | Toggle the node editor overlay. |
 | `debug_level` | `<0-3>` | Log verbosity of every NPC mod. |
@@ -75,7 +75,6 @@ about 20 seconds after a change. `npc_node bundled` lists the sources, and
 | `Insert` / `Numpad0` | Place a node at your position on a docked station |
 | `Delete` | Remove the nearest node on your deck |
 | `L` | Toggle connections and inspect the closest ship link |
-| `F9` | Toggle dormant gray ship markers |
 | `K` | Link two nodes - press once at one node, again at another (again on a linked pair removes it) |
 | `U` | Remove every link of the nearest node |
 | `T` | Ground <-> **Stair** node |

@@ -693,11 +693,10 @@ new target and walked back down.
 
 **Rule.** Generated ship nodes use room-local coordinates and stay in memory. The room's transform
 places them even when its contents unload. Generate nodes from walkable cells and author floor
-points for rooms without usable cell positions. Legacy ship nodes and links stay dormant on
-editor-built ships. Keep their saved coordinates and anchors so the migration preserves the
-player's graph.
+points for rooms without usable cell positions. Saved `"ship"` nodes are ignored on load and never
+bundled.
 
-**Why.** A ship editor can put a wall where a legacy link crossed, mirror the floor under a node,
+**Why.** A ship editor can put a wall where a saved link crossed, mirror the floor under a node,
 or remove that floor entirely.
 
 **Enforced in.** `NavGraph.BuildShipTemplates`, `NavGraph.OwnerSnapshot` and `NavGraph.ShipLayoutSignature`.

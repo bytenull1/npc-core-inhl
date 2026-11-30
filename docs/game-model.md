@@ -206,8 +206,8 @@ All game types are in the **global namespace**. Unity 2022 / netstandard2.1 has 
   `302-345`). A `BreathlessAggressor` steers at the player instead (`BreathlessAggressor.cs:90-92`).
 - **How it sees.** A 10 m raycast from `raycastPoint` to the player (`BreathlessController.cs:88`,
   `175`).
-- **Cloak.** `Breathless.Visible` is `Data.visible` (`Breathless.cs:52`); it swaps the material and an
-  FMOD parameter.
+- **Cloak.** `BreathlessAnimator.SetVisibility` swaps the material and sets an FMOD parameter.
+  NPC.Core records the animator state so a catch can restore it.
 - **Save state.** `Breathless.Enabled` and `SetAggressive` write into the player's save
   (`Breathless.cs:38`, `BreathlessController.cs:283`), so the debug overrides use component flags
   instead ([mod-state-never-enters-the-vanilla-save](invariants.md#mod-state-never-enters-the-vanilla-save)).

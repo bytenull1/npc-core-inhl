@@ -375,6 +375,24 @@ namespace NPC.Core
             }
         }
 
+        [HarmonyPatch, Description("the Breathless cloak state during an NPC catch")]
+        internal static class MonsterVisibility
+        {
+            [HarmonyPatch(typeof(BreathlessAnimator), nameof(BreathlessAnimator.SetVisibility))]
+            [HarmonyPostfix]
+            public static void BreathlessAnimator_SetVisibility_Postfix(BreathlessAnimator __instance, bool state)
+            {
+                try
+                {
+                    NpcMonster.RecordVisibility(__instance, state);
+                }
+                catch (Exception ex)
+                {
+                    Failed(ex);
+                }
+            }
+        }
+
         [HarmonyPatch, Description("the ai_notarget and ai_disable debug commands")]
         internal static class MonsterDebug
         {

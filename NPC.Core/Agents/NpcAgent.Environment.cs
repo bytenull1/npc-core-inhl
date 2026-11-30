@@ -1038,7 +1038,7 @@ namespace NPC.Core.Agents
             hasMoveTarget = false;
 
             // Remember the monster's cloaked/visible state so it can be restored after the kill.
-            bool visibilityWas = breathless.Visible;
+            bool visibilityWas = NpcMonster.IsVisible(breathless.Animator);
 
             // Stop the monster from homing in on the player while it is busy grabbing the NPC.
             BreathlessAggressor aggressor = breathless.Aggressor;

@@ -9,7 +9,7 @@ const NPC.Core.Agents.ReachTask.ReachHeight = 2 -> float
 const NPC.Core.Agents.ReachTask.ReachReplanDelay = 5 -> float
 const NPC.Core.Navigation.NavGraph.ShipOwner = "ship" -> string!
 const NPC.Core.NpcCorePlugin.Guid = "com.bytenull1.npccore" -> string!
-const NPC.Core.NpcCorePlugin.Version = "1.0.2" -> string!
+const NPC.Core.NpcCorePlugin.Version = "1.1.0" -> string!
 const NPC.Core.World.SellPens.SellStationClearance = 0.35 -> float
 NPC.Core.Agents.INpcBrain
 NPC.Core.Agents.INpcBrain.Activity.get -> NPC.Core.Agents.NpcActivity
@@ -70,6 +70,7 @@ NPC.Core.Agents.NpcAgent.IsOwnBody(UnityEngine.Transform! t) -> bool
 NPC.Core.Agents.NpcAgent.ItemParentAt(UnityEngine.Vector3 pos) -> UnityEngine.Transform?
 NPC.Core.Agents.NpcAgent.KnowsEveryCode.get -> bool
 NPC.Core.Agents.NpcAgent.KnowsEveryCode.set -> void
+NPC.Core.Agents.NpcAgent.LeaveDoors() -> int
 NPC.Core.Agents.NpcAgent.LifeInDanger.get -> bool
 NPC.Core.Agents.NpcAgent.LoadRoom(Room? room, string! why, Room? across = null) -> void
 NPC.Core.Agents.NpcAgent.LogSource.get -> BepInEx.Logging.ManualLogSource!
@@ -168,6 +169,8 @@ NPC.Core.INpc.Name.get -> string!
 NPC.Core.INpc.SolidParts() -> System.Collections.Generic.IEnumerable<UnityEngine.Collider!>!
 NPC.Core.INpc.TracksRoom(Room! room) -> bool
 NPC.Core.INpc.Transform.get -> UnityEngine.Transform!
+NPC.Core.Interaction.INpcCommandPage
+NPC.Core.Interaction.INpcCommandPage.KeepCommandsOpen.get -> bool
 NPC.Core.Interaction.INpcConversation
 NPC.Core.Interaction.INpcConversation.Answer(string! text) -> string!
 NPC.Core.Interaction.INpcConversation.CanTalk.get -> bool
@@ -275,7 +278,9 @@ static NPC.Core.Interaction.NpcInteraction.Register(NPC.Core.Interaction.INpcCon
 static NPC.Core.Interaction.NpcInteraction.Speak(NPC.Core.Interaction.INpcConversation! conversation, string! text) -> bool
 static NPC.Core.Interaction.NpcInteraction.Unregister(NPC.Core.Interaction.INpcConversation! conversation) -> void
 static NPC.Core.Navigation.NavGraph.CanReachEntry(UnityEngine.Vector3 start, UnityEngine.Vector3 waypoint) -> bool
+static NPC.Core.Navigation.NavGraph.CollectActiveIndoorOwners(System.Collections.Generic.List<string!>! into) -> void
 static NPC.Core.Navigation.NavGraph.CollectActiveNodes(System.Collections.Generic.List<UnityEngine.Vector3>! into) -> void
+static NPC.Core.Navigation.NavGraph.CollectActiveNodes(System.Collections.Generic.List<UnityEngine.Vector3>! into, string? owner, NPC.Core.Navigation.NodeType type) -> void
 static NPC.Core.Navigation.NavGraph.FindPath(UnityEngine.Vector3 start, UnityEngine.Vector3 end, UnityEngine.Vector3? cameFromPos = null, UnityEngine.Vector3? avoidEntry = null, bool mayGoOutside = false) -> NPC.Core.Navigation.NavPath?
 static NPC.Core.Navigation.NavGraph.FindPath(UnityEngine.Vector3 start, UnityEngine.Vector3 end, UnityEngine.Vector3? cameFromPos, UnityEngine.Vector3? avoidEntry) -> NPC.Core.Navigation.NavPath?
 static NPC.Core.Navigation.NavGraph.GetNodeOwner(int index) -> string?
@@ -314,6 +319,7 @@ static NPC.Core.NpcConsole.IsOpen.get -> bool
 static NPC.Core.NpcConsole.Print(string! text) -> void
 static NPC.Core.NpcConsole.Toggle(string![]! args, int index, bool current) -> bool
 static NPC.Core.NpcConsole.Register(string! owner, string! name, System.Action<string![]!>! run) -> bool
+static NPC.Core.NpcConsole.Register(string! owner, string! name, System.Action<string![]!>! run, string? usage, System.Collections.Generic.IEnumerable<string!>? firstArguments) -> bool
 static NPC.Core.NpcEvents.GameStarting -> System.Action<bool>?
 static NPC.Core.NpcEvents.SaveLoaded -> System.Action<string!>?
 static NPC.Core.NpcEvents.Tick -> System.Action?

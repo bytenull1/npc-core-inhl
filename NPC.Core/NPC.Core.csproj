@@ -7,8 +7,8 @@
     <RootNamespace>NPC.Core</RootNamespace>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
-    <Version>1.0.2</Version>
-    <!-- Mods bind to major.minor.0.0 whatever the patch level: BepInDependency checks the real version. -->
+    <Version>1.1.0</Version>
+    <!-- Keep the assembly version stable across compatible releases; BepInEx checks the plugin version. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Deterministic>true</Deterministic>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>

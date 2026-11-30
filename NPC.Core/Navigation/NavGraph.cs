@@ -275,7 +275,15 @@ namespace NPC.Core.Navigation
 
             if (user != null) Ingest(user, false);
 
-            int dropped = ManualLinks.RemoveAll(l => !UsedIds.Contains(l.A) || !UsedIds.Contains(l.B));
+            // Keep links to shipped station nodes even while BundledGraph is disabled, so toggling
+            // it off does not strip valid cross-links on save.
+            HashSet<int> validIds = UsedIds;
+            if (!NpcCorePlugin.UseBundledGraph)
+            {
+                validIds = [.. UsedIds];
+                CollectBundledIds(validIds);
+            }
+            int dropped = ManualLinks.RemoveAll(l => !validIds.Contains(l.A) || !validIds.Contains(l.B));
             if (dropped > 0)
             {
                 NpcLog.Log.LogInfo($"[nav] Dropped {dropped} dangling link(s) to removed nodes");
@@ -468,6 +476,32 @@ namespace NPC.Core.Navigation
             {
                 NpcLog.Log.LogWarning("[nav] Bundled graph unavailable: " + ex.Message);
                 return null;
+            }
+        }
+
+        private static void CollectBundledIds(HashSet<int> into)
+        {
+            try
+            {
+                string? embedded = ReadEmbeddedBundle();
+                if (embedded == null) return;
+
+                NodeGraphFile? shipped = JsonConvert.DeserializeObject<NodeGraphFile>(embedded);
+                if (shipped?.Graphs == null) return;
+
+                foreach (GraphFile? g in shipped.Graphs)
+                {
+                    if (g?.Entries == null || OwnerNameOf(g) == ShipOwner) continue;
+
+                    foreach (NodeFile? nf in g.Entries)
+                    {
+                        if (nf != null) into.Add(nf.Id);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                NpcLog.Log.LogWarning("[nav] Could not read bundled node ids: " + ex.Message);
             }
         }
 
@@ -793,6 +827,23 @@ namespace NPC.Core.Navigation
             OwnerSnapshot owners = new();
             foreach (Node n in RoutingNodes())
             {
+                if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
+            }
+        }
+
+        /// <summary>
+        /// Every active node of the given type (and owner, when non-null) in world space, into a
+        /// caller-owned list. Includes generated ship waypoints.
+        /// </summary>
+        public static void CollectActiveNodes(List<Vector3> into, string? owner, NodeType type)
+        {
+            EnsureEdgesFresh();
+            into.Clear();
+            OwnerSnapshot owners = new();
+            foreach (Node n in RoutingNodes())
+            {
+                if (n.Type != type) continue;
+                if (owner != null && n.Owner != owner) continue;
                 if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
             }
         }

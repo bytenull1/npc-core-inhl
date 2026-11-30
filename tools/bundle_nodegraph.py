@@ -111,6 +111,22 @@ def owner_name(g):
     return g.get("Owner") or "world"
 
 
+def strip_ship(data):
+    """Remove any legacy 'ship' graph, fork marker, and links touching its node ids."""
+    if not data:
+        return 0
+    ship_ids = {n.get("Id") for g in data.get("Graphs", []) if owner_name(g) == "ship" for n in g.get("Nodes", [])}
+    data["Graphs"] = [g for g in data.get("Graphs", []) if owner_name(g) != "ship"]
+    if data.get("ForkedOwners"):
+        data["ForkedOwners"] = [o for o in data["ForkedOwners"] if o != "ship"]
+    if not ship_ids:
+        return 0
+    links = data.get("Links", [])
+    kept = [l for l in links if l.get("A") not in ship_ids and l.get("B") not in ship_ids]
+    data["Links"] = kept
+    return len(links) - len(kept)
+
+
 def carry_unforked(graph, previous):
     """A user file holds only the owners the player forked; every other owner still
     comes from the bundle. Copy those, with their links, into graph so regenerating
@@ -164,26 +180,17 @@ def main():
     if version is None:
         version = (previous_bundle or {}).get("BundleVersion", 0) + 1
 
-    retired_ship_ids = set()
-    for src in (graph, previous_bundle):
-        if not src:
-            continue
-        for g in src.get("Graphs", []):
-            if owner_name(g) == "ship":
-                retired_ship_ids.update(n.get("Id") for n in g.get("Nodes", []))
-    graph["Graphs"] = [g for g in graph.get("Graphs", []) if owner_name(g) != "ship"]
-    if "ForkedOwners" in graph and graph["ForkedOwners"]:
-        graph["ForkedOwners"] = [o for o in graph["ForkedOwners"] if o != "ship"]
+    dropped_links = strip_ship(graph)
+    strip_ship(previous_bundle)
 
     carried = carry_unforked(graph, previous_bundle)
 
     all_ids = {n.get("Id") for g in graph.get("Graphs", []) for n in g.get("Nodes", [])}
     links = graph.get("Links", [])
     kept_links = []
-    dropped_links = 0
     for link in links:
         ends = (link.get("A"), link.get("B"))
-        if any(e in retired_ship_ids or (isinstance(e, int) and e < USER_ID_BASE and e not in all_ids) for e in ends):
+        if any(isinstance(e, int) and e < USER_ID_BASE and e not in all_ids for e in ends):
             dropped_links += 1
             continue
         kept_links.append(link)

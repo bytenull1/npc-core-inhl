@@ -97,7 +97,7 @@ The walkable network is one hand-placed graph, shared by every NPC mod ([navigat
 | `NavGraph.LastPathBlockedByDoor` | the last search failed on a door no NPC can open: wait, do not wander |
 | `NavGraph.CanReachEntry(start, waypoint)` | the one entry predicate; re-check a plan with it ([one-entry-predicate](invariants.md#one-entry-predicate)) |
 | `NavGraph.WaypointIsOnAReachableDeck` | whether an old plan is still worth walking |
-| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)) |
+| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes(list, owner?, type?)`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)); `CollectActiveNodes` includes generated ship waypoints |
 | `NavGraph.CollectActiveIndoorOwners(list)` | fills a caller-owned list with distinct owners of live indoor routing nodes, including generated ship waypoints |
 | `NavGraph.TryVesselOf(t, out ship, out spaceObject)` | which vessel a scene object belongs to |
 | `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read the graph: a node's world position, its owner (`NavGraph.ShipOwner`, or a station), `NodeType.Ground` or `Stair`, and whether its vessel is here and built. Only NPC.Core edits it |

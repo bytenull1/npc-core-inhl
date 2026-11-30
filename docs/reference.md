@@ -30,7 +30,6 @@ Before changing any height threshold, read
 | `NodeHoverTtl` | 3 s | age at which a node's floor offset is probed again |
 | `HoverReprobesPerFrame` | 16 | aged floor offsets probed again per frame; the rest keep theirs a frame longer |
 | `LinkShiftTolerance` | 0.1 m | how far a link's room offset may drift and still hold |
-| `AnchorRetryInterval` | 2 s | retry anchoring ship nodes with no floor |
 
 ### Probes - `NavProbe.cs`
 

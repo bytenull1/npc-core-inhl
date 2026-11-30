@@ -5,9 +5,10 @@ The decompile tells you what the code does; it has no scene data. Questions like
 GameObject carries this script", "what is this room parented under", or "what does this
 component's serialized field point at" are answered by Isolated Inhale_Data/level1.
 
-It is a Unity 2022.1.20f1 SerializedFile, format 22, WITHOUT type trees, so generic
-tools that rely on type trees see nothing useful and this reader hard-codes the layouts
-it needs (GameObject, Transform, MonoBehaviour header, MonoScript). No dependencies.
+It reads Unity SerializedFile format 22+ (including Unity 6000.6.5f1 format 23) without
+type trees, so generic tools that rely on type trees see nothing useful and this reader
+hard-codes the layouts it needs (GameObject, Transform, MonoBehaviour header, MonoScript).
+No dependencies.
 
 Usage
     python tools/unityscene.py tree [--root PATH] [--depth N] [--scripts]

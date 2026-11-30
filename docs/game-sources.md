@@ -45,11 +45,11 @@ It shows, for example, that every station interior lives under the root
 
 What it relies on, if you need to extend it:
 
-- `Isolated Inhale_Data/level1` is the game scene: Unity **2022.1.20f1**, SerializedFile
-  **format 22**, **no type trees**, little-endian object data. Without type trees a
-  script's fields can't be decoded by name, so the layouts used are hard-coded:
-  GameObject = classID 1, Transform = 4 (RectTransform 224), MonoBehaviour = 114,
-  BoxCollider = 65 (52 bytes; size + center are the last 24).
+- `Isolated Inhale_Data/level1` is the game scene: SerializedFile **format 22+**
+  (Unity **6000.6.5f1** uses **format 23**), **no type trees**, little-endian object data.
+  Without type trees a script's fields can't be decoded by name, so the layouts used are
+  hard-coded: GameObject = classID 1, Transform = 4 (RectTransform 224),
+  MonoBehaviour = 114, BoxCollider = 65 (52 bytes; size + center are the last 24).
 - A MonoBehaviour's script is a PPtr into an external file. Script class names
   (MonoScript, classID 115) live in `globalgamemanagers.assets`, external fileID 1.
 - A PPtr is `int32 fileID + int64 pathID`. Field names aren't stored, so `refs` finds

@@ -85,8 +85,8 @@ instead of writing it.
 - **Nullable reference types** are on and warnings are errors. Each `!` carries a one-line comment
   naming the guard the compiler can't see; never silence a warning with `?.` or `??`.
 - **Public means promised.** Other mods compile against every `public` member. Keep new members
-  `internal` unless a mod needs them; never remove or change a public signature without bumping the
-  minor version, and update [docs/api.md](docs/api.md) in the same change.
+  `internal` unless a mod needs them. Follow the [versioning rules](CONTRIBUTING.md#versioning-and-releases)
+  and update [docs/api.md](docs/api.md) in the same change.
 - **Know no mod.** NPC.Core never references a mod's types and never assumes an NPC is a copy of the
   player: it asks `INpc` and `NpcRegistry`. State every NPC must agree on lives here, never in a mod
   ([docs/invariants.md](docs/invariants.md#several-npc-mods)).

@@ -55,6 +55,24 @@ The decompile and exports are the game developer's work and must never be commit
 - **Follow the code style** in [AGENTS.md §3](AGENTS.md#3-code-conventions), and update the docs that
   own the subject ([AGENTS.md §4](AGENTS.md#4-documentation-rules)).
 
+### Versioning and releases
+
+NPC.Core and YourBuddy each follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Choose the next version by comparing the change with the last release of that mod:
+
+- **Patch** for backward-compatible bug fixes.
+- **Minor** for backward-compatible additions to the public API.
+- **Major** for incompatible changes to the public contract.
+
+Release fixes and features as they are ready. List supported game versions and builds in the README
+and release notes. A game update alone does not require a major bump. Dropping promised game support
+is a breaking change. Call out any dropped support in the release notes.
+
+For an NPC.Core release, set `NpcCorePlugin.Version` and the project `<Version>` to the same
+value. Keep `AssemblyVersion` stable across binary-compatible releases so existing consumers
+retain the same assembly identity. BepInEx checks the plugin version for dependencies.
+Follow the [public API release steps](docs/api.md#9-changing-the-api).
+
 ### Changing the shipped nav graph
 
 1. Edit the graph in game (F8 editor, see the [README](README.md#the-node-editor)). It saves to

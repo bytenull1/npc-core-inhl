@@ -26,7 +26,9 @@ first). One window is open at a time. Its `Title` is the NPC's; the first time i
 says the `Greeting`. `SetOpen(true)` tells the mod, which should hold the NPC still facing the player.
 
 NPC.Core frees the cursor and calls `InputHandler.SwitchToUIInput()`, like `AssistanceBot.Talk`, and
-reverses both on close (**Escape**, the close box, or the NPC dying or unregistering).
+reverses both on close. Escape, the close box and the game's gamepad Cancel action close the panel.
+Gamepad Submit sends the text in the dialogue field. The panel also closes when the NPC dies or
+unregisters.
 
 Deliberately **not** used:
 

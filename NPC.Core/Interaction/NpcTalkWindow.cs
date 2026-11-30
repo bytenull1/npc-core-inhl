@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace NPC.Core.Interaction
 {
@@ -70,12 +71,14 @@ namespace NPC.Core.Interaction
             InputHandler? handler = GameManager.Instance != null ? GameManager.Instance.InputHandler : null;
             if (handler != subscribedTo)
             {
-                if (subscribedTo != null) subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+                Unsubscribe();
 
                 subscribedTo = handler;
                 if (subscribedTo != null)
                 {
                     subscribedTo.OnInteract.AddListener(NpcInteraction.OnInteractPressed);
+                    subscribedTo.OnSubmit.AddListener(OnUiSubmit);
+                    subscribedTo.OnCancel.AddListener(OnUiCancel);
                     NpcLog.Core.LogInfo($"[talk] Listening for Interact on InputHandler #{subscribedTo.GetEntityId()}");
                 }
             }
@@ -83,9 +86,32 @@ namespace NPC.Core.Interaction
             NpcInteraction.Update();
         }
 
-        private void OnDestroy()
+        private void OnDestroy() => Unsubscribe();
+
+        private void Unsubscribe()
         {
-            if (subscribedTo != null) subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+            if (subscribedTo == null) return;
+
+            subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+            subscribedTo.OnSubmit.RemoveListener(OnUiSubmit);
+            subscribedTo.OnCancel.RemoveListener(OnUiCancel);
+        }
+
+        private void OnUiSubmit()
+        {
+            if (!_showCommands && NpcInteraction.Open is { } talk &&
+                subscribedTo != null && subscribedTo.submitAction?.activeControl?.device is Gamepad)
+            {
+                Submit(talk);
+            }
+        }
+
+        private void OnUiCancel()
+        {
+            if (NpcInteraction.Open != null && subscribedTo != null && subscribedTo.cancelAction?.activeControl?.device is Gamepad)
+            {
+                NpcInteraction.Close();
+            }
         }
 
         // ------------------------------------------------------------------

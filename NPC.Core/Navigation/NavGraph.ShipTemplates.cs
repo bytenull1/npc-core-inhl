@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NPC.Core.Agents;
 using NPC.Core.World;
 using UnityEngine;
 
@@ -7,15 +8,65 @@ namespace NPC.Core.Navigation
 {
     public static partial class NavGraph
     {
-        private readonly record struct TemplateCell(Vector3 Local, int PartIndex);
+        private readonly record struct TemplateCell(Vector3 Local, int PartIndex, Vector3 WalkOffset = default);
         private readonly record struct InstalledCell(CustomRoom Room, RoomPart? Part, Node Node);
 
         private static readonly Dictionary<string, TemplateCell[]> RoomTemplates = new(StringComparer.Ordinal);
         private static readonly List<Node> TemplateNodes = [];
+        private static readonly List<(Node A, Node B, string Reason)> RejectedBorders = [];
+        private static readonly Dictionary<(int A, int B), float> BlockedLinkLogAt = [];
+        private static int _templateLinkCount;
         private static Airlock? _templateAirlock;
         private static Gate? _templateDockGate;
         private static Vector3 _airlockAxis;
         private static readonly HashSet<Gate> TemplateWallGates = [];
+
+        internal readonly record struct ShipWaypoint(Vector3 Position, string Room);
+        internal readonly record struct ShipLink(Vector3 From, Vector3 To, string FromRoom, string ToRoom,
+            bool Dock, string? Blocker);
+
+        internal static void ReadShipOverlay(List<ShipWaypoint> points, List<ShipLink> links, bool connections,
+            NpcAgent? agent)
+        {
+            EnsureEdgesFresh();
+            points.Clear();
+            links.Clear();
+            if (_edges == null) return;
+
+            // Geometry and door rules as seen by this NPC; this never runs a search.
+            using NpcRegistry.ActingScope _ = NpcRegistry.Acting(agent);
+            OwnerSnapshot owners = new();
+            foreach (Node node in TemplateNodes)
+            {
+                if (!owners.IsLive(node)) continue;
+
+                Vector3 from = owners.WorldOf(node);
+                string fromRoom = RoomLabel(node);
+                points.Add(new ShipWaypoint(from, fromRoom));
+                if (!connections || !_edges.TryGetValue(node.Id, out List<Edge> edges)) continue;
+
+                foreach (Edge edge in edges)
+                {
+                    Node? to = NodeById(edge.To);
+                    if (to == null || !owners.IsLive(to) ||
+                        (to.TemplateTransform != null && node.Id < to.Id)) continue;
+
+                    Vector3 end = owners.WorldOf(to);
+                    links.Add(new ShipLink(from, end, fromRoom, RoomLabel(to), edge.Dock != null,
+                        GeneratedLinkBlock(edge, from, end)?.ToString()));
+                }
+            }
+
+            if (!connections) return;
+            foreach ((Node a, Node b, string reason) in RejectedBorders)
+            {
+                if (!owners.IsLive(a) || !owners.IsLive(b)) continue;
+
+                links.Add(new ShipLink(owners.WorldOf(a), owners.WorldOf(b), RoomLabel(a), RoomLabel(b), false, reason));
+            }
+
+            static string RoomLabel(Node node) => node.TemplateTransform != null ? node.TemplateTransform.name : node.Owner;
+        }
 
         private static IEnumerable<Node> RoutingNodes()
         {
@@ -40,7 +91,11 @@ namespace NPC.Core.Navigation
                 // These corridors reserve two hidden cells for the hull outside the deck.
                 if (hasHullSlots && part.ButtonPrefab == null) continue;
 
-                points.Add(new TemplateCell(room.transform.InverseTransformPoint(part.transform.position), i));
+                Vector3 local = room.transform.InverseTransformPoint(part.transform.position);
+                // The cockpit center is inside the pilot chair. Keep the grid cell and use its entry landing.
+                Vector3 offset = name == "Cabin2x1_0" && local.z < -1.875f
+                    ? new Vector3(0f, 0.44f, 1.2f) : Vector3.zero;
+                points.Add(new TemplateCell(local, i, offset));
             }
 
             // The bridge prefab has floor cells but no RoomPart components.
@@ -59,6 +114,9 @@ namespace NPC.Core.Navigation
         {
             foreach (Node node in TemplateNodes) LastKnownHover.Remove(node.Id);
             TemplateNodes.Clear();
+            RejectedBorders.Clear();
+            BlockedLinkLogAt.Clear();
+            _templateLinkCount = 0;
             TemplateWallGates.Clear();
             _templateAirlock = null;
             _templateDockGate = null;
@@ -94,7 +152,7 @@ namespace NPC.Core.Navigation
                         Mathf.RoundToInt(position.z / 3.75f));
                     if (grid.ContainsKey(key)) continue;
 
-                    Vector3 local = cell.Local;
+                    Vector3 local = cell.Local + cell.WalkOffset;
                     if (room == chamber && inner != null && outer != null)
                     {
                         Vector3 middle = (inner.transform.position + outer.transform.position) * 0.5f;
@@ -132,35 +190,49 @@ namespace NPC.Core.Navigation
                 RoomWall? wallB = b.Part != null
                     ? b.Part.GetWallGloballyFacedAt(GridPosition.Zero - direction, b.Room) : null;
                 List<Gate> gates = [];
-                if (!ReadBorder(wallA, gates) || !ReadBorder(wallB, gates)) return;
+                string? blocked = ReadBorder(wallA, gates) ?? ReadBorder(wallB, gates);
+                if (blocked != null)
+                {
+                    RejectedBorders.Add((a.Node, b.Node, blocked));
+                    return;
+                }
 
                 Vector3 from = owners.WorldOf(a.Node);
                 Vector3 to = owners.WorldOf(b.Node);
                 if (a.Room == chamber || b.Room == chamber)
                 {
-                    if (inner == null || !NavProbe.CrossesPassagePlane(inner, from, to, _airlockAxis)) return;
+                    if (inner == null || !NavProbe.CrossesPassagePlane(inner, from, to, _airlockAxis))
+                    {
+                        RejectedBorders.Add((a.Node, b.Node, "outside the inner airlock passage"));
+                        return;
+                    }
                     if (!gates.Contains(inner)) gates.Add(inner);
                 }
                 else if (a.Room != b.Room && wallA == null && wallB == null)
                 {
+                    RejectedBorders.Add((a.Node, b.Node, "no shared border"));
                     return;
                 }
 
-                if (a.Part == null && b.Part == null && !NavProbe.WalkLos(from, to, SameLevelDeltaY)) return;
+                if (a.Part == null && b.Part == null && !NavProbe.WalkLos(from, to, SameLevelDeltaY))
+                {
+                    RejectedBorders.Add((a.Node, b.Node, "no clear walk between cells"));
+                    return;
+                }
 
                 foreach (Gate gate in gates) TemplateWallGates.Add(gate);
                 AddTemplateEdge(edges, a.Node, b.Node, Vector3.Distance(from, to), gates.ToArray());
             }
         }
 
-        private static bool ReadBorder(RoomWall? wall, List<Gate> gates)
+        private static string? ReadBorder(RoomWall? wall, List<Gate> gates)
         {
-            if (wall == null) return true;
-            if (wall.Data == null) return false;
-            if (wall.CurrentTypeWallsCount == 0) return true;
+            if (wall == null) return null;
+            if (wall.Data == null) return "wall data missing";
+            if (wall.CurrentTypeWallsCount == 0) return null;
 
             WallScheme scheme = wall.CurrentScheme;
-            if (scheme.solid && !scheme.door) return false;
+            if (scheme.solid && !scheme.door) return "solid wall";
             if (scheme.schemeObject != null)
             {
                 foreach (Gate gate in scheme.schemeObject.GetComponentsInChildren<Gate>(true))
@@ -168,7 +240,7 @@ namespace NPC.Core.Navigation
                     if (!gates.Contains(gate)) gates.Add(gate);
                 }
             }
-            return !scheme.door || scheme.schemeObject != null;
+            return scheme.door && scheme.schemeObject == null ? "door object missing" : null;
         }
 
         private static void AddDockLink(SpaceShip ship, OwnerSnapshot owners, Dictionary<int, List<Edge>> edges,
@@ -213,40 +285,77 @@ namespace NPC.Core.Navigation
         {
             edges[a.Id].Add(new Edge(b.Id, distance, gates, dock));
             edges[b.Id].Add(new Edge(a.Id, distance, gates, dock));
+            _templateLinkCount++;
         }
 
-        private static bool TemplateEdgeBlocked(Edge edge)
+        private readonly record struct LinkBlock(Gate? Gate, string Reason, bool DoorBlocked = true)
         {
-            if (edge.Dock != null && edge.Dock.DockedShip != GameManager.Instance.PlayerShip) return true;
-            if (edge.Gates == null) return false;
-            foreach (Gate gate in edge.Gates)
-            {
-                bool blocked = edge.Dock != null ? !PassageOpen(gate) :
-                    gate == null || !gate.gameObject.activeInHierarchy || NpcDoors.BlocksRouting(gate);
-                if (!blocked) continue;
+            public override string ToString() => Gate != null ? $"{Gate.name}: {Reason}" : Reason;
+        }
 
-                LastPathBlockedByDoor = true;
-                return true;
+        private static LinkBlock? GeneratedLinkBlock(Edge edge, Vector3 from, Vector3 to)
+        {
+            if (edge.Dock != null && edge.Dock.DockedShip != GameManager.Instance.PlayerShip)
+                return new LinkBlock(null, "ship undocked", false);
+
+            if (edge.Gates != null)
+            {
+                foreach (Gate gate in edge.Gates)
+                {
+                    if (gate == null) return new LinkBlock(null, "gate missing");
+                    if (!gate.gameObject.activeInHierarchy) return new LinkBlock(gate, "gate inactive");
+                    string? reason = edge.Dock != null
+                        ? (PassageOpen(gate) ? null : "dock passage waiting for gate to open fully")
+                        : NpcDoors.RoutingBlockReason(gate);
+                    if (reason != null) return new LinkBlock(gate, reason);
+                }
             }
-            return false;
+
+            Gate? barrier = ShipBarrierGate(from, to);
+            if (barrier != null) return new LinkBlock(barrier, "ship passage blocked");
+
+            Gate? crossing = SegmentDoorBlocker?.Invoke(from, to);
+            return crossing != null
+                ? new LinkBlock(crossing, NpcDoors.RoutingBlockReason(crossing) ?? "gate blocked in routing cache")
+                : null;
+        }
+
+        private static bool RejectGeneratedLink(int fromId, Edge edge, Vector3 from, Vector3 to)
+        {
+            if (GeneratedLinkBlock(edge, from, to) is not { } block) return false;
+
+            if (block.DoorBlocked) LastPathBlockedByDoor = true;
+            if (NpcLog.Level >= 2)
+            {
+                var key = (Math.Min(fromId, edge.To), Math.Max(fromId, edge.To));
+                if (!BlockedLinkLogAt.TryGetValue(key, out float nextLog) || Time.time >= nextLog)
+                {
+                    BlockedLinkLogAt[key] = Time.time + 3f;
+                    NpcLog.Log.LogInfo($"[nav] Ship link #{fromId} -> #{edge.To} ({from:0.00} to {to:0.00}) blocked by {block}");
+                }
+            }
+            return true;
         }
 
         private static bool PassageOpen(Gate gate) =>
             gate != null && gate.gameObject.activeInHierarchy && gate.FullyOpened;
 
-        private static bool ShipBarrierBlocks(Vector3 a, Vector3 b)
+        private static Gate? ShipBarrierGate(Vector3 a, Vector3 b)
         {
-            if (_templateAirlock != null &&
-                (ClosedAcross(_templateAirlock.InnerDoor) || ClosedAcross(_templateAirlock.OuterDoor))) return true;
-            if (ClosedAcross(_templateDockGate)) return true;
+            if (_templateAirlock != null)
+            {
+                if (ClosedAcross(_templateAirlock.InnerDoor)) return _templateAirlock.InnerDoor;
+                if (ClosedAcross(_templateAirlock.OuterDoor)) return _templateAirlock.OuterDoor;
+            }
+            if (ClosedAcross(_templateDockGate)) return _templateDockGate;
 
             foreach (Gate gate in TemplateWallGates)
             {
                 if (gate == null || (gate.gameObject.activeInHierarchy && !NpcDoors.BlocksRouting(gate))) continue;
 
-                if (NavProbe.SegmentCrossesGate(gate, a, b, 0f)) return true;
+                if (NavProbe.SegmentCrossesGate(gate, a, b, 0f)) return gate;
             }
-            return false;
+            return null;
 
             bool ClosedAcross(Gate? gate) => gate != null && !PassageOpen(gate) && NavProbe.CrossesPassagePlane(gate, a, b, _airlockAxis);
         }

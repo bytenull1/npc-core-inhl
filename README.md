@@ -49,7 +49,7 @@ Coming from YourBuddy 1.0.x: your own nav graph and editor keys are carried over
 |---|---|---|---|
 | `DebugLevel` | Debug | `1` | Log verbosity of every NPC mod: `0` warnings only, `1` normal, `2` path planning and gate audits, `3` per-frame obstacle reports. Also `debug_level`. |
 | `BundledGraph` | Navigation | `true` | Use the ready-made nav graph for each station you have not edited yourself. |
-| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6 | The node editor's keys. |
+| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6, F9 | The node editor's keys. |
 
 ## Console commands
 
@@ -64,26 +64,27 @@ Coming from YourBuddy 1.0.x: your own nav graph and editor keys are carried over
 
 ## The node editor
 
-NPCs walk a node graph. **NPC.Core ships one for the ship and every station.** The moment you edit
-anything on a ship or station, that one becomes yours: it is saved to
-`BepInEx/config/NPC.Core/nodegraph.json` (about 20 seconds after a change) and updates no longer change
-it. `npc_node bundled` shows which are yours; `npc_node unfork <owner>` returns one to the shipped graph
-(after a restart).
+NPCs use a bundled graph at stations and generate ship waypoints from installed rooms.
+Editing authored nodes saves an owner-specific copy to `BepInEx/config/NPC.Core/nodegraph.json`
+about 20 seconds after a change. `npc_node bundled` lists the sources, and
+`npc_node unfork <owner>` restores the bundled nodes for that owner after a restart.
 
 | Key | Action |
 |-----|--------|
 | `F8` | Toggle the editor overlay |
-| `Insert` / `Numpad0` | Place a node at your position |
+| `Insert` / `Numpad0` | Place a node at your position on a docked station |
 | `Delete` | Remove the nearest node on your deck |
-| `L` | Toggle connection lines |
+| `L` | Toggle connections and inspect the closest ship link |
+| `F9` | Toggle dormant gray ship markers |
 | `K` | Link two nodes - press once at one node, again at another (again on a linked pair removes it) |
 | `U` | Remove every link of the nearest node |
 | `T` | Ground <-> **Stair** node |
 | `F6` | Save nodes |
 
-Nodes are never connected automatically. A link always works, at any distance and with no line of
-sight, so it is also how NPCs cross ramps, steep stairs and railings. Grey nodes belong to a station you
-are not docked to, or a ship room not built yet.
+Generated waypoints appear as blue crosses. The panel shows their count and the nearest room.
+Generated links use green for usable
+and red for blocked. The panel identifies the closest link within 3 m and names its blocker.
+See [the node editor reference](docs/reference.md#3-node-editor) for details.
 
 ---
 

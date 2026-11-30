@@ -3,3 +3,4 @@ NPC.Core.Agents.NpcAgent.LeaveDoors() -> int
 NPC.Core.Interaction.INpcCommandPage
 NPC.Core.Interaction.INpcCommandPage.KeepCommandsOpen.get -> bool
 static NPC.Core.NpcConsole.Register(string! owner, string! name, System.Action<string![]!>! run, string? usage, System.Collections.Generic.IEnumerable<string!>? firstArguments) -> bool
+static NPC.Core.Navigation.NavGraph.CollectActiveIndoorOwners(System.Collections.Generic.List<string!>! into) -> void

@@ -281,6 +281,16 @@ are re-asserted every tick, and are cleared when the loaded scene starts.
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
 
+Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
+count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.
+**F9** toggles dormant gray ship markers for inspection.
+
+**L** adds ship connections, including the dock seam. Green links pass the current routing door
+checks. Red links show blocked gates or rejected room borders. The panel shows the endpoints and
+blocker of the closest link within 3 m. Gate checks use the nearest active NPC’s routing context when
+available and shared door knowledge otherwise. The overlay draws the graph, including waypoints
+with an obstructed approach. Furniture and other movement obstacles are checked by steering.
+
 - **F6 saves, never F5** - F5 is the game's QuickSave.
 - `U` removes every manual link of the selected node. It forks only that node's owner.
 - Node colours: green normal, orange stair, red selected, magenta pending link, grey inactive

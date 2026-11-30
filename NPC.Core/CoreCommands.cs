@@ -102,8 +102,7 @@ namespace NPC.Core
                     NpcConsole.Print("No player");
                     return;
                 }
-                NavGraph.AddNode(player.Controller.CachedTransform.position);
-                NpcConsole.Print("Node added at your position (total " + NavGraph.NodeCount + ")");
+                NpcConsole.Print(NavGraph.AddNode(player.Controller.CachedTransform.position));
             }
             else if (sub == "count")
             {

@@ -21,7 +21,7 @@ namespace NPC.Core.Navigation
         /// Bound once at plugin load to NpcDoors, so the graph stays free of gameplay rules; null
         /// means no filter. docs/invariants.md#locked-doors-block-edges
         /// </summary>
-        internal static Func<Vector3, Vector3, bool>? SegmentBlockedByDoor;
+        internal static Func<Vector3, Vector3, Gate?>? SegmentDoorBlocker;
 
         /// <summary>
         /// "Does this straight stretch cross an airlock's inner, outer or hatch gate?"
@@ -46,7 +46,7 @@ namespace NPC.Core.Navigation
 
         private static bool DoorBlocks(Vector3 a, Vector3 b)
         {
-            if (!ShipBarrierBlocks(a, b) && SegmentBlockedByDoor?.Invoke(a, b) != true) return false;
+            if (ShipBarrierGate(a, b) == null && SegmentDoorBlocker?.Invoke(a, b) == null) return false;
 
             LastPathBlockedByDoor = true;
             return true;
@@ -655,28 +655,34 @@ namespace NPC.Core.Navigation
         // Node management
         // ----------------------------------------------------------------
 
-        internal static void AddNode(Vector3 worldPos)
+        internal static string AddNode(Vector3 worldPos)
         {
             EnsureLoaded();
-            DetectOwner(worldPos, out string owner, out Transform? ownerT);
-            if (owner == ShipOwner)
+            SpaceShip? playerShip = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+            if (playerShip == null ||
+                !NavProbe.TryFloorCollider(worldPos, out Collider? floor) ||
+                !TryVesselOf(floor.transform, out SpaceShip? ship, out SpaceObject? spaceObject) ||
+                ship != null || spaceObject is not SpaceStation station ||
+                station.Docker == null || station.Docker.DockedShip != playerShip)
             {
-                NpcLog.Log.LogWarning("[nav] Ship node editing is disabled for editor-built ships.");
-                return;
+                return "Stand on a docked station's floor to place a manual node.";
             }
-            Vector3 anchor = FloorUnderHovered(worldPos, ownerT);
-            Vector3 local = ownerT != null ? ownerT.InverseTransformPoint(anchor) : anchor;
 
-            // Against where live nodes are now: a ship node's stored point is where its room was.
+            string owner = station.gameObject.name;
+            Transform ownerT = station.transform;
+            Vector3 anchor = FloorUnderHovered(worldPos, ownerT);
+            Vector3 local = ownerT.InverseTransformPoint(anchor);
+
             OwnerSnapshot owners = new();
             foreach (Node n in Nodes)
             {
                 if (n.Owner == owner && owners.IsLive(n) && (owners.WorldOf(n) - anchor).sqrMagnitude < 0.09f)
                 {
-                    return; // duplicate
+                    return "A station node is already at this position.";
                 }
             }
 
+            if (station.ID != 0) OwnerIds[owner] = station.ID;
             ForkOwner(owner);
             int id = _nextId++;
             UsedIds.Add(id);
@@ -685,6 +691,7 @@ namespace NPC.Core.Navigation
             Nodes.Add(added);
             _dirty = true;
             _edgesDirty = true;
+            return $"Node added on {owner} (total {Nodes.Count}).";
         }
 
         /// <summary>
@@ -799,6 +806,22 @@ namespace NPC.Core.Navigation
             foreach (Node n in RoutingNodes())
             {
                 if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
+            }
+        }
+
+        /// <summary>
+        /// Distinct owners with at least one live indoor routing node, into a caller-owned list.
+        /// Includes the ship's generated waypoints.
+        /// </summary>
+        public static void CollectActiveIndoorOwners(List<string> into)
+        {
+            EnsureEdgesFresh();
+            into.Clear();
+            OwnerSnapshot owners = new();
+            foreach (Node node in RoutingNodes())
+            {
+                if (node.Type != NodeType.Outdoor && !into.Contains(node.Owner) && owners.IsLive(node))
+                    into.Add(node.Owner);
             }
         }
 
@@ -1077,127 +1100,6 @@ namespace NPC.Core.Navigation
         // ----------------------------------------------------------------
         // Owners
         // ----------------------------------------------------------------
-
-        /// <summary>
-        /// Which object owns a world position, and its SaveObject ID for lookup after
-        /// a load. The player's current room is the primary signal - collider ancestry
-        /// is not reliable here, and the downward raycast is only a fallback.
-        /// </summary>
-        private static void DetectOwner(Vector3 worldPos, out string owner, out Transform? ownerT)
-        {
-            owner = WorldOwner;
-            ownerT = null;
-
-            GameManager gm = GameManager.Instance;
-            if (gm == null) return;
-
-            Transform? playerShip = gm.PlayerShip != null ? gm.PlayerShip.transform : null;
-
-            // 1) The game's own room tracking (authoritative).
-            Space.Player? pilot = World.NpcPlayer.Pilot;
-            Room? currentRoom = pilot != null ? pilot.CurrentRoom : null;
-            if (currentRoom != null)
-            {
-                // 1a) Ship rooms are listed on the SpaceShip itself.
-                // playerShip is only set when gm.PlayerShip is.
-                if (playerShip != null && gm.PlayerShip!.Rooms != null)
-                {
-                    foreach (CustomRoom shipRoom in gm.PlayerShip.Rooms)
-                    {
-                        if (shipRoom == currentRoom)
-                        {
-                            owner = ShipOwner;
-                            ownerT = playerShip;
-                            return;
-                        }
-                    }
-                }
-
-                // 1b) Station rooms are listed on their SpaceStation.
-                RefreshSpaceObjects();
-                foreach (SpaceObject so in SpaceObjects)
-                {
-                    if (so == null || so is not SpaceStation station) continue;
-
-                    bool roomIsStations = false;
-                    if (GameInternals.SpaceStationAccess.GetRooms(station) is { } stationRooms)
-                    {
-                        foreach (Room stationRoom in stationRooms)
-                        {
-                            if (stationRoom == currentRoom)
-                            {
-                                roomIsStations = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (roomIsStations)
-                    {
-                        owner = so.gameObject.name;
-                        ownerT = so.transform;
-                        if (so.ID != 0) OwnerIds[owner] = so.ID;
-
-                        return;
-                    }
-                }
-
-                // 1c) Any other structure: walk up from the room's transform.
-                // owner is null only on a miss; the fallbacks below reassign it.
-                if (TryOwnerFromTransform(currentRoom.transform, playerShip, out owner!, out ownerT))
-                {
-                    if (owner == WorldOwner) ownerT = gm.WorldObjects;
-
-                    return;
-                }
-            }
-
-            // 2) Fallback: whatever is directly under the position.
-            if (Physics.Raycast(worldPos + Vector3.up * 0.5f, Vector3.down, out RaycastHit hit, 4f,
-                    NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore) &&
-                TryOwnerFromTransform(hit.collider.transform, playerShip, out owner!, out ownerT))
-            {
-                if (owner == WorldOwner) ownerT = gm.WorldObjects;
-
-                return;
-            }
-
-            // 3) Unowned geometry - keep the node glued to the world container so at
-            //    least it does not drift relative to the stations while flying.
-            owner = WorldOwner;
-            ownerT = gm.WorldObjects;
-        }
-
-        /// <summary>
-        /// The owner name and node frame of whatever vessel `start` belongs to.
-        /// </summary>
-        private static bool TryOwnerFromTransform(Transform start, Transform? playerShip, [NotNullWhen(true)] out string? owner, [NotNullWhen(true)] out Transform? ownerT)
-        {
-            owner = null;
-            ownerT = null;
-            if (!TryVesselOf(start, out SpaceShip? shipOwner, out SpaceObject? spaceOwner)) return false;
-
-            if (shipOwner != null)
-            {
-                if (playerShip != null && shipOwner.transform == playerShip)
-                {
-                    owner = ShipOwner;
-                    ownerT = playerShip;
-                }
-                else
-                {
-                    owner = shipOwner.gameObject.name;
-                    ownerT = shipOwner.transform;
-                    if (shipOwner.ID != 0) OwnerIds[owner] = shipOwner.ID;
-                }
-                return true;
-            }
-            // TryVesselOf returned true without a ship, so it found a SpaceObject.
-            owner = spaceOwner!.gameObject.name;
-            ownerT = spaceOwner.transform;
-            if (spaceOwner.ID != 0) OwnerIds[owner] = spaceOwner.ID;
-
-            return true;
-        }
 
         /// <summary>
         /// The vessel a scene object belongs to: its nearest SpaceShip or SpaceObject ancestor,
@@ -1635,16 +1537,18 @@ namespace NPC.Core.Navigation
                 // have too - CanReachEntry probes geometry against it right after this rebuild
                 // and must not consult a stale list.
                 NavProbe.InvalidateGates();
-                bool layoutChanged = _lastShipLayoutSig != 0 && layoutSig != _lastShipLayoutSig;
+                bool edited = _edgesDirty;
+                bool layoutChanged = layoutSig != _lastShipLayoutSig;
+                bool dockChanged = sig != _lastDockSig;
                 RebuildEdges(sig);
                 _lastShipLayoutSig = layoutSig;
-                if (layoutChanged) LogShipLayoutChange();
+                if (NpcLog.Level >= 1)
+                {
+                    NpcLog.Core.LogInfo($"[nav] Ship graph rebuilt: {TemplateNodes.Count} waypoints, {_templateLinkCount} links, " +
+                        $"{RejectedBorders.Count} blocked borders (layout changed={layoutChanged}, dock changed={dockChanged}, " +
+                        $"graph dirty={edited}, dock={sig})");
+                }
             }
-        }
-
-        private static void LogShipLayoutChange()
-        {
-            NpcLog.Log.LogInfo("[nav] Ship layout changed; edges rebuilt.");
         }
 
         private static void RebuildEdges(string dockSig)
@@ -2193,7 +2097,10 @@ namespace NPC.Core.Navigation
                     if (excluded != null && excluded.Contains(e.To)) continue;
                     // Links are filtered too: their LOS exemption is about sight lines, and a
                     // locked door is not one. docs/invariants.md#locked-doors-block-edges
-                    if (TemplateEdgeBlocked(e) || DoorBlocks(world[current], world[e.To])) continue;
+                    bool blocked = e.Gates != null
+                        ? RejectGeneratedLink(current, e, world[current], world[e.To])
+                        : DoorBlocks(world[current], world[e.To]);
+                    if (blocked) continue;
                     // An Outdoor node is entered only by a walk allowed outside.
                     // docs/navigation.md#node-types
                     if (!mayGoOutside && NodeById(e.To)?.Type == NodeType.Outdoor) continue;
@@ -2261,7 +2168,7 @@ namespace NPC.Core.Navigation
             // Build waypoints and the parallel forced[] and deck arrays.
             // forced[i] = true when the edge arriving at waypoint i is a graph link.
             // Fresh lists: the caller keeps the plan.
-            List<Vector3> waypoints = new(nodeChain.Count + 2);
+            List<Vector3> waypoints = new NavPath.SearchWaypoints(nodeChain.Count + 2, !finishesAtGoal);
             List<bool> forced = new(nodeChain.Count + 2);
             List<float> decks = new(nodeChain.Count + 2);
 

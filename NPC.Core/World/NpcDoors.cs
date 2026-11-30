@@ -230,26 +230,26 @@ namespace NPC.Core.World
         /// arrives: locked, closed to the player, or a pin door no NPC has the code for.
         /// docs/invariants.md#opening-is-not-passing
         /// </summary>
-        public static bool BlocksRouting(Gate gate)
+        public static bool BlocksRouting(Gate gate) => RoutingBlockReason(gate) != null;
+
+        internal static string? RoutingBlockReason(Gate gate)
         {
-            if (gate == null || !gate.gameObject.activeInHierarchy) return false;
+            if (gate == null || !gate.gameObject.activeInHierarchy || gate.Opened) return null;
 
-            if (gate.Opened) return false;
-
-            if (gate.Locked) return true;
+            if (gate.Locked) return "locked";
             // An airlock's door stays shut until a cycle or a docking opens it - the ship's own
             // too, whose outer door leads to space once undocked:
             // docs/invariants.md#an-airlock-is-crossed-by-its-cycle
-            if (IsAirlockDoor(gate)) return true;
+            if (IsAirlockDoor(gate)) return "waiting for the airlock cycle";
             // A docking hatch is the only way between ship and station and the game opens it.
             // Refusing to open one is not a reason to refuse to walk through it.
-            if (IsAirlockGate(gate)) return false;
-            if (WhyClosedToPlayer(gate) != null) return true;
+            if (IsAirlockGate(gate)) return null;
+            string? detectorBlock = WhyClosedToPlayer(gate);
+            if (detectorBlock != null) return detectorBlock;
 
             DoorPinCode? panel = PinPanelFor(gate);
-            if (panel == null) return false;
-
-            return !CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel));
+            return panel != null && !CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel))
+                ? "PIN unknown" : null;
         }
 
         /// <summary>
@@ -334,14 +334,14 @@ namespace NPC.Core.World
         }
 
         /// <summary>
-        /// True when a->b passes through a gate no NPC can open; a corridor running past a shut airlock
-        /// door has to stay routable. Bound once as NavGraph.SegmentBlockedByDoor.
+        /// The first gate on a->b that routing must avoid. A corridor running past a shut airlock
+        /// door stays routable. Bound once as NavGraph.SegmentDoorBlocker.
         /// docs/invariants.md#locked-doors-block-edges
         /// </summary>
-        internal static bool SegmentBlockedByDoor(Vector3 a, Vector3 b)
+        internal static Gate? BlockingGateOnSegment(Vector3 a, Vector3 b)
         {
             RefreshImpassableGates();
-            if (ImpassableGates.Count == 0) return false;
+            if (ImpassableGates.Count == 0) return null;
 
             // The cache is everyone's: a code only the acting NPC knows is let through here, not there.
             bool everyCode = ActingKnowsEveryCode;
@@ -353,9 +353,9 @@ namespace NPC.Core.World
 
                 if (FlatDistanceToSegment(gate.transform.position, a, b) > DoorBroadPhaseRadius) continue;
 
-                if (NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding)) return true;
+                if (NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding)) return gate;
             }
-            return false;
+            return null;
         }
 
         private static float FlatDistanceToSegment(Vector3 p, Vector3 a, Vector3 b)

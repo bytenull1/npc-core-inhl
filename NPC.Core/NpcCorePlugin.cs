@@ -39,6 +39,7 @@ namespace NPC.Core
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorPlaceKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorDeleteKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorLinksKey;
+        internal static ConfigEntry<KeyboardShortcut> ConfigEditorLegacyShipKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorForceLinkKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorClearLinksKey;
         internal static ConfigEntry<KeyboardShortcut> ConfigEditorTypeKey;
@@ -110,6 +111,8 @@ namespace NPC.Core
                 "Removes the node nearest to the player.");
             ConfigEditorLinksKey = Config.Bind("NodeEditor", "EditorLinksKey", new KeyboardShortcut(KeyCode.L),
                 "Toggles rendering of node connections. Previously C, which fights the game's crouch key.");
+            ConfigEditorLegacyShipKey = Config.Bind("NodeEditor", "EditorLegacyShipKey", new KeyboardShortcut(KeyCode.F9),
+                "Toggles dormant legacy ship waypoints in the node editor.");
             ConfigEditorForceLinkKey = Config.Bind("NodeEditor", "EditorForceLinkKey", new KeyboardShortcut(KeyCode.K),
                 "Press once to mark the selected node, then again at another node to link them - the connection " +
                 "always works and skips the hull probe (use for ramps/stair flights the probe rejects). Press again " +
@@ -134,7 +137,7 @@ namespace NPC.Core
 
             // Door knowledge is the same for every NPC, so the graph asks it once:
             // docs/invariants.md#door-knowledge-is-shared
-            NavGraph.SegmentBlockedByDoor = NpcDoors.SegmentBlockedByDoor;
+            NavGraph.SegmentDoorBlocker = NpcDoors.BlockingGateOnSegment;
             NavGraph.SegmentCrossesAirlockGate = NpcDoors.SegmentCrossesAirlockGate;
             CoreSidecar.Register();
             NpcLifecare.Init();

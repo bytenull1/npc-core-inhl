@@ -59,8 +59,9 @@ See [a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room).
 
 ### Links
 
-Station and world nodes use hand-drawn links. Ship templates link adjacent cells through their
-current wall schemes and retain the gates on each border. Both graph edges and direct walks check
+Station and world nodes use hand-drawn links. New manual nodes can be placed on a docked station's floor. Ship templates link adjacent cells through their
+current wall schemes and retain the gates on each border. The cockpit waypoint uses the entry
+landing clear of the pilot seat. Both graph edges and direct walks check
 the current gates with NPC.Core's door policy.
 The airlock chamber uses the ship's actual gates. The dock passage joins the chamber to an existing
 station waypoint and is usable once both passage gates open. Undocking drops routes that still
@@ -199,7 +200,7 @@ beats standing still, `FindPath` returns null and Follow walks directly.
 
 **Doors the NPC cannot open are rejected everywhere**, graph links included
 ([locked-doors-block-edges](invariants.md#locked-doors-block-edges)). The test comes in through the
-`SegmentBlockedByDoor` hook, and `LastPathBlockedByDoor` tells callers why a search failed
+`SegmentDoorBlocker` hook, and `LastPathBlockedByDoor` tells callers why a search failed
 ([doors.md §3](doors.md#3-routing-around-what-no-npc-can-open)).
 
 `GoalCost(a, b)` = flat distance + `|Δfloor| × VerticalCostFactor` (4), so a node a deck below the
@@ -284,20 +285,18 @@ Which legs exist is still decided by the user's links.
 At `debug_level 2`:
 
 ```
-[ai] Replanning (entry stretch blocked): NPC (-8.7, 1.2, 29.2) -> goal (-5.4, 0.6, 26.9),
-     start (-8.7, 0.6, 29.2), cameFrom=(-8.7, 0.6, 28.6), blocked x2 in 4s
 [nav] FindPath: 72 candidates in range, 9 probed, 2 visible entry seeds: #102(1,4m, +1,0y) #98(4,3m, +0,4y)
 [nav] FindPath: total 9,5m via #98 -> goal, cameFrom=(-9.0, 1.6, 30.5)
+[ai] Replanning (entry stretch blocked): (-8.7, 0.6, 29.2) to (-5.4, 0.6, 26.9), 3 waypoints, blocked entry x2 in 4s
 ```
 
-- **`NPC` vs `start`** - body vs floor under it; ~0.6 m apart.
 - **`0 visible entry seeds`** on flat ground is a red flag: the deck test rejects everything.
 - **`probed`** well below `candidates` is normal: the rest could not beat the route found.
 - **`+N,Ny`** per seed - deck difference, floor to floor. ~0 on the NPC's own level.
 - **the chain** - `#98 -> #99 -> #101(stair) -> goal` is healthy. A one-hop `via #98 -> goal`
   means no edge was used.
 - **`cameFrom=none`** mid-burst means the backtrack memory was lost.
-- **identical repeated lines with a frozen `NPC`** - a commitment livelock
+- **identical replans from the same point** suggest a commitment livelock
   ([one-entry-predicate](invariants.md#one-entry-predicate)).
 
 ### Log coordinates are world, stored ones are owner-local

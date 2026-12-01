@@ -26,14 +26,28 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 ## Installation
 
 1. On public 0.9.0 Windows x64 (Mono), extract [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6)
-   (`BepInEx_win_x64_5.4.23.6.zip`) beside the game executable. On Linux or macOS,
-   use the matching BepInEx 5 archive and launch through `run_bepinex.sh`.
-2. On Windows, before launching with mods, create `BepInEx/config/BepInEx.cfg` with
-   the block below. If upgrading, edit the three entries in the existing section
-   so the rest of your BepInEx settings carry over.
-3. Extract `NPC.Core.dll` from the [NPC.Core release archive](https://github.com/bytenull1/npc-core-inhl/releases)
-   into `BepInEx/plugins/`. One copy serves all NPC mods.
-4. Launch the game. NPC.Core writes its settings to `BepInEx/config/com.bytenull1.npccore.cfg`.
+   (`BepInEx_win_x64_5.4.23.6.zip`) into the game folder (beside `IsolatedInhale.exe`). On Linux or
+   macOS, use the matching BepInEx 5 archive and launch through `run_bepinex.sh`.
+2. Extract the [NPC.Core release archive](https://github.com/bytenull1/npc-core-inhl/releases)
+   directly into the same game folder. One copy serves all NPC mods.
+3. Launch the game. No manual `BepInEx.cfg` edit is needed: the bundled preloader patcher updates
+   the default `[Preloader.Entrypoint]` before BepInEx selects its entrypoint and preserves all
+   other settings in an existing `BepInEx/config/BepInEx.cfg` on upgrades. NPC.Core writes its own
+   settings to `BepInEx/config/com.bytenull1.npccore.cfg`.
+
+### Package layout
+
+```text
+<game folder>/
+└── BepInEx/
+    ├── patchers/
+    │   └── INHL.EntrypointPatcher.dll
+    └── plugins/
+        └── NPC.Core.dll
+```
+
+If you install `NPC.Core.dll` manually without the patcher (for example from a source build), set
+these entries in `BepInEx/config/BepInEx.cfg` before launching:
 
 ```ini
 [Preloader.Entrypoint]

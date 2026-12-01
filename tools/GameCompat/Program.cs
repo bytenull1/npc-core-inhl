@@ -53,6 +53,11 @@ if (gameRoot == null || managed == null)
     return 2;
 }
 string plugins = Path.Combine(gameRoot, "BepInEx", "plugins");
+if (!Directory.Exists(plugins) && gameRoot.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+{
+    string? bundleParent = Path.GetDirectoryName(gameRoot);
+    if (bundleParent != null) plugins = Path.Combine(bundleParent, "BepInEx", "plugins");
+}
 if (mods.Count == 0 && Directory.Exists(plugins)) mods.AddRange(Directory.GetFiles(plugins, "*.dll"));
 if (mods.Count == 0)
 {
@@ -107,17 +112,38 @@ static IEnumerable<string> FindManaged(string root)
     IEnumerable<string> windows = Directory.EnumerateFiles(root, "*.exe")
         .Where(IsWindowsExecutable)
         .Select(exe => Path.Combine(root, Path.GetFileNameWithoutExtension(exe) + "_Data"));
-    // Keep Linux's versioned data names and the macOS bundle layout for offline inspection.
-    IEnumerable<string> linux = Directory.EnumerateDirectories(root, "Isolated Inhale*_Data")
-        .Where(data => !OperatingSystem.IsWindows() || File.Exists(data[..^5] + ".x86_64"));
+    // Pair Linux ELF executables (*.x86_64) with <stem>_Data; also keep legacy spaced data names on non-Windows.
+    IEnumerable<string> linux = Directory.EnumerateFiles(root, "*.x86_64")
+        .Where(IsElfExecutable)
+        .Select(elf => Path.Combine(root, Path.GetFileNameWithoutExtension(elf) + "_Data"));
+    if (!OperatingSystem.IsWindows())
+    {
+        linux = linux.Concat(Directory.EnumerateDirectories(root, "Isolated Inhale*_Data"));
+    }
     IEnumerable<string> mac = Directory.EnumerateDirectories(root, "*.app").Append(root)
         .Select(app => Path.Combine(app, "Contents", "Resources", "Data"));
     return windows.Concat(linux).Concat(mac)
         .Select(data => Path.Combine(data, "Managed"))
-        .Where(HasGameAssembly);
+        .Where(HasGameAssembly)
+        .Distinct(PathComparer());
 }
 
 static bool HasGameAssembly(string managed) => File.Exists(Path.Combine(managed, "Assembly-CSharp.dll"));
+
+static bool IsElfExecutable(string path)
+{
+    try
+    {
+        using FileStream stream = File.OpenRead(path);
+        Span<byte> magic = stackalloc byte[4];
+        return stream.Read(magic) == 4 &&
+               magic[0] == 0x7f && magic[1] == (byte)'E' && magic[2] == (byte)'L' && magic[3] == (byte)'F';
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        return false;
+    }
+}
 
 static bool IsWindowsExecutable(string path)
 {

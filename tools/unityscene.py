@@ -194,6 +194,14 @@ def is_windows_executable(path):
         return False
 
 
+def is_elf_executable(path):
+    try:
+        with open(path, 'rb') as exe:
+            return exe.read(4) == b'\x7fELF'
+    except OSError:
+        return False
+
+
 def has_scene(data):
     return all(os.path.isfile(os.path.join(data, name))
                for name in ('level1', 'globalgamemanagers.assets'))
@@ -210,9 +218,12 @@ def find_data_dir():
             windows = [os.path.splitext(exe)[0] + '_Data'
                        for exe in glob.glob(os.path.join(root, '*.exe'))
                        if is_windows_executable(exe)]
-            # Keep Linux's versioned data names and the macOS bundle layout.
-            linux = [data for data in glob.glob(os.path.join(root, 'Isolated Inhale*_Data'))
-                     if os.name != 'nt' or os.path.isfile(data[:-5] + '.x86_64')]
+            # Pair Linux ELF executables (*.x86_64) with <stem>_Data; keep legacy spaced names on non-Windows.
+            linux = [os.path.splitext(elf)[0] + '_Data'
+                     for elf in glob.glob(os.path.join(root, '*.x86_64'))
+                     if is_elf_executable(elf)]
+            if os.name != 'nt':
+                linux += glob.glob(os.path.join(root, 'Isolated Inhale*_Data'))
             mac = glob.glob(os.path.join(root, '*.app', 'Contents', 'Resources', 'Data'))
             mac.append(os.path.join(here, 'Contents', 'Resources', 'Data'))
             candidates.update((os.path.normcase(data), data) for data in windows + linux + mac

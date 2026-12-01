@@ -40,9 +40,11 @@ The decompile and exports are the game developer's work and must never be commit
 
 - **Keep changes small** and focused on one problem.
 - **Build clean.** Debug and Release must both build; every warning is an error.
-- **Run the checks** CI runs: `python tools/doccheck.py`, `python tools/bundle_nodegraph.py --check` and
+- **Run the checks** CI runs: `python tools/doccheck.py`, `python tools/bundle_nodegraph.py --check`,
   `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` (reach planning against stubs; when
-  `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`). For mutation
+  `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`), and
+  `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` (preloader patcher contract,
+  upgrade config preservation, archive layout and cross-platform discovery). For mutation
   testing, run `dotnet tool restore` once, then `dotnet stryker` in `tools/ReachChecks`; the
   [YourBuddy guide](https://github.com/bytenull1/yourbuddy-inhl/blob/main/CONTRIBUTING.md#check-harnesses) explains the report.
 - **Mind the public API.** Mods compile against it ([docs/api.md](docs/api.md)); a changed signature

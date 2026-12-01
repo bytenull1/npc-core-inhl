@@ -42,6 +42,7 @@ Read this before opening source files, so you go straight to the two or three th
 | `Agents/NpcAgent*.cs` | the walking agent: walks and plan following, steering and recovery, doors, rooms, vessels, space, flight in zero gravity, air, the catch, death, footsteps, debug lines | [agent](agent.md) |
 | `Agents/INpcBrain.cs`, `NpcActivity.cs`, `NpcAgentSettings.cs`, `NpcBody.cs` | what an agent asks its mod, what it may do, the body it drives and who it is | [agent](agent.md#1-attaching-an-agent) |
 | `Agents/ReachTask.cs`, `NpcHands.cs` | something to walk up to and use; one held item | [agent](agent.md#6-walking-into-reach) |
+| `../EntrypointPatcher/EntrypointPatcher.cs` | BepInEx 5 preloader patcher (`INHL.EntrypointPatcher.dll`): switches the stock entrypoint to `Assembly-CSharp.dll` / `SceneLoader.Awake` before entrypoint selection while preserving existing `BepInEx.cfg` settings | [README](../README.md#installation) |
 
 ## 2. Dependency direction
 

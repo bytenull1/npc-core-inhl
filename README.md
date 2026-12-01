@@ -25,12 +25,15 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ## Installation
 
-1. Install **[BepInEx 5](https://github.com/BepInEx/BepInEx/releases)** for Isolated Inhale (Windows x64, Linux x64 or macOS universal).
-2. Put `NPC.Core.dll` into `BepInEx/plugins/`, next to the NPC mods that use it. One copy serves them all.
-3. Launch the game (on Linux and macOS, through `run_bepinex.sh`). The configuration file is `BepInEx/config/com.bytenull1.npccore.cfg`.
-
-On Windows with 0.9.0 dev build 6, set the following entries in `BepInEx/config/BepInEx.cfg`.
-`SceneLoader.Awake` starts BepInEx after Unity's assembly reload.
+1. On public 0.9.0 Windows x64 (Mono), extract [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6)
+   (`BepInEx_win_x64_5.4.23.6.zip`) beside the game executable. On Linux or macOS,
+   use the matching BepInEx 5 archive and launch through `run_bepinex.sh`.
+2. On Windows, before launching with mods, create `BepInEx/config/BepInEx.cfg` with
+   the block below. If upgrading, edit the three entries in the existing section
+   so the rest of your BepInEx settings carry over.
+3. Extract `NPC.Core.dll` from the [NPC.Core release archive](https://github.com/bytenull1/npc-core-inhl/releases)
+   into `BepInEx/plugins/`. One copy serves all NPC mods.
+4. Launch the game. NPC.Core writes its settings to `BepInEx/config/com.bytenull1.npccore.cfg`.
 
 ```ini
 [Preloader.Entrypoint]

@@ -27,6 +27,11 @@ and duplicate cleanup. Add `--apply` to apply them.
 
 ## The scene: unityscene.py
 
+The tool searches upward from both the current directory and its own folder.
+On Windows, the executable and `<basename>_Data` directory must match.
+Pass `--data <folder>` before the subcommand for a relocated checkout or if the
+search finds several copies.
+
 ```bash
 python tools/unityscene.py find Airlock                   # objects whose name contains it
 python tools/unityscene.py script SpaceObject             # objects carrying that MonoBehaviour

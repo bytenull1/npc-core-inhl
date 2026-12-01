@@ -15,15 +15,50 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--game" && i + 1 < args.Length) gameRoot = args[++i];
     else mods.Add(args[i]);
 }
-gameRoot ??= FindGameRoot();
-string? managed = gameRoot == null ? null : FindManaged(gameRoot);
+string? managed;
+if (gameRoot == null)
+{
+    var matches = new Dictionary<string, string>(PathComparer());
+    var visited = new HashSet<string>(PathComparer());
+    foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+    {
+        for (DirectoryInfo? dir = new(start); dir != null && visited.Add(dir.FullName); dir = dir.Parent)
+        {
+            foreach (string candidate in FindManaged(dir.FullName))
+                matches.TryAdd(candidate, dir.FullName);
+        }
+    }
+    if (matches.Count > 1) return Ambiguous(matches.Keys);
+    (managed, gameRoot) = matches.SingleOrDefault();
+}
+else
+{
+    gameRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameRoot));
+    string explicitManaged = Path.Combine(gameRoot, "Managed");
+    if (HasGameAssembly(explicitManaged))
+    {
+        managed = explicitManaged;
+        gameRoot = Path.GetDirectoryName(gameRoot) ?? gameRoot;
+    }
+    else
+    {
+        string[] matches = FindManaged(gameRoot).Distinct(PathComparer()).ToArray();
+        if (matches.Length > 1) return Ambiguous(matches);
+        managed = matches.SingleOrDefault();
+    }
+}
 if (gameRoot == null || managed == null)
 {
-    Console.Error.WriteLine("No game install found; pass --game <game folder or .app>.");
+    Console.Error.WriteLine("No Mono game install found; pass --game <game folder, data folder or .app>.");
     return 2;
 }
 string plugins = Path.Combine(gameRoot, "BepInEx", "plugins");
-if (mods.Count == 0) mods.AddRange(Directory.GetFiles(plugins, "*.dll"));
+if (mods.Count == 0 && Directory.Exists(plugins)) mods.AddRange(Directory.GetFiles(plugins, "*.dll"));
+if (mods.Count == 0)
+{
+    Console.Error.WriteLine("No plugin DLLs found; pass the DLL paths to check.");
+    return 2;
+}
 
 ModResolver resolver = new();
 foreach (string dir in resolver.GetSearchDirectories()) resolver.RemoveSearchDirectory(dir);
@@ -56,24 +91,51 @@ foreach (AssemblyDefinition mod in checkedMods)
 Console.WriteLine(missing == 0 ? "Everything the mods use is present." : $"{missing} missing.");
 return missing == 0 ? 0 : 1;
 
-static string? FindGameRoot()
+static StringComparer PathComparer() =>
+    OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+static int Ambiguous(IEnumerable<string> matches)
 {
-    foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
-    {
-        for (DirectoryInfo? dir = new(start); dir != null; dir = dir.Parent)
-        {
-            if (FindManaged(dir.FullName) != null) return dir.FullName;
-        }
-    }
-    return null;
+    Console.Error.WriteLine("Multiple game installs found; pass --game <game folder, data folder or .app>.");
+    foreach (string match in matches.Order(PathComparer())) Console.Error.WriteLine($"  {match}");
+    return 2;
 }
 
-// The Linux data folder carries the version; macOS keeps it inside the .app, which --game may also name.
-static string? FindManaged(string root) => !Directory.Exists(root) ? null :
-    Directory.GetDirectories(root, "Isolated Inhale*_Data")
-        .Append(Path.Combine(root, "IsolatedInhale_Data"))
-        .Concat(Directory.GetDirectories(root, "*.app").Append(root).Select(app => Path.Combine(app, "Contents", "Resources", "Data")))
-        .Select(data => Path.Combine(data, "Managed")).FirstOrDefault(Directory.Exists);
+static IEnumerable<string> FindManaged(string root)
+{
+    if (!Directory.Exists(root)) return [];
+    IEnumerable<string> windows = Directory.EnumerateFiles(root, "*.exe")
+        .Where(IsWindowsExecutable)
+        .Select(exe => Path.Combine(root, Path.GetFileNameWithoutExtension(exe) + "_Data"));
+    // Keep Linux's versioned data names and the macOS bundle layout for offline inspection.
+    IEnumerable<string> linux = Directory.EnumerateDirectories(root, "Isolated Inhale*_Data")
+        .Where(data => !OperatingSystem.IsWindows() || File.Exists(data[..^5] + ".x86_64"));
+    IEnumerable<string> mac = Directory.EnumerateDirectories(root, "*.app").Append(root)
+        .Select(app => Path.Combine(app, "Contents", "Resources", "Data"));
+    return windows.Concat(linux).Concat(mac)
+        .Select(data => Path.Combine(data, "Managed"))
+        .Where(HasGameAssembly);
+}
+
+static bool HasGameAssembly(string managed) => File.Exists(Path.Combine(managed, "Assembly-CSharp.dll"));
+
+static bool IsWindowsExecutable(string path)
+{
+    try
+    {
+        using BinaryReader reader = new(File.OpenRead(path));
+        if (reader.BaseStream.Length < 64 || reader.ReadUInt16() != 0x5a4d) return false;
+        reader.BaseStream.Position = 60;
+        int offset = reader.ReadInt32();
+        if (offset < 64 || offset > reader.BaseStream.Length - 4) return false;
+        reader.BaseStream.Position = offset;
+        return reader.ReadUInt32() == 0x00004550;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        return false;
+    }
+}
 
 static bool IsBcl(string name) => name is "netstandard" or "mscorlib" ||
     name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal);

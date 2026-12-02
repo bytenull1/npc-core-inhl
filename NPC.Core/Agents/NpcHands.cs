@@ -260,6 +260,7 @@ namespace NPC.Core.Agents
 
             // Before SavePosition: that records a local position, so the wrong parent saves the
             // wrong place as surely as it hides the item.
+            NpcItemZones.ClearDisposalGuard(item);
             ReownToCarrierRoom(item);
 
             foreach (Collider collider in colliders)

@@ -27,6 +27,9 @@ says the `Greeting`. `SetOpen(true)` tells the mod, which should hold the NPC st
 
 NPC.Core frees the cursor and calls `InputHandler.SwitchToUIInput()`, like `AssistanceBot.Talk`, and
 reverses both on close. Escape, the close box and the game's gamepad Cancel action close the panel.
+Conversations with nested settings pages can implement `INpcCommandBack`. A handled Back
+returns to the parent page in the same panel. Back on the top-level list returns to the transcript.
+
 Gamepad Submit sends the text in the dialogue field. The panel also closes when the NPC dies or
 unregisters.
 
@@ -54,7 +57,7 @@ close box, a message log, and a bottom row of *commands toggle · text field · 
 it from 1×1 fills and the game's own font and sprites, so NPC.Core stays a single DLL.
 
 Each conversation keeps its own log of the last 80 lines, which lives as long as its NPC is
-registered. The commands page draws the mod's `Commands` in two columns fitted to the panel; each is
+registered. The commands page draws the mod's `Commands` in two columns fitted to the panel. Longer labels shrink to fit the column. Each is
 sent as if typed.
 
 The log's scrollbar is the panel's own (`TalkSkin.ScrollBar`): a flat dark track and a square white

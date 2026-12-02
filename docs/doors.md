@@ -170,6 +170,7 @@ stays on when:
 - that doorway is one the game keeps loaded on both sides (`optimize` off, as at the docking airlock).
 
 The side test only counts while the tracked room is one of this doorway's two rooms (§2).
+When the floor changes vessel, Buddy clears the previous vessel’s room. Docking doorway sensors can overlap the ship floor. The HUD uses the supporting floor to name a ship room.
 The game's door optimizer also checks occupancy before switching a room off.
 
 A room it leaves with the door open stays on until someone shuts that door, as for the player. Ship

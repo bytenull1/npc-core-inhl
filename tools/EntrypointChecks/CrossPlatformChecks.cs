@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using INHL.EntrypointPatcher;
+using Mono.Cecil;
 using Xunit;
 
 namespace EntrypointChecks;
@@ -124,6 +125,54 @@ public sealed class CrossPlatformChecks
         finally
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MacBundleUsesOneRootForPluginsAndCore()
+    {
+        string compatBin = Path.Combine(RepoRoot, "tools", "GameCompat", "bin", "Release", "net10.0");
+        if (!File.Exists(Path.Combine(compatBin, "GameCompat.dll")))
+        {
+            (int code, string output) = Run("dotnet", "build tools/GameCompat -c Release --nologo", RepoRoot);
+            Assert.True(code == 0, output);
+        }
+
+        string temp = Path.Combine(Path.GetTempPath(), $"in-mac-check-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            string tool = Directory.CreateDirectory(Path.Combine(temp, "tool")).FullName;
+            foreach (string file in Directory.GetFiles(compatBin)) File.Copy(file, Path.Combine(tool, Path.GetFileName(file)));
+
+            string bundle = Path.Combine(temp, "IsolatedInhale.app");
+            string data = Path.Combine(bundle, "Contents", "Resources", "Data");
+            Directory.CreateDirectory(Path.Combine(data, "Managed"));
+            File.WriteAllBytes(Path.Combine(data, "Managed", "Assembly-CSharp.dll"), Array.Empty<byte>());
+
+            string loader = Path.Combine(bundle, "BepInEx");
+            Directory.CreateDirectory(Path.Combine(loader, "core"));
+            Directory.CreateDirectory(Path.Combine(loader, "plugins"));
+            string patcher = typeof(INHL.EntrypointPatcher.EntrypointPatcher).Assembly.Location;
+            File.Copy(patcher, Path.Combine(loader, "plugins", Path.GetFileName(patcher)));
+            File.Copy(typeof(AssemblyDefinition).Assembly.Location, Path.Combine(loader, "core", "Mono.Cecil.dll"));
+
+            string compat = $"\"{Path.Combine(tool, "GameCompat.dll")}\"";
+            foreach (string args in new[] { "", $" --game \"{temp}\"", $" --game \"{bundle}\"", $" --game \"{data}\"" })
+                AssertChecksPlugin(compat + args, temp);
+            Directory.Move(loader, Path.Combine(temp, "BepInEx"));
+            AssertChecksPlugin(compat + $" --game \"{bundle}\"", temp);
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+
+        static void AssertChecksPlugin(string args, string cwd)
+        {
+            (int code, string output) = Run("dotnet", args, cwd);
+            Assert.True(code == 0, output);
+            Assert.Contains("INHL.EntrypointPatcher.dll:", output);
         }
     }
 

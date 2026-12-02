@@ -169,6 +169,8 @@ NPC.Core.INpc.Name.get -> string!
 NPC.Core.INpc.SolidParts() -> System.Collections.Generic.IEnumerable<UnityEngine.Collider!>!
 NPC.Core.INpc.TracksRoom(Room! room) -> bool
 NPC.Core.INpc.Transform.get -> UnityEngine.Transform!
+NPC.Core.Interaction.INpcCommandBack
+NPC.Core.Interaction.INpcCommandBack.TryGoBack() -> bool
 NPC.Core.Interaction.INpcCommandPage
 NPC.Core.Interaction.INpcCommandPage.KeepCommandsOpen.get -> bool
 NPC.Core.Interaction.INpcConversation
@@ -376,6 +378,7 @@ static NPC.Core.World.NpcDoors.WasClosedByNpc(Gate! gate, out NPC.Core.INpc? by)
 static NPC.Core.World.NpcDoors.WhyClosedToPlayer(Gate! gate) -> string?
 static NPC.Core.World.NpcHiding.OccupiedByNpc(HidingSpot! spot) -> bool
 static NPC.Core.World.NpcItemZones.Leave(Grabbable! item) -> int
+static NPC.Core.World.NpcItemZones.TryGuardDisposal(Grabbable! item, System.Func<Grabbable!, bool>! permitted) -> bool
 static NPC.Core.World.NpcMonster.BeginCatch(NPC.Core.INpc! npc) -> void
 static NPC.Core.World.NpcMonster.Catching.get -> NPC.Core.INpc?
 static NPC.Core.World.NpcMonster.CatchingAnother(NPC.Core.INpc! me) -> bool

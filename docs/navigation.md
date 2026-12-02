@@ -43,12 +43,17 @@ Which side an NPC may walk on is a second question: a shut airlock door blocks r
 agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, never planned through
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)).
 
+The bundled FuelStation points use the 0.9.0 dock anchor. The game places the station
+object and its walkable interior under different scene roots.
+
 ### Ship nodes follow the ship's upgrades
 
 The ship editor can sell, place and flip rooms and swap wall schemes
 ([game-model.md](game-model.md#the-players-ship-is-built-from-editor-rooms)).
 Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records and links
-to them in an older `nodegraph.json` are ignored on load and omitted on the next save.
+to them in an older `nodegraph.json` are ignored for routing. Before the first save that omits
+them, NPC.Core copies the original file to `nodegraph.legacy-ship.json` beside it. If that name
+already exists, the new backup gets a unique suffix.
 Templates use the prefab name and the room structure's cell positions. Each instance transforms
 the points with its room, including both mirror axes. Both three-cell corridors supply one
 walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no

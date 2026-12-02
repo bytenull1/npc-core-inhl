@@ -173,6 +173,14 @@ except, margin)` and `SellStationClearance` keep an NPC out of sell station pens
 
 ---
 
+### Item disposal
+
+Use `NpcItemZones.TryGuardDisposal` before reaching a held item into a disposal slot.
+The slot calls the policy when it receives the item. Releasing it from `NpcHands` clears
+the guard.
+
+The call returns false if the disposal hook is unavailable.
+
 ## 5. Saves - `NPC.Core.Saves`
 
 `NpcSaves.RegisterSidecar(owner, extension, write)` adds a file `<save>.<extension>` beside every save.

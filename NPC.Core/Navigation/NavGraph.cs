@@ -175,6 +175,7 @@ namespace NPC.Core.Navigation
         private const int UserIdBase = 100000;
         private static int _nextId = 1;
         private static bool _loaded = false;
+        private static bool _needsLegacyShipBackup;
         private static bool _dirty = false;
         private static float _lastSaveAt = 0f;
 
@@ -267,7 +268,7 @@ namespace NPC.Core.Navigation
                     }
                 }
                 // Ship waypoints are generated in memory from installed rooms, never saved or forked.
-                ForkedOwners.Remove(ShipOwner);
+                _needsLegacyShipBackup = ForkedOwners.Remove(ShipOwner);
             }
 
             NodeGraphFile? bundled = LoadBundled();
@@ -360,6 +361,7 @@ namespace NPC.Core.Navigation
                 string owner = OwnerNameOf(g);
                 if (owner == ShipOwner)
                 {
+                    if (!bundled) _needsLegacyShipBackup = true;
                     foreach (NodeFile? nf in g.Entries)
                     {
                         if (nf != null) skippedShip.Add(nf.Id);
@@ -563,6 +565,15 @@ namespace NPC.Core.Navigation
                     if (!ownIds.Contains(l.A) && !ownIds.Contains(l.B)) continue;
 
                     data.Links!.Add(new LinkFile { A = l.A, B = l.B });
+                }
+
+                if (_needsLegacyShipBackup)
+                {
+                    string backup = Path.ChangeExtension(GraphPath, "legacy-ship.json");
+                    if (File.Exists(backup)) backup = Path.ChangeExtension(GraphPath, $"legacy-ship-{Guid.NewGuid():N}.json");
+                    File.Copy(GraphPath, backup);
+                    _needsLegacyShipBackup = false;
+                    NpcLog.Log.LogInfo($"[nav] Backed up your legacy ship graph to {backup}");
                 }
 
                 File.WriteAllText(GraphPath, JsonConvert.SerializeObject(data, Formatting.Indented));

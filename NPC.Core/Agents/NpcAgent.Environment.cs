@@ -87,9 +87,8 @@ namespace NPC.Core.Agents
             foreach (EntryDetector detector in detectors)
             {
                 if (detector == null || !detector.gameObject.activeInHierarchy) continue;
-                // An unbounded search would otherwise hand an NPC on the ship a docked
-                // station's room, and the environment that comes with it.
-                if (bootstrap && CurrentOwner != null &&
+                // Docked doorway sensors can overlap floors belonging to the other vessel.
+                if (CurrentOwner != null &&
                     NpcVessels.OwnerOfTransform(detector.transform) != CurrentOwner)
                 {
                     continue;
@@ -246,6 +245,12 @@ namespace NPC.Core.Agents
             if (owner == CurrentOwner) return;
 
             CurrentOwner = owner;
+            if (currentRoomRef != null && NpcVessels.OwnerOfTransform(currentRoomRef.transform) != owner)
+            {
+                currentRoomRef = null;
+                hasKnownRoom = false;
+                SetForcedRoom(null);
+            }
             string floor = NavProbe.TryFloorCollider(transform.position, out Collider? hit) ? NavProbe.ScenePath(hit.transform) : "none";
             NpcLog.Log.LogInfo("[ai] Floor '" + floor + "' is " + owner + "'s");
             if (transform.parent == anchor) return;
@@ -264,8 +269,22 @@ namespace NPC.Core.Agents
         /// </summary>
         public string DescribeSurroundings()
         {
-            // Keep the tracked doorway room visible while showing the air in use.
-            string text = "Room: " + (currentRoomRef != null ? currentRoomRef.gameObject.name : "unknown");
+            Room? room = currentRoomRef;
+            string? chamber = null;
+            if (CurrentOwner == NavGraph.ShipOwner && GameManager.Instance != null &&
+                GameManager.Instance.PlayerShip is { } ship)
+            {
+                Airlock? airlock = ship.Airlock;
+                if (airlock != null && NpcDoors.ChamberAt(transform.position, withShip: true) == airlock)
+                    chamber = airlock.gameObject.name;
+                else if (NavProbe.TryFloorCollider(transform.position, out Collider? floor) &&
+                    floor.GetComponentInParent<Room>() is { } floorRoom &&
+                    NpcVessels.OwnerOfTransform(floorRoom.transform) == NavGraph.ShipOwner)
+                    room = floorRoom;
+                else if (ItemParentAt(transform.position) is { } content)
+                    room = content.GetComponentInParent<Room>();
+            }
+            string text = "Room: " + (chamber ?? (room != null ? room.gameObject.name : "unknown"));
             Environment? air = Air;
             if (air != null)
             {

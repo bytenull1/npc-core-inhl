@@ -246,6 +246,7 @@ namespace NPC.Core
                 try
                 {
                     harmony.CreateClassProcessor(group).Patch();
+                    if (group == typeof(Patches.Disposal)) NpcItemZones.DisposalHookInstalled = true;
                     applied++;
                 }
                 catch (Exception ex)

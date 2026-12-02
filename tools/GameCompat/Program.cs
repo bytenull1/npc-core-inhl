@@ -18,18 +18,18 @@ for (int i = 0; i < args.Length; i++)
 string? managed;
 if (gameRoot == null)
 {
-    var matches = new Dictionary<string, string>(PathComparer());
+    var matches = new HashSet<string>(PathComparer());
     var visited = new HashSet<string>(PathComparer());
     foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
     {
         for (DirectoryInfo? dir = new(start); dir != null && visited.Add(dir.FullName); dir = dir.Parent)
         {
             foreach (string candidate in FindManaged(dir.FullName))
-                matches.TryAdd(candidate, dir.FullName);
+                matches.Add(candidate);
         }
     }
-    if (matches.Count > 1) return Ambiguous(matches.Keys);
-    (managed, gameRoot) = matches.SingleOrDefault();
+    if (matches.Count > 1) return Ambiguous(matches);
+    managed = matches.SingleOrDefault();
 }
 else
 {
@@ -38,7 +38,6 @@ else
     if (HasGameAssembly(explicitManaged))
     {
         managed = explicitManaged;
-        gameRoot = Path.GetDirectoryName(gameRoot) ?? gameRoot;
     }
     else
     {
@@ -47,17 +46,13 @@ else
         managed = matches.SingleOrDefault();
     }
 }
-if (gameRoot == null || managed == null)
+if (managed == null)
 {
     Console.Error.WriteLine("No Mono game install found; pass --game <game folder, data folder or .app>.");
     return 2;
 }
-string plugins = Path.Combine(gameRoot, "BepInEx", "plugins");
-if (!Directory.Exists(plugins) && gameRoot.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
-{
-    string? bundleParent = Path.GetDirectoryName(gameRoot);
-    if (bundleParent != null) plugins = Path.Combine(bundleParent, "BepInEx", "plugins");
-}
+string bepinex = BepInExRoot(managed);
+string plugins = Path.Combine(bepinex, "plugins");
 if (mods.Count == 0 && Directory.Exists(plugins)) mods.AddRange(Directory.GetFiles(plugins, "*.dll"));
 if (mods.Count == 0)
 {
@@ -68,7 +63,7 @@ if (mods.Count == 0)
 ModResolver resolver = new();
 foreach (string dir in resolver.GetSearchDirectories()) resolver.RemoveSearchDirectory(dir);
 resolver.AddSearchDirectory(managed);
-resolver.AddSearchDirectory(Path.Combine(gameRoot, "BepInEx", "core"));
+resolver.AddSearchDirectory(Path.Combine(bepinex, "core"));
 resolver.AddSearchDirectory(plugins);
 ReaderParameters reading = new() { AssemblyResolver = resolver };
 List<AssemblyDefinition> checkedMods = mods.Select(path => AssemblyDefinition.ReadAssembly(path, reading)).ToList();
@@ -95,6 +90,24 @@ foreach (AssemblyDefinition mod in checkedMods)
 }
 Console.WriteLine(missing == 0 ? "Everything the mods use is present." : $"{missing} missing.");
 return missing == 0 ? 0 : 1;
+
+static string BepInExRoot(string managed)
+{
+    DirectoryInfo managedDir = new(managed);
+    DirectoryInfo data = managedDir.Parent ?? managedDir;
+    if (data.Name == "Data" && data.Parent is { Name: "Resources" } resources &&
+        resources.Parent is { Name: "Contents", Parent: { } bundle } &&
+        bundle.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+    {
+        string inBundle = Path.Combine(bundle.FullName, "BepInEx");
+        string? parent = bundle.Parent?.FullName;
+        return parent != null && !Directory.Exists(Path.Combine(inBundle, "plugins"))
+            ? Path.Combine(parent, "BepInEx")
+            : inBundle;
+    }
+
+    return Path.Combine(data.Parent?.FullName ?? data.FullName, "BepInEx");
+}
 
 static StringComparer PathComparer() =>
     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;

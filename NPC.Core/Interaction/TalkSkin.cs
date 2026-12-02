@@ -11,6 +11,21 @@ namespace NPC.Core.Interaction
     /// </summary>
     internal static class TalkSkin
     {
+        private static GUIStyle CompactCommand = null!; // created with Command by Ensure
+        private static readonly GUIContent CommandMeasure = new();
+
+        internal static GUIStyle FitCommand(string label, float width)
+        {
+            CommandMeasure.text = label;
+            if (Command.CalcSize(CommandMeasure).x <= width) return Command;
+
+            CompactCommand.fontSize = Command.fontSize;
+            while (CompactCommand.fontSize > 8 && CompactCommand.CalcSize(CommandMeasure).x > width)
+                CompactCommand.fontSize--;
+
+            return CompactCommand;
+        }
+
         private static readonly Color Fill = new(0.07f, 0.07f, 0.07f, 0.96f);
         private static readonly Color Border = new(0.78f, 0.78f, 0.78f, 1f);
         private static readonly Color Accept = new(0.49f, 0.80f, 0.42f, 1f);
@@ -130,6 +145,7 @@ namespace NPC.Core.Interaction
             Command.normal.textColor = Tan;
             Command.hover.textColor = Color.white;
             Command.active.textColor = Color.white;
+            CompactCommand = new GUIStyle(Command) { wordWrap = false };
 
             Field = new GUIStyle(GUI.skin.textField)
             {

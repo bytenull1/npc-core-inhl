@@ -13,6 +13,8 @@ Linux versioned data directories and macOS app bundles are also supported. GameC
 requires `Managed/Assembly-CSharp.dll` in the data directory. Pass `--game` with the
 game folder for a relocated checkout, or with the exact data folder or `.app` to
 resolve multiple matches. With no DLL arguments it checks `BepInEx/plugins`.
+For a macOS app it uses the loader inside the bundle, or next to the bundle if the
+bundle has no plugin directory. Both plugins and core DLLs come from that loader root.
 DLLs named on the command line win over installed copies.
 
 | Check | A miss means |

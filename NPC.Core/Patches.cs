@@ -375,6 +375,25 @@ namespace NPC.Core
             }
         }
 
+        [HarmonyPatch, Description("commit-time safety checks for NPC item disposal")]
+        internal static class Disposal
+        {
+            [HarmonyPatch(typeof(ItemDestroyer), "OnTriggerEnter")]
+            [HarmonyPrefix]
+            public static bool ItemDestroyer_OnTriggerEnter_Prefix(Collider other)
+            {
+                try
+                {
+                    return NpcItemZones.AllowDisposal(other);
+                }
+                catch (Exception ex)
+                {
+                    NpcLog.Core.LogWarning($"[tidy] Disposal guard failed: {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
         [HarmonyPatch, Description("the Breathless cloak state during an NPC catch")]
         internal static class MonsterVisibility
         {

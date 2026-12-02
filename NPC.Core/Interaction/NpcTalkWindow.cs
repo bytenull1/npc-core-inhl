@@ -300,7 +300,7 @@ namespace NPC.Core.Interaction
                 int col = i / rows;
                 int rowIdx = i % rows;
                 Rect row = new(body.x + 18f + col * (colW + gap), body.y + 14f + rowIdx * rowH, colW, rowH);
-                if (!GUI.Button(row, names[i], TalkSkin.Command)) continue;
+                if (!GUI.Button(row, names[i], TalkSkin.FitCommand(names[i], colW))) continue;
 
                 NpcInteraction.Submit(talk, names[i]);
                 _showCommands = talk.Conversation is INpcCommandPage { KeepCommandsOpen: true };
@@ -308,7 +308,8 @@ namespace NPC.Core.Interaction
             }
 
             Rect back = new(body.x + 18f, body.yMax - 52f, 130f, 40f);
-            if (TalkSkin.Button(back, "Back", false)) _showCommands = false;
+            if (TalkSkin.Button(back, "Back", false))
+                _showCommands = talk.Conversation is INpcCommandBack page && page.TryGoBack();
         }
     }
 }

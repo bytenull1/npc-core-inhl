@@ -3,31 +3,18 @@
 The game's code, scene and assets are not in the repository - they are the developer's
 copyright. Generate them locally; all of it is gitignored.
 
-| Source | Where | Generate with |
-| --- | --- | --- |
-| Code | `decompiled/` | [decompiled/README.md](../decompiled/README.md) (ilspycmd) |
-| Scene hierarchy | the live game files | nothing - [`tools/unityscene.py`](../tools/unityscene.py) reads them |
-| Serialized field values, prefabs, settings | `assetripper/unity/` | [assetripper/README.md](../assetripper/README.md) |
-| Meshes (`.glb`) and textures (`.png`) | `assetripper/primary/` | [assetripper/README.md](../assetripper/README.md) |
-
-Use the [UnityPy export workflow](../assetripper/README.md#unitypy-exports) for textures,
-the English text table and static models.
-
-## Which to use
-
 | Question | Tool |
 | --- | --- |
-| What does the code do | `decompiled/` |
-| Where does an object sit, what is it parented under, which objects carry a script | `unityscene.py` (`tree`, `find`, `script`) |
-| Which field references what, what value a field is set to | `assetripper/unity/` YAML (grep the field name) |
-| Prefabs, ScriptableObject assets, the main menu, project settings | `assetripper/unity/` |
-| What a model looks like, its UVs and textures | `assetripper/primary/` in Blockbench ([viewing the models](../assetripper/README.md#viewing-the-models)) |
-| Anything a probe or script needs to load | `unityscene.py` (no export step, reads the live game files) |
+| What does the game code do? | [ILSpy decompile](../decompiled/README.md) |
+| Where is a scene object, which scripts does it carry, and what does it reference? | `tools/unityscene.py` |
+| What value does a serialized field hold? | UABEANext for individual records. Use the matching decompile to identify fields when type information is missing. |
+| How do I extract textures, the English text table or a static model? | [UnityPy exports](../assetripper/README.md#unitypy-exports) |
 
 ## The scene: unityscene.py
 
 The tool has no dependencies and searches upward from both the current directory and its
 own folder. On Windows and Linux, look for `<basename>_Data` beside the game executable.
+The Windows release pairs `IsolatedInhale.exe` with `IsolatedInhale_Data/`.
 On macOS, look for `<game>.app/Contents/Resources/Data`. The data directory contains
 `level1` and `globalgamemanagers.assets`. For a relocated checkout or multiple installations,
 pass `--data "<game-data>"` before the subcommand.
@@ -62,12 +49,3 @@ What it relies on, if you need to extend it:
 
 For named script fields, inspect a type tree if available or match serialized values
 against the decompile from the same game build.
-
-## What is deliberately not kept
-
-| Duplicate | Why it goes |
-| --- | --- |
-| AssetRipper's decompiled `.cs` (both exports) | Same assembly as `decompiled/`, from the decompiler version AssetRipper bundles. The Unity export keeps its `.cs.meta` for script GUIDs. |
-| `AuxiliaryFiles/GameAssemblies/`, `primary/Assemblies/` | Copies of the game's `Managed/` DLLs. |
-| `primary/Scripts/` | Decompiles of every assembly, `mscorlib` included. |
-| `primary/Assets/Shader/` | Shader metadata dumps; the Unity export has the shaders. |

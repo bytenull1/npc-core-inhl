@@ -17,7 +17,6 @@ See [finding the game data directory](../docs/game-sources.md#the-scene-unitysce
 ```bash
 dotnet tool install -g ilspycmd
 ilspycmd -p -o decompiled "<game-data>/Managed/Assembly-CSharp.dll"
-python tools/cleanexports.py --apply
 ```
 
 - `-p` decompiles as a project, which keeps the namespace folders (`Space/Player.cs` and
@@ -27,11 +26,6 @@ python tools/cleanexports.py --apply
   local variable names.
 - Game updates and decompiler settings can shift line numbers. Look up the cited type or
   member in the installed build.
-- `cleanexports.py` deletes `bin/` and `obj/` left behind if an IDE built the project.
-
-AssetRipper also writes a decompile of the same assembly. It is not used: this one is
-regenerated with one command, uses a newer decompiler and reads the `.pdb`
-([game-sources.md](../docs/game-sources.md#what-is-deliberately-not-kept)).
 
 ## Looking at one type without redumping
 

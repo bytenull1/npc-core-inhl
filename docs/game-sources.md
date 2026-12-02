@@ -47,8 +47,8 @@ It shows, for example, that every station interior lives under the root
 
 What it relies on, if you need to extend it:
 
-- `level1` is the game scene. The reader expects SerializedFile format 22 or later and
-  uses fixed object layouts.
+- `level1` is the game scene. The reader expects SerializedFile format 22 or later
+  (for example, Unity **6000.6.10f1** uses **format 23**) and uses fixed object layouts.
   Without type trees a script's fields can't be decoded by name, so the layouts used are
   hard-coded: GameObject = classID 1, Transform = 4 (RectTransform 224),
   MonoBehaviour = 114, BoxCollider = 65 (52 bytes; size + center are the last 24).

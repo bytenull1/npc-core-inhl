@@ -25,7 +25,7 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ## Installation
 
-1. For Isolated Inhale 0.9.0 (Mono), extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:
+1. Extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:
    - **Windows x64:** `BepInEx_win_x64_5.4.23.6.zip` beside `IsolatedInhale.exe`;
    - **Linux/macOS:** `BepInEx_linux_x64_5.4.23.6.zip` or `BepInEx_macos_universal_5.4.23.6.zip`, launch the game through `run_bepinex.sh`, setting `executable_name` to the `.x86_64` file or the `.app` folder.
 2. Extract the [NPC.Core](https://github.com/bytenull1/npc-core-inhl/releases)

@@ -10,9 +10,8 @@ copyright. Generate them locally; all of it is gitignored.
 | Serialized field values, prefabs, settings | `assetripper/unity/` | [assetripper/README.md](../assetripper/README.md) |
 | Meshes (`.glb`) and textures (`.png`) | `assetripper/primary/` | [assetripper/README.md](../assetripper/README.md) |
 
-For Build 6 Mono, use the [versioned export workflow](../assetripper/README.md#build-6-mono).
-For legacy AssetRipper exports, `python tools/cleanexports.py` previews folder moves
-and duplicate cleanup. Add `--apply` to apply them.
+Use the [UnityPy export workflow](../assetripper/README.md#unitypy-exports) for textures,
+the English text table and static models.
 
 ## Which to use
 
@@ -27,10 +26,11 @@ and duplicate cleanup. Add `--apply` to apply them.
 
 ## The scene: unityscene.py
 
-The tool searches upward from both the current directory and its own folder.
-On Windows, the executable and `<basename>_Data` directory must match.
-Pass `--data <folder>` before the subcommand for a relocated checkout or if the
-search finds several copies.
+The tool has no dependencies and searches upward from both the current directory and its
+own folder. On Windows and Linux, look for `<basename>_Data` beside the game executable.
+On macOS, look for `<game>.app/Contents/Resources/Data`. The data directory contains
+`level1` and `globalgamemanagers.assets`. For a relocated checkout or multiple installations,
+pass `--data "<game-data>"` before the subcommand.
 
 ```bash
 python tools/unityscene.py find Airlock                   # objects whose name contains it
@@ -39,10 +39,7 @@ python tools/unityscene.py tree --root StaticObjects --depth 1 --scripts
 python tools/unityscene.py refs World/Objects/DestroyedSpaceShip
 ```
 
-It has no dependencies and finds the game folder by walking up from the repository (or pass
-`--data "<game>/Isolated Inhale_Data"`). Inactive objects print as `name[off]`; paths are
-accepted as printed. The Linux folder carries the version (`Isolated Inhale v0.8.9_Data`); on macOS
-it is `<game>.app/Contents/Resources/Data`.
+Inactive objects print as `name[off]`. The tool accepts paths as printed.
 
 It shows, for example, that every station interior lives under the root
 `StaticObjects/<Station>Parts`, not under the station object
@@ -50,8 +47,8 @@ It shows, for example, that every station interior lives under the root
 
 What it relies on, if you need to extend it:
 
-- `Isolated Inhale_Data/level1` is the game scene: SerializedFile **format 22+**
-  (Unity **6000.6.5f1** uses **format 23**), **no type trees**, little-endian object data.
+- `level1` is the game scene. The reader expects SerializedFile format 22 or later and
+  uses fixed object layouts.
   Without type trees a script's fields can't be decoded by name, so the layouts used are
   hard-coded: GameObject = classID 1, Transform = 4 (RectTransform 224),
   MonoBehaviour = 114, BoxCollider = 65 (52 bytes; size + center are the last 24).
@@ -63,9 +60,8 @@ What it relies on, if you need to extend it:
   match them against the field order of the class in the decompile. A false hit is
   possible but rare.
 
-The Build 6 scene works with these same hierarchy and reference commands. UnityPy
-handles mesh and image payloads. For named script fields, use an available type tree
-or inspect the serialized values against the decompile.
+For named script fields, inspect a type tree if available or match serialized values
+against the decompile from the same game build.
 
 ## What is deliberately not kept
 

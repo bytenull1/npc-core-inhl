@@ -11,13 +11,13 @@ here except this file is gitignored. What each export answers: [docs/game-source
 
 ## Generating it
 
-1. Open `<game folder>/Isolated Inhale_Data` in AssetRipper.
+1. Open the [game data directory](../docs/game-sources.md#the-scene-unityscenepy) in AssetRipper.
 2. Export as a Unity project into `assetripper/unity/`.
 3. Export primary content into `assetripper/primary/`.
 4. Run `python tools/cleanexports.py --apply`.
 
-The cleanup deletes what the exports duplicate (about 160 MB): the copies of the game's
-DLLs, both exports' decompiled scripts and the primary export's shader dumps. It keeps the
+The cleanup removes duplicate game DLLs, both exports' decompiled scripts and the primary
+export's shader dumps. It keeps the
 `.cs.meta` files, which carry the script GUIDs the scene references. It also moves an old
 `assetripper_unity/` or `assetripper_primary/` folder, or an export dropped straight into
 `assetripper/`, into this layout. Without `--apply` it only prints what it would do.
@@ -46,21 +46,19 @@ Open the `primary/` `.glb` files in Blockbench with the glTF Importer plugin
   - {fileID: 89168}
 ```
 
-- Scenes: `unity/ExportedProject/Assets/Scenes/GameScene.unity` (the `level1` scene,
-  ~69 MB) and `MainMenu.unity`. Also: prefabs (`Assets/GameObject`), ScriptableObject data
+- Scenes include `unity/ExportedProject/Assets/Scenes/GameScene.unity` (the `level1` scene)
+  and `MainMenu.unity`. The export also includes prefabs (`Assets/GameObject`), ScriptableObject data
   (`Assets/MonoBehaviour`), materials, `ProjectSettings/` (tags, layers, physics).
 - `{fileID: N}` is another object in the same file: search for `--- !u!<classID> &N`.
 - A `guid` points at an asset; `grep -rl <guid> --include=*.meta assetripper/unity` names it.
   Script GUIDs resolve to `Assets/Scripts/Assembly-CSharp/<Class>.cs.meta`; read the class
   itself in [`decompiled/`](../decompiled/README.md).
 
-## Build 6 Mono
+## UnityPy exports
 
-Use the UnityPy export tool from the sibling YourBuddy checkout. `export_unity_assets.py images`
-extracts Texture2D PNGs and the English table. `export_unity_assets.py model` extracts a static mesh
-and base-color materials as OBJ, MTL and PNG for Blender. Pass the game data path and an output
-under YourBuddy's ignored `assetripper/0.9.0_v6/UnityPy/` tree. Run either subcommand with `--help`
-for its arguments. Use UABEA or UABEANext to inspect individual serialized records.
+The exporter lives in [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl). See the
+UnityPy exports section of `assetripper/README.md` in that checkout for commands to extract
+textures, the English text table and static models.
 
-NPC.Core's `unityscene.py` reads the scene hierarchy and references directly. Keep its layouts
-in sync with YourBuddy's copy. `cleanexports.py` handles the legacy AssetRipper layout.
+Run `tools/unityscene.py` from NPC.Core for scene hierarchy and references. Keep its
+serialized layouts in sync with the YourBuddy copy when updating the reader.

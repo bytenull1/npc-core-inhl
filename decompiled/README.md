@@ -11,9 +11,12 @@ NPC.Core does not need it to build. It is the one C# copy of the game that `docs
 
 ## Generating it
 
+Replace `<game-data>` with the Unity data directory containing `Managed/Assembly-CSharp.dll`.
+See [finding the game data directory](../docs/game-sources.md#the-scene-unityscenepy).
+
 ```bash
 dotnet tool install -g ilspycmd
-ilspycmd -p -o decompiled "<game folder>/Isolated Inhale_Data/Managed/Assembly-CSharp.dll"
+ilspycmd -p -o decompiled "<game-data>/Managed/Assembly-CSharp.dll"
 python tools/cleanexports.py --apply
 ```
 
@@ -22,8 +25,8 @@ python tools/cleanexports.py --apply
 - The game ships as Mono, not IL2CPP, so the output is close to the original source.
   `Assembly-CSharp.pdb` sits next to the DLL; keep it there and ILSpy picks up the real
   local variable names.
-- `docs/` line references come from an ILSpy dump of **v0.8.9**. Another game version or
-  another decompiler shifts them.
+- Game updates and decompiler settings can shift line numbers. Look up the cited type or
+  member in the installed build.
 - `cleanexports.py` deletes `bin/` and `obj/` left behind if an IDE built the project.
 
 AssetRipper also writes a decompile of the same assembly. It is not used: this one is
@@ -36,15 +39,15 @@ Flags vary a little between ilspycmd versions - check `ilspycmd -h`.
 
 ```bash
 # one type, to stdout (fully qualified name: Airlock, but Space.Player)
-ilspycmd -t Airlock "<game folder>/Isolated Inhale_Data/Managed/Assembly-CSharp.dll"
+ilspycmd -t Airlock "<game-data>/Managed/Assembly-CSharp.dll"
 
 # list the types in an assembly (c = classes, i = interfaces, s = structs, d = delegates, e = enums)
-ilspycmd -l c "<game folder>/Isolated Inhale_Data/Managed/Assembly-CSharp.dll"
+ilspycmd -l c "<game-data>/Managed/Assembly-CSharp.dll"
 
 # IL instead of C#, when the decompiled C# looks wrong (compiler-generated
 # iterators and coroutines are the usual suspects). -il ignores -t and prints
 # the whole assembly, so write it to a file outside this folder and search it.
-ilspycmd -il "<game folder>/Isolated Inhale_Data/Managed/Assembly-CSharp.dll" > assembly.il
+ilspycmd -il "<game-data>/Managed/Assembly-CSharp.dll" > assembly.il
 ```
 
 The same works on the other assemblies in `Managed/` when behaviour lives outside the

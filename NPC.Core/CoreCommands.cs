@@ -25,7 +25,8 @@ namespace NPC.Core
                 foreach (string line in NavProbe.DescribeGates()) NpcConsole.Print(line);
             });
             NpcConsole.Register(Owner, "npc_node", Node, "<subcommand>",
-                ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork"]);
+                ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork",
+                    "migrate_fuelstation"]);
             NpcConsole.Register(Owner, "node_editor", delegate
             {
                 NodeEditor? editor = NpcCorePlugin.NodeEditor;
@@ -194,6 +195,10 @@ namespace NPC.Core
             {
                 NpcConsole.Print("Nav graph sources: " + NavGraph.DescribeBundle());
             }
+            else if (sub == "migrate_fuelstation")
+            {
+                NpcConsole.Print(NavGraph.MigrateFuelStation());
+            }
             else if (sub == "unfork")
             {
                 if (args.Length < 2)
@@ -210,7 +215,7 @@ namespace NPC.Core
             {
                 NpcConsole.Print("Usage: npc_node add | count | clear | save | list | remove <index> | " +
                                  "link <a> <b> | unlink <index> | type <index> <ground|stair> | " +
-                                 "bundled | unfork <owner>");
+                                 "bundled | unfork <owner> | migrate_fuelstation");
             }
         }
 

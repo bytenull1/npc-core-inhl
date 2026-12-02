@@ -201,6 +201,7 @@ def main():
     # ForkedOwners is a user-file concept; a bundle that carried one would tell every
     # installation that the player had already taken that owner over.
     graph.pop("ForkedOwners", None)
+    graph.pop("FuelStationAnchorUpdated", None)
     bundled = {"Version": graph.get("Version", 4), "BundleVersion": version}
     bundled.update({k: v for k, v in graph.items() if k not in ("Version", "BundleVersion")})
 

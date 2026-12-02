@@ -145,6 +145,8 @@ namespace NPC.Core.Navigation
             /// is what makes an update land without touching the user's own file.
             /// </summary>
             public int BundleVersion = 0;
+            [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool FuelStationAnchorUpdated;
             /// <summary>
             /// User file only: owners the player has taken over. Kept explicitly so an
             /// owner can be forked and then emptied - "I want no nodes here" is not the
@@ -176,6 +178,8 @@ namespace NPC.Core.Navigation
         private static int _nextId = 1;
         private static bool _loaded = false;
         private static bool _needsLegacyShipBackup;
+        private static bool _needsFuelStationBackup;
+        private static bool _fuelStationAnchorKnown = true;
         private static bool _dirty = false;
         private static float _lastSaveAt = 0f;
 
@@ -272,19 +276,15 @@ namespace NPC.Core.Navigation
             }
 
             NodeGraphFile? bundled = LoadBundled();
-            if (bundled != null) Ingest(bundled, true);
+            if (user != null) CheckFuelStationAnchor(user, bundled);
+            if (bundled != null && NpcCorePlugin.UseBundledGraph) Ingest(bundled, true);
 
             if (user != null) Ingest(user, false);
 
             // Keep links to shipped station nodes even while BundledGraph is disabled, so toggling
             // it off does not strip valid cross-links on save.
-            HashSet<int> validIds = UsedIds;
-            if (!NpcCorePlugin.UseBundledGraph)
-            {
-                validIds = [.. UsedIds];
-                CollectBundledIds(validIds);
-            }
-            int dropped = ManualLinks.RemoveAll(l => !validIds.Contains(l.A) || !validIds.Contains(l.B));
+            // An unreadable bundle cannot prove that an endpoint has been retired.
+            int dropped = bundled != null ? PruneDanglingLinks(bundled) : 0;
             if (dropped > 0)
             {
                 NpcLog.Log.LogInfo($"[nav] Dropped {dropped} dangling link(s) to removed nodes");
@@ -450,11 +450,6 @@ namespace NPC.Core.Navigation
         /// </summary>
         private static NodeGraphFile? LoadBundled()
         {
-            if (!NpcCorePlugin.UseBundledGraph)
-            {
-                return null;
-            }
-
             try
             {
                 string? embedded = ReadEmbeddedBundle();
@@ -463,15 +458,7 @@ namespace NPC.Core.Navigation
                 NodeGraphFile? shipped = JsonConvert.DeserializeObject<NodeGraphFile>(embedded);
                 if (shipped?.Graphs == null) return null;
 
-                NodeGraphFile? onDisk = ReadGraphFile(BundledGraphPath, "nodegraph.bundled.json");
-                if (onDisk == null || onDisk.BundleVersion != shipped.BundleVersion)
-                {
-                    Directory.CreateDirectory(RoutesDir);
-                    File.WriteAllText(BundledGraphPath, embedded);
-                    NpcLog.Log.LogInfo(
-                        "[nav] Wrote the bundled node graph (version " + shipped.BundleVersion +
-                        ") to " + BundledGraphPath);
-                }
+                if (NpcCorePlugin.UseBundledGraph) RefreshBundleCache(shipped.BundleVersion, embedded);
                 return shipped;
             }
             catch (Exception ex)
@@ -481,30 +468,37 @@ namespace NPC.Core.Navigation
             }
         }
 
-        private static void CollectBundledIds(HashSet<int> into)
+        private static void RefreshBundleCache(int version, string embedded)
         {
             try
             {
-                string? embedded = ReadEmbeddedBundle();
-                if (embedded == null) return;
+                NodeGraphFile? onDisk = ReadGraphFile(BundledGraphPath, "nodegraph.bundled.json");
+                if (onDisk?.BundleVersion == version) return;
 
-                NodeGraphFile? shipped = JsonConvert.DeserializeObject<NodeGraphFile>(embedded);
-                if (shipped?.Graphs == null) return;
-
-                foreach (GraphFile? g in shipped.Graphs)
-                {
-                    if (g?.Entries == null || OwnerNameOf(g) == ShipOwner) continue;
-
-                    foreach (NodeFile? nf in g.Entries)
-                    {
-                        if (nf != null) into.Add(nf.Id);
-                    }
-                }
+                Directory.CreateDirectory(RoutesDir);
+                File.WriteAllText(BundledGraphPath, embedded);
+                NpcLog.Log.LogInfo($"[nav] Wrote the bundled node graph (version {version}) to {BundledGraphPath}");
             }
             catch (Exception ex)
             {
-                NpcLog.Log.LogWarning("[nav] Could not read bundled node ids: " + ex.Message);
+                NpcLog.Log.LogWarning($"[nav] Could not refresh the bundled graph cache; using the embedded graph: {ex.Message}");
             }
+        }
+
+        private static int PruneDanglingLinks(NodeGraphFile bundled)
+        {
+            HashSet<int> validIds = [.. UsedIds];
+            // LoadBundled only returns a bundle with Graphs.
+            foreach (GraphFile? graph in bundled.Graphs!)
+            {
+                if (graph?.Entries == null || OwnerNameOf(graph) == ShipOwner) continue;
+
+                foreach (NodeFile? node in graph.Entries)
+                {
+                    if (node?.P is { Length: >= 3 }) validIds.Add(node.Id);
+                }
+            }
+            return ManualLinks.RemoveAll(l => !validIds.Contains(l.A) || !validIds.Contains(l.B));
         }
 
         private static string? ReadEmbeddedBundle()
@@ -528,7 +522,7 @@ namespace NPC.Core.Navigation
                 EnsureLoaded();
                 string? dir = Path.GetDirectoryName(GraphPath);
                 if (dir != null && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                NodeGraphFile data = new();
+                NodeGraphFile data = new() { FuelStationAnchorUpdated = _fuelStationAnchorKnown };
                 // A new NodeGraphFile starts with empty lists.
                 data.Forked!.AddRange(ForkedOwners);
 
@@ -569,11 +563,13 @@ namespace NPC.Core.Navigation
 
                 if (_needsLegacyShipBackup)
                 {
-                    string backup = Path.ChangeExtension(GraphPath, "legacy-ship.json");
-                    if (File.Exists(backup)) backup = Path.ChangeExtension(GraphPath, $"legacy-ship-{Guid.NewGuid():N}.json");
-                    File.Copy(GraphPath, backup);
+                    BackupGraph("legacy-ship");
                     _needsLegacyShipBackup = false;
-                    NpcLog.Log.LogInfo($"[nav] Backed up your legacy ship graph to {backup}");
+                }
+                if (_needsFuelStationBackup)
+                {
+                    BackupGraph("legacy-fuelstation");
+                    _needsFuelStationBackup = false;
                 }
 
                 File.WriteAllText(GraphPath, JsonConvert.SerializeObject(data, Formatting.Indented));
@@ -639,14 +635,15 @@ namespace NPC.Core.Navigation
             EnsureLoaded();
             if (string.IsNullOrEmpty(owner) || !ForkedOwners.Remove(owner)) return false;
 
+            HashSet<int> removed = [];
+            foreach (Node node in Nodes)
+            {
+                if (node.Owner == owner) removed.Add(node.Id);
+            }
             int removedNodes = Nodes.RemoveAll(n => n.Owner == owner);
-            // Against the node list, not NodesById: that index belongs to the edge cache
-            // and is a rebuild behind this mutation.
-            HashSet<int> live = [];
-            foreach (Node n in Nodes) live.Add(n.Id);
-
-            UsedIds.IntersectWith(live);
-            ManualLinks.RemoveAll(l => !live.Contains(l.A) || !live.Contains(l.B));
+            UsedIds.ExceptWith(removed);
+            ManualLinks.RemoveAll(l => removed.Contains(l.A) || removed.Contains(l.B));
+            if (owner == FuelStationOwner) _fuelStationAnchorKnown = true;
             _dirty = true;
             _edgesDirty = true;
             Save();
@@ -760,6 +757,7 @@ namespace NPC.Core.Navigation
             UsedIds.Clear();
             Nodes.Clear();
             ManualLinks.Clear();
+            _fuelStationAnchorKnown = true;
             _dirty = true;
             _edgesDirty = true;
         }

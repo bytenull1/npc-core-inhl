@@ -43,8 +43,11 @@ Which side an NPC may walk on is a second question: a shut airlock door blocks r
 agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, never planned through
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)).
 
-The bundled FuelStation points use the 0.9.0 dock anchor. The game places the station
-object and its walkable interior under different scene roots.
+FuelStation points use the 0.9.0 dock anchor. The game places the station object and its
+walkable interior under different scene roots. NPC.Core shifts a fork when its inherited
+points identify the old anchor. For a fork with no clear match, use
+`npc_node migrate_fuelstation` before editing only if all its points use the old anchor.
+NPC.Core backs up the graph as `nodegraph.legacy-fuelstation.json` before writing the new coordinates.
 
 ### Ship nodes follow the ship's upgrades
 
@@ -78,8 +81,8 @@ Both live in `BepInEx/config/NPC.Core/`:
 
 | File | Written by | Lifecycle |
 |---|---|---|
-| `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | rewritten when the DLL's `BundleVersion` changes |
-| `nodegraph.json` | F6, `npc_node save`, 20 s autosave | never touched by an update |
+| `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | refreshed when `BundleVersion` changes. The embedded graph still loads if the cache cannot be written |
+| `nodegraph.json` | F6, `npc_node save`, 20 s autosave | stores player edits and migrations |
 
 A graph edited while it lived in YourBuddy (`BepInEx/config/YourBuddyRoutes/nodegraph.json`) is copied
 over once, while `NPC.Core/` has none; the old file is never written or deleted.

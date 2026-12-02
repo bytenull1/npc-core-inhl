@@ -118,7 +118,7 @@ namespace NPC.Core
             else if (sub == "save")
             {
                 NavGraph.Save();
-                NpcConsole.Print("Nav graph saved (" + NavGraph.NodeCount + " nodes)");
+                NpcConsole.Print("Nav graph saved (" + NavGraph.AuthoredNodeCount + " nodes)");
             }
             else if (sub == "list")
             {
@@ -142,7 +142,7 @@ namespace NPC.Core
                     NpcConsole.Print("Usage: npc_node link <a> <b>");
                     return;
                 }
-                if (aIdx < 0 || aIdx >= NavGraph.NodeCount || bIdx < 0 || bIdx >= NavGraph.NodeCount || aIdx == bIdx)
+                if (aIdx < 0 || aIdx >= NavGraph.AuthoredNodeCount || bIdx < 0 || bIdx >= NavGraph.AuthoredNodeCount || aIdx == bIdx)
                 {
                     NpcConsole.Print("Invalid index");
                     return;
@@ -158,7 +158,7 @@ namespace NPC.Core
                     NpcConsole.Print("Usage: npc_node unlink <index> - remove every manual link of a node");
                     return;
                 }
-                if (uIdx < 0 || uIdx >= NavGraph.NodeCount)
+                if (uIdx < 0 || uIdx >= NavGraph.AuthoredNodeCount)
                 {
                     NpcConsole.Print("Invalid index");
                     return;
@@ -183,7 +183,7 @@ namespace NPC.Core
                     NpcConsole.Print("Unknown type '" + args[2] + "' (ground|stair)");
                     return;
                 }
-                if (tIdx < 0 || tIdx >= NavGraph.NodeCount)
+                if (tIdx < 0 || tIdx >= NavGraph.AuthoredNodeCount)
                 {
                     NpcConsole.Print("Invalid index");
                     return;

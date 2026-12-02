@@ -237,9 +237,38 @@ namespace NPC.Core.Navigation
         private static string BundledGraphPath => Path.Combine(RoutesDir, "nodegraph.bundled.json");
         private const string BundledResourceName = "NPC.Core.Resources.nodegraph.bundled.json";
 
+        /// <summary>Authored nodes followed by the current generated ship waypoints.</summary>
         public static int NodeCount
         {
+            get
+            {
+                EnsureLoaded();
+                RefreshIndexedShipWaypoints();
+                return Nodes.Count + TemplateNodes.Count;
+            }
+        }
+
+        internal static int AuthoredNodeCount
+        {
             get { EnsureLoaded(); return Nodes.Count; }
+        }
+
+        private static Node? ReadIndexedNode(int index)
+        {
+            if (index < 0) return null;
+
+            EnsureLoaded();
+            if (index < Nodes.Count) return Nodes[index];
+
+            RefreshIndexedShipWaypoints();
+            int templateIndex = index - Nodes.Count;
+            return templateIndex < TemplateNodes.Count ? TemplateNodes[templateIndex] : null;
+        }
+
+        private static void RefreshIndexedShipWaypoints()
+        {
+            // The indexed view depends on ship layout, so graph readers can loop without scanning docks.
+            if (ShipLayoutSignature() != _lastShipLayoutSig) EnsureEdgesFresh();
         }
 
         private static bool ValidIndex(int index)
@@ -931,8 +960,7 @@ namespace NPC.Core.Navigation
         /// </summary>
         public static Vector3 GetNodeWorld(int index)
         {
-            EnsureLoaded();
-            return ValidIndex(index) ? new OwnerSnapshot().WorldOf(Nodes[index]) : Vector3.zero;
+            return ReadIndexedNode(index) is { } node ? new OwnerSnapshot().WorldOf(node) : Vector3.zero;
         }
 
         /// <summary>
@@ -985,8 +1013,7 @@ namespace NPC.Core.Navigation
 
         public static NodeType GetNodeType(int index)
         {
-            EnsureLoaded();
-            return ValidIndex(index) ? Nodes[index].Type : NodeType.Ground;
+            return ReadIndexedNode(index)?.Type ?? NodeType.Ground;
         }
 
         internal static NodeType SetNodeType(int index, NodeType type)
@@ -1004,18 +1031,15 @@ namespace NPC.Core.Navigation
 
         public static string? GetNodeOwner(int index)
         {
-            EnsureLoaded();
-            return ValidIndex(index) ? Nodes[index].Owner : null;
+            return ReadIndexedNode(index)?.Owner;
         }
 
         /// <summary>
-        /// True when the node can currently be walked to: its owner is reachable (world always,
-        /// stations while docked).
+        /// True for a live ship waypoint, a world node, or a node at a docked station.
         /// </summary>
         public static bool IsNodeActive(int index)
         {
-            EnsureLoaded();
-            return ValidIndex(index) && new OwnerSnapshot().IsLive(Nodes[index]);
+            return ReadIndexedNode(index) is { } node && new OwnerSnapshot().IsLive(node);
         }
 
         private const float NodeSummaryTtl = 0.25f;

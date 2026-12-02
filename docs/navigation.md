@@ -62,7 +62,7 @@ the points with its room, including both mirror axes. Both three-cell corridors 
 walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no
 room parts and uses hand-placed floor positions.
 The graph refreshes edges and gate references after edits. Room content can unload without
-removing the structure's graph.
+removing the structure's graph. The [indexed read API](api.md#3-navigation---npccorenavigation) includes these waypoints.
 See [a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room).
 
 ### Links

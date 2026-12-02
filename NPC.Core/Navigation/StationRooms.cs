@@ -38,7 +38,7 @@ namespace NPC.Core.Navigation
         public static Entry[] Current(out string station)
         {
             bool docked = NavGraph.TryDockedStation(out string owner, out Room[]? rooms);
-            int nodeCount = NavGraph.NodeCount;
+            int nodeCount = NavGraph.AuthoredNodeCount;
             float ttl = NpcCorePlugin.NodeEditor is { Active: true } ? EditorCacheSeconds : CacheSeconds;
             if (!ReferenceEquals(rooms, _builtFor) || nodeCount != _builtNodeCount ||
                 Time.unscaledTime >= _builtAt + ttl)

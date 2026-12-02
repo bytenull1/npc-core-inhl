@@ -89,7 +89,7 @@ skipped; the other mods' handlers still run.
 
 ## 3. Navigation - `NPC.Core.Navigation`
 
-The walkable network is one hand-placed graph, shared by every NPC mod ([navigation.md](navigation.md)).
+The shared walkable network combines authored nodes and generated ship waypoints ([navigation.md](navigation.md)).
 
 | Member | Use |
 |---|---|
@@ -100,7 +100,7 @@ The walkable network is one hand-placed graph, shared by every NPC mod ([navigat
 | `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes(list, owner?, type?)`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)); `CollectActiveNodes` includes generated ship waypoints |
 | `NavGraph.CollectActiveIndoorOwners(list)` | fills a caller-owned list with distinct owners of live indoor routing nodes, including generated ship waypoints |
 | `NavGraph.TryVesselOf(t, out ship, out spaceObject)` | which vessel a scene object belongs to |
-| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read the graph: a node's world position, its owner (`NavGraph.ShipOwner`, or a station), `NodeType.Ground` or `Stair`, and whether its vessel is here and built. Only NPC.Core edits it |
+| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read authored nodes by their existing indices, followed by generated ship waypoints. Ship waypoint indices can change when the layout changes |
 | `NavPath` | `Waypoints`, `IsForced(i)` (arrived by a drawn link), `FloorY(i)` (the deck under it) |
 | `NavProbe.TryFloorHeight`, `FloorHeight`, `TryFloorCollider` | the floor under a point ([probes.md](probes.md#floor-probing)) |
 | `NavProbe.ThinLos`, `WalkLos`, `GroundIsContinuous` | walkability of a line |

@@ -130,7 +130,7 @@ namespace NPC.Core.Navigation
                 selectedNode = -1;
                 NpcLog.Log.LogInfo("[editor] Node removed at " + removed.ToString("0.00") +
                                             " owner '" + removedOwner +
-                                            "' (total " + NavGraph.NodeCount + ")");
+                                            "' (total " + NavGraph.AuthoredNodeCount + ")");
             }
 
             // Key: L (by default) toggles connection line rendering
@@ -174,7 +174,7 @@ namespace NPC.Core.Navigation
             if (KeyDown(NpcCorePlugin.ConfigEditorSaveKey))
             {
                 NavGraph.Save();
-                NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.NodeCount + " nodes)");
+                NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.AuthoredNodeCount + " nodes)");
             }
 
             visUpdateTimer -= Time.unscaledDeltaTime;

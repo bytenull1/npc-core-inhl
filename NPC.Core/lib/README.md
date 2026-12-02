@@ -1,19 +1,18 @@
 # Reference assemblies
 
-Put the DLLs the project compiles against here. They are **not** redistributed with the
-library (`*.dll` in this folder is gitignored) - copy them out of your own game install.
+This folder is gitignored and is not part of the distributed library. Game DLLs are never copied to the output. Provide them in one of two ways:
 
-The project references are compile-only and are never copied to the output. Use the assemblies
-from Isolated Inhale 0.9.0 public Mono (Unity 6000.6). To build directly against the installed game, set
-the `GameManagedDir` environment variable to the absolute path of the game's `IsolatedInhale_Data/Managed`
-before running `dotnet build`. The BepInEx references still come from `lib/`.
+- **Drop-in:** copy the assemblies from your own game install into this folder.
+- **Env var:** set `GameManagedDir` to the absolute path of `IsolatedInhale_Data/Managed` before running `dotnet build`.
+
+BepInEx references always come from `lib/`.
 
 From `BepInEx/core/`:
 
 - `BepInEx.dll`
 - `0Harmony.dll`
 
-From `Isolated Inhale_Data/Managed/`:
+From `IsolatedInhale_Data/Managed/`:
 
 - `Assembly-CSharp.dll`
 - `Newtonsoft.Json.dll`

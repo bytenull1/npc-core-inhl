@@ -25,15 +25,12 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ## Installation
 
-1. On public 0.9.0 Windows x64 (Mono), extract [BepInEx 5.4.23.6](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6)
-   (`BepInEx_win_x64_5.4.23.6.zip`) into the game folder (beside `IsolatedInhale.exe`). On Linux or
-   macOS, use the matching BepInEx 5 archive and launch through `run_bepinex.sh`.
-2. Extract the [NPC.Core release archive](https://github.com/bytenull1/npc-core-inhl/releases)
+1. For Isolated Inhale 0.9.0 (Mono), extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:
+   - **Windows x64:** `BepInEx_win_x64_5.4.23.6.zip` beside `IsolatedInhale.exe`;
+   - **Linux/macOS:** `BepInEx_linux_x64_5.4.23.6.zip` or `BepInEx_macos_universal_5.4.23.6.zip`, launch the game through `run_bepinex.sh`, setting `executable_name` to the `.x86_64` file or the `.app` folder.
+2. Extract the [NPC.Core](https://github.com/bytenull1/npc-core-inhl/releases)
    directly into the same game folder. One copy serves all NPC mods.
-3. Launch the game. No manual `BepInEx.cfg` edit is needed: the bundled preloader patcher updates
-   the default `[Preloader.Entrypoint]` before BepInEx selects its entrypoint and preserves all
-   other settings in an existing `BepInEx/config/BepInEx.cfg` on upgrades. NPC.Core writes its own
-   settings to `BepInEx/config/com.bytenull1.npccore.cfg`.
+3. Launch the game.
 
 ### Package layout
 
@@ -55,8 +52,6 @@ Assembly = Assembly-CSharp.dll
 Type = SceneLoader
 Method = Awake
 ```
-
-Coming from YourBuddy 1.0.x: your own nav graph and editor keys are carried over on first start.
 
 ---
 

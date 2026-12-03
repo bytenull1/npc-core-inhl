@@ -10,10 +10,12 @@ namespace NPC.Core
     /// </summary>
     public static class NpcConsole
     {
-        private sealed class Command(string owner, Action<string[]> run)
+        private sealed class Command(string owner, Action<string[]> run, string? usage, IEnumerable<string>? firstArguments)
         {
             public readonly string Owner = owner;
             public readonly Action<string[]> Run = run;
+            public readonly string? Usage = usage;
+            public readonly IEnumerable<string>? FirstArguments = firstArguments;
         }
 
         private static readonly Dictionary<string, Command> Commands = new(StringComparer.Ordinal);
@@ -25,14 +27,21 @@ namespace NPC.Core
         /// Adds `name` for `owner` (a mod name, for the log). Registered before the console exists, it is
         /// installed when it opens; after, at once. False when the name is taken.
         /// </summary>
-        public static bool Register(string owner, string name, Action<string[]> run)
+        public static bool Register(string owner, string name, Action<string[]> run) =>
+            Register(owner, name, run, null, null);
+
+        /// <summary>
+        /// Registers a command with optional usage text and native completion candidates for its first argument.
+        /// </summary>
+        public static bool Register(string owner, string name, Action<string[]> run, string? usage,
+            IEnumerable<string>? firstArguments)
         {
             if (Commands.TryGetValue(name, out Command? existing))
             {
                 NpcLog.Core.LogWarning($"[mod] Console command '{name}' already belongs to {existing.Owner} - {owner}'s is not registered");
                 return false;
             }
-            Commands[name] = new Command(owner, run);
+            Commands[name] = new Command(owner, run, usage, firstArguments);
             Order.Add(name);
             if (_table != null) Install(name, Commands[name], _table);
 
@@ -45,7 +54,8 @@ namespace NPC.Core
         /// </summary>
         public static bool Alias(string owner, string alias, string target)
         {
-            if (Commands.TryGetValue(target, out Command? command)) return Register(owner, alias, command.Run);
+            if (Commands.TryGetValue(target, out Command? command))
+                return Register(owner, alias, command.Run, command.Usage, command.FirstArguments);
 
             NpcLog.Core.LogWarning($"[mod] Console alias '{alias}' of {owner}: no command '{target}' to run");
             return false;
@@ -131,6 +141,7 @@ namespace NPC.Core
                 return false;
             }
             table[name] = command.Run;
+            GameInternals.ConsoleMenuAccess.SetCompletion(_console, name, command.Usage, command.FirstArguments);
             return true;
         }
     }

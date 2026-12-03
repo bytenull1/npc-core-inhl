@@ -9,14 +9,15 @@ Rules live in [invariants.md](invariants.md).
 
 ## 1. The model
 
-The game has no navmesh. Routing runs over a graph of **hand-placed** nodes (F8 editor, see
-[reference.md](reference.md#3-node-editor)).
+NPC.Core routes over hand-placed nodes (F8 editor, see [reference.md](reference.md#3-node-editor))
+and room-local ship templates. In builds with a vanilla navigation graph,
+the Breathless uses it to choose patrol destinations and find routes toward the player.
 
 Every node has an `Owner`:
 
 | Owner | Stored in | Active when |
 |---|---|---|
-| `"ship"` | player-ship-local space, plus the room it stands on | that room is built ([below](#ship-nodes-follow-the-ships-upgrades)) |
+| `"ship"` | room-local templates in memory | their room is installed and the ship is active |
 | station name (e.g. `ShipyardStation`) | that station's local space | the ship is docked to it |
 | `"world"` | `WorldObjects` space | always |
 
@@ -42,23 +43,37 @@ Which side an NPC may walk on is a second question: a shut airlock door blocks r
 agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, never planned through
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)).
 
+FuelStation points use the 0.9.0 dock anchor. The game places the station object and its
+walkable interior under different scene roots. NPC.Core shifts a fork when its inherited
+points identify the old anchor. For a fork with no clear match, use
+`npc_node migrate_fuelstation` before editing only if all its points use the old anchor.
+NPC.Core backs up the graph as `nodegraph.legacy-fuelstation.json` before writing the new coordinates.
+
 ### Ship nodes follow the ship's upgrades
 
-The ship's rooms depend on its upgrade stage
-([game-model.md](game-model.md#the-players-ship-is-rebuilt-by-its-upgrade-stage)). A ship node
-remembers its room and is walkable only while that room is built
-([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)). In the editor such a node
-is grey and unselectable, and the readout names the room (`[ship/Core_M01]`).
-
-The shipped graph is drawn at stage 5, plus one link for stages 0–2: cockpit `#288` → airlock
-`#304`. A link you draw holds in every stage where its two rooms stand as they do now, so fix a gap
-at one stage by drawing the link *at* that stage - it cannot break the others.
+The ship editor can sell, place and flip rooms and swap wall schemes
+([game-model.md](game-model.md#the-players-ship-is-built-from-editor-rooms)).
+Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records and links
+to them in an older `nodegraph.json` are ignored for routing. Before the first save that omits
+them, NPC.Core copies the original file to `nodegraph.legacy-ship.json` beside it. If that name
+already exists, the new backup gets a unique suffix.
+Templates use the prefab name and the room structure's cell positions. Each instance transforms
+the points with its room, including both mirror axes. Both three-cell corridors supply one
+walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no
+room parts and uses hand-placed floor positions.
+The graph refreshes edges and gate references after edits. Room content can unload without
+removing the structure's graph. The [indexed read API](api.md#3-navigation---npccorenavigation) includes these waypoints.
+See [a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room).
 
 ### Links
 
-Nodes connect only through links the player draws (editor key `K`, or `npc_node link`). A link
-is an edge regardless of line of sight or height - there is no automatic, distance-based
-connection.
+Station and world nodes use hand-drawn links. New manual nodes can be placed on a docked station's floor. Ship templates link adjacent cells through their
+current wall schemes and retain the gates on each border. The cockpit waypoint uses the entry
+landing clear of the pilot seat. Both graph edges and direct walks check
+the current gates with NPC.Core's door policy.
+The airlock chamber uses the ship's actual gates. The dock passage joins the chamber to an existing
+station waypoint and is usable once both passage gates open. Undocking drops routes that still
+cross the passage.
 
 ### Where the nodes come from
 
@@ -66,13 +81,13 @@ Both live in `BepInEx/config/NPC.Core/`:
 
 | File | Written by | Lifecycle |
 |---|---|---|
-| `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | rewritten when the DLL's `BundleVersion` changes |
-| `nodegraph.json` | F6, `npc_node save`, 20 s autosave | never touched by an update |
+| `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | refreshed when `BundleVersion` changes. The embedded graph still loads if the cache cannot be written |
+| `nodegraph.json` | F6, `npc_node save`, 20 s autosave | stores player edits and migrations |
 
 A graph edited while it lived in YourBuddy (`BepInEx/config/YourBuddyRoutes/nodegraph.json`) is copied
 over once, while `NPC.Core/` has none; the old file is never written or deleted.
 
-**Per owner:** your nodes replace the bundled ones for that ship or station; owners you never
+**Per owner:** your nodes replace the bundled ones for that station; owners you never
 touched come from the bundle. Editing a bundled owner *forks* it - the whole owner is copied into
 your file and stops following updates. `npc_node bundled` shows the split; `npc_node unfork
 <owner>` hands one back. Forked owners are listed explicitly, so "I want no nodes here" differs
@@ -80,9 +95,8 @@ from "I never touched this". Anything finer than per-owner would make updates un
 
 Your nodes are numbered from `UserIdBase` (100000) so bundle ids never collide. Regenerate the
 bundle with [`tools/bundle_nodegraph.py`](../tools/bundle_nodegraph.py). It takes your forked
-owners and keeps every other owner, with its links, from the current bundle: your file holds only
-what you forked, and copying it alone once shipped a bundle with no ship graph. To drop an owner,
-fork it and empty it.
+owners and keeps every other owner, with its links, from the current bundle, since your file holds
+only what you forked. To drop an owner, fork it and empty it.
 
 > **A link only acts while A\* traverses edges.** If one seems ignored, check the route chains at
 > `debug_level 2`. A one-hop route (`via #99 -> goal`) never used an edge - that is a seeding
@@ -121,7 +135,7 @@ move the user's markers). Rule: [floor-to-floor](invariants.md#floor-to-floor).
 
 ## 3. Edge cache
 
-`RebuildEdges` builds `_edges` (node id → outgoing edges) directly from the player's links: every
+`RebuildEdges` builds `_edges` (node id → outgoing edges) from saved links and ship templates: every
 live node gets an entry, even an empty one, since `FindPath` treats `_edges.Keys` as the set of
 nodes it may seed from or route through. It rebuilds when the graph is dirty or the dock or ship
 layout changes, and clears the node hover cache.
@@ -193,7 +207,7 @@ beats standing still, `FindPath` returns null and Follow walks directly.
 
 **Doors the NPC cannot open are rejected everywhere**, graph links included
 ([locked-doors-block-edges](invariants.md#locked-doors-block-edges)). The test comes in through the
-`SegmentBlockedByDoor` hook, and `LastPathBlockedByDoor` tells callers why a search failed
+`SegmentDoorBlocker` hook, and `LastPathBlockedByDoor` tells callers why a search failed
 ([doors.md §3](doors.md#3-routing-around-what-no-npc-can-open)).
 
 `GoalCost(a, b)` = flat distance + `|Δfloor| × VerticalCostFactor` (4), so a node a deck below the
@@ -278,20 +292,18 @@ Which legs exist is still decided by the user's links.
 At `debug_level 2`:
 
 ```
-[ai] Replanning (entry stretch blocked): NPC (-8.7, 1.2, 29.2) -> goal (-5.4, 0.6, 26.9),
-     start (-8.7, 0.6, 29.2), cameFrom=(-8.7, 0.6, 28.6), blocked x2 in 4s
 [nav] FindPath: 72 candidates in range, 9 probed, 2 visible entry seeds: #102(1,4m, +1,0y) #98(4,3m, +0,4y)
 [nav] FindPath: total 9,5m via #98 -> goal, cameFrom=(-9.0, 1.6, 30.5)
+[ai] Replanning (entry stretch blocked): (-8.7, 0.6, 29.2) to (-5.4, 0.6, 26.9), 3 waypoints, blocked entry x2 in 4s
 ```
 
-- **`NPC` vs `start`** - body vs floor under it; ~0.6 m apart.
 - **`0 visible entry seeds`** on flat ground is a red flag: the deck test rejects everything.
 - **`probed`** well below `candidates` is normal: the rest could not beat the route found.
 - **`+N,Ny`** per seed - deck difference, floor to floor. ~0 on the NPC's own level.
 - **the chain** - `#98 -> #99 -> #101(stair) -> goal` is healthy. A one-hop `via #98 -> goal`
   means no edge was used.
 - **`cameFrom=none`** mid-burst means the backtrack memory was lost.
-- **identical repeated lines with a frozen `NPC`** - a commitment livelock
+- **identical replans from the same point** suggest a commitment livelock
   ([one-entry-predicate](invariants.md#one-entry-predicate)).
 
 ### Log coordinates are world, stored ones are owner-local

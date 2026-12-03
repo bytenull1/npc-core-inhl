@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// A walking NPC on a body the mod built: plans and follows routes on the nav graph, steers, hops, opens
     /// and closes doors, loads rooms, rides vessels, breathes, can be caught and dies. Where it goes is its
@@ -401,7 +403,8 @@ namespace NPC.Core.Agents
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.PlayerShip == null) return;
 
-            Player player = gm.PlayerShip.Pilot;
+            Player? player = NpcPlayer.Pilot;
+            if (player == null) return;
 
             // ai_disable, or asleep: everything off, gravity kept so it does not float.
             if (NpcMonster.NpcsDisabled || Asleep)

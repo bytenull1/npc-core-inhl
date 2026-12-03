@@ -8,4 +8,10 @@ namespace NPC.Core.Interaction
     {
         bool KeepCommandsOpen { get; }
     }
+
+    /// <summary>Optional Back handling for a conversation with nested command pages.</summary>
+    public interface INpcCommandBack
+    {
+        bool TryGoBack();
+    }
 }

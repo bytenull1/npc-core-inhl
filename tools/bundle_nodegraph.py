@@ -66,6 +66,8 @@ def problems(graph, bundled):
             found.append("BundleVersion is missing or not an integer.")
         if "ForkedOwners" in graph:
             found.append("ForkedOwners must not be bundled.")
+        if any(owner_name(g) == "ship" for g in graph.get("Graphs", [])):
+            found.append("Owner 'ship' must not be bundled; ship waypoints are generated at runtime.")
     return found
 
 
@@ -109,6 +111,22 @@ def owner_name(g):
     return g.get("Owner") or "world"
 
 
+def strip_ship(data):
+    """Remove any legacy 'ship' graph, fork marker, and links touching its node ids."""
+    if not data:
+        return 0
+    ship_ids = {n.get("Id") for g in data.get("Graphs", []) if owner_name(g) == "ship" for n in g.get("Nodes", [])}
+    data["Graphs"] = [g for g in data.get("Graphs", []) if owner_name(g) != "ship"]
+    if data.get("ForkedOwners"):
+        data["ForkedOwners"] = [o for o in data["ForkedOwners"] if o != "ship"]
+    if not ship_ids:
+        return 0
+    links = data.get("Links", [])
+    kept = [l for l in links if l.get("A") not in ship_ids and l.get("B") not in ship_ids]
+    data["Links"] = kept
+    return len(links) - len(kept)
+
+
 def carry_unforked(graph, previous):
     """A user file holds only the owners the player forked; every other owner still
     comes from the bundle. Copy those, with their links, into graph so regenerating
@@ -117,6 +135,7 @@ def carry_unforked(graph, previous):
         return []
     taken = {owner_name(g) for g in graph.get("Graphs", [])}
     taken.update(graph.get("ForkedOwners") or [])
+    taken.add("ship")
     kept = [g for g in previous.get("Graphs", []) if owner_name(g) not in taken]
     if not kept:
         return []
@@ -161,17 +180,33 @@ def main():
     if version is None:
         version = (previous_bundle or {}).get("BundleVersion", 0) + 1
 
+    dropped_links = strip_ship(graph)
+    strip_ship(previous_bundle)
+
     carried = carry_unforked(graph, previous_bundle)
+
+    all_ids = {n.get("Id") for g in graph.get("Graphs", []) for n in g.get("Nodes", [])}
+    links = graph.get("Links", [])
+    kept_links = []
+    for link in links:
+        ends = (link.get("A"), link.get("B"))
+        if any(isinstance(e, int) and e < USER_ID_BASE and e not in all_ids for e in ends):
+            dropped_links += 1
+            continue
+        kept_links.append(link)
+    graph["Links"] = kept_links
+    if dropped_links:
+        print("Dropped %d link(s) to retired bundled nodes." % dropped_links)
 
     # ForkedOwners is a user-file concept; a bundle that carried one would tell every
     # installation that the player had already taken that owner over.
     graph.pop("ForkedOwners", None)
+    graph.pop("FuelStationAnchorUpdated", None)
     bundled = {"Version": graph.get("Version", 4), "BundleVersion": version}
     bundled.update({k: v for k, v in graph.items() if k not in ("Version", "BundleVersion")})
 
-    # Checked against the merged graph, not the raw source: a link from a node you own to
-    # one in an owner you never forked (e.g. your station node to the ship's airlock) is
-    # only resolvable once carry_unforked has pulled that owner in.
+    # Checked against the merged graph, not the raw source, so links inside carried-over
+    # owners resolve before validation.
     found = problems(bundled, bundled=True)
     if found:
         sys.exit("\n".join(found))

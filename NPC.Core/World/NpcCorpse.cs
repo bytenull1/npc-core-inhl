@@ -146,11 +146,11 @@ namespace NPC.Core.World
             carried = true;
             // OnGrab returns before Grab when there is no body.
             restoreGravity = body!.useGravity;
-            restoreDrag = body.drag;
-            restoreAngularDrag = body.angularDrag;
+            restoreDrag = body.linearDamping;
+            restoreAngularDrag = body.angularDamping;
             body.useGravity = false;
-            body.drag = CarryDrag;
-            body.angularDrag = CarryDrag;
+            body.linearDamping = CarryDrag;
+            body.angularDamping = CarryDrag;
             NpcLog.Log.LogInfo("[mod] Picked up the body");
         }
 
@@ -160,8 +160,8 @@ namespace NPC.Core.World
             if (body == null) return;
 
             body.useGravity = restoreGravity;
-            body.drag = restoreDrag;
-            body.angularDrag = restoreAngularDrag;
+            body.linearDamping = restoreDrag;
+            body.angularDamping = restoreAngularDrag;
             NpcLog.Log.LogInfo("[mod] Dropped the body");
         }
 
@@ -187,7 +187,7 @@ namespace NPC.Core.World
                 return;
             }
 
-            body.velocity = delta * FollowSpeed;
+            body.linearVelocity = delta * FollowSpeed;
         }
     }
 }

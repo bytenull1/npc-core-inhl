@@ -7,8 +7,15 @@ works on a new game build before the mod is installed. It needs the game, so CI 
 dotnet run --project tools/GameCompat/GameCompat.csproj -c Release -- [--game <folder>] [mod.dll ...]
 ```
 
-`--game` defaults to the first folder above the current one that holds `Isolated Inhale*_Data` or a macOS `.app`. With no
-DLLs it checks everything in `BepInEx/plugins`. DLLs named on the command line win over installed copies.
+The tool searches upward from both the current directory and its own build directory.
+On Windows a PE executable and a matching `<basename>_Data` directory identify the game.
+Linux versioned data directories and macOS app bundles are also supported. GameCompat
+requires `Managed/Assembly-CSharp.dll` in the data directory. Pass `--game` with the
+game folder for a relocated checkout, or with the exact data folder or `.app` to
+resolve multiple matches. With no DLL arguments it checks `BepInEx/plugins`.
+For a macOS app it uses the loader inside the bundle, or next to the bundle if the
+bundle has no plugin directory. Both plugins and core DLLs come from that loader root.
+DLLs named on the command line win over installed copies.
 
 | Check | A miss means |
 |---|---|

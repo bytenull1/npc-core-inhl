@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using FMOD.Studio;
 using FMODUnity;
-using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Audiovisual output: footstep sounds from the body, animation parameters and pooled debug visuals.
     /// </summary>
@@ -200,7 +201,7 @@ namespace NPC.Core.Agents
             if (Time.time >= footstepDetectorsAt + FootstepDetectorsTtl &&
                 SceneScan.MayRescan(float.IsNegativeInfinity(footstepDetectorsAt)))
             {
-                footstepDetectors = FindObjectsOfType<FootstepDetector>();
+                footstepDetectors = FindObjectsByType<FootstepDetector>();
                 footstepDetectorsAt = Time.time;
             }
 

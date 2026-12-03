@@ -11,7 +11,7 @@ namespace NPC.Core.Navigation
     /// panel. Toggle with 'node_editor' or the configured key (default F8); all keys
     /// live in the BepInEx config section "NodeEditor". docs/reference.md §3
     /// </summary>
-    internal sealed class NodeEditor : MonoBehaviour
+    internal sealed partial class NodeEditor : MonoBehaviour
     {
         private int selectedNode = -1;
         private int lastSelectedNode = -1;
@@ -28,6 +28,9 @@ namespace NPC.Core.Navigation
 
         // Markers and edges only draw near the player, so a large graph does not paint
         // off-screen crosshairs and long-haul lines across the whole sector.
+        private const float ConnectionWidth = 0.025f;
+        private static readonly Vector3 ConnectionLift = Vector3.up * 0.5f;
+
         private const float MaxDrawnEdgePlayerDist = 80f;
         private const float MaxDrawnNodePlayerDist = 80f;
 
@@ -69,17 +72,12 @@ namespace NPC.Core.Navigation
                 NpcLog.Log.LogInfo("[editor] Editor " + (Active ? "opened" : "closed"));
             }
 
-            if (!Active)
+            Player? player = Active && GameManager.Instance != null && !consoleOpen ? NpcPlayer.Pilot : null;
+            if (player == null || player.Controller == null)
             {
-                HideUnusedLines(nodeVisLines, 0);
-                HideUnusedLines(connVisLines, 0);
+                ClearVisualization();
                 return;
             }
-
-            if (GameManager.Instance == null || consoleOpen) return;
-
-            Player? player = NpcPlayer.Pilot;
-            if (player == null || player.Controller == null) return;
 
             Vector3 playerPos = player.Controller.CachedTransform.position;
             lastPlayerPos = playerPos;
@@ -116,13 +114,8 @@ namespace NPC.Core.Navigation
                 Time.time - lastPlaceTime > 0.3f)
             {
                 lastPlaceTime = Time.time;
-                NavGraph.AddNode(playerPos);
+                NpcLog.Log.LogInfo("[editor] " + NavGraph.AddNode(playerPos));
                 cachedNodes = NavGraph.GetAllNodesWorld();
-                int placed = NavGraph.NodeCount - 1;
-                NpcLog.Log.LogInfo("[editor] Node placed at " + playerPos.ToString("0.00") +
-                                            " owner '" + NavGraph.GetNodeOwner(placed) +
-                                            "' on '" + (NavGraph.GetNodeAnchor(placed) ?? "-") +
-                                            "' (total " + NavGraph.NodeCount + ")");
             }
 
             // Key: Delete (by default) removes the nearest node
@@ -137,14 +130,14 @@ namespace NPC.Core.Navigation
                 selectedNode = -1;
                 NpcLog.Log.LogInfo("[editor] Node removed at " + removed.ToString("0.00") +
                                             " owner '" + removedOwner +
-                                            "' (total " + NavGraph.NodeCount + ")");
+                                            "' (total " + NavGraph.AuthoredNodeCount + ")");
             }
 
             // Key: L (by default) toggles connection line rendering
             if (KeyDown(NpcCorePlugin.ConfigEditorLinksKey))
             {
                 showConnections = !showConnections;
-                UpdateVisualization();
+                visUpdateTimer = 0f;
             }
 
             // Key: K (by default) - two-phase linking. First press marks the selected
@@ -181,13 +174,13 @@ namespace NPC.Core.Navigation
             if (KeyDown(NpcCorePlugin.ConfigEditorSaveKey))
             {
                 NavGraph.Save();
-                NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.NodeCount + " nodes)");
+                NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.AuthoredNodeCount + " nodes)");
             }
 
-            visUpdateTimer -= Time.deltaTime;
+            visUpdateTimer -= Time.unscaledDeltaTime;
             if (visUpdateTimer <= 0f || selectedNode != lastSelectedNode)
             {
-                visUpdateTimer = 0.5f;
+                visUpdateTimer = 0.2f;
                 lastSelectedNode = selectedNode;
                 UpdateVisualization();
             }
@@ -227,13 +220,19 @@ namespace NPC.Core.Navigation
             bool created = NavGraph.ToggleLink(markedNode, selectedNode);
             NpcLog.Log.LogInfo(!created
                 ? $"[editor] Link removed between #{markedNode} and #{selectedNode}"
-                : $"[editor] Link created: #{markedNode} <-> #{selectedNode}" +
-                  (NavGraph.LinkIsStageBound(markedNode, selectedNode)
-                      ? " (holds only while the ship's rooms stand as they do now)"
-                      : ""));
+                : $"[editor] Link created: #{markedNode} <-> #{selectedNode}");
             markedNode = -1;
             UpdateVisualization();
         }
+
+        private void DrawCross(ref int index, Vector3 point, float size, Color color)
+        {
+            foreach (Vector3 axis in CrossAxes)
+                DrawLine(nodeVisLines, index++, 0.05f, color, point - axis * size, point + axis * size);
+        }
+
+        private void DrawConnection(ref int index, Color color, Vector3 from, Vector3 to) =>
+            DrawLine(connVisLines, index++, ConnectionWidth, color, from + ConnectionLift, to + ConnectionLift);
 
         private void DrawLine(List<LineRenderer> pool, int index, float width, Color color, Vector3 from, Vector3 to)
         {
@@ -249,7 +248,8 @@ namespace NPC.Core.Navigation
                     hideFlags = HideFlags.HideAndDontSave
                 };
                 LineRenderer lr = go.AddComponent<LineRenderer>();
-                lr.material = lrMaterial;
+                go.transform.SetParent(transform, false);
+                lr.sharedMaterial = lrMaterial;
                 lr.useWorldSpace = true;
                 pool.Add(lr);
             }
@@ -293,18 +293,24 @@ namespace NPC.Core.Navigation
             return Color.green;
         }
 
+        private void OnDestroy()
+        {
+            if (lrMaterial != null) Destroy(lrMaterial);
+        }
+
+        private void ClearVisualization()
+        {
+            HideUnusedLines(nodeVisLines, 0);
+            HideUnusedLines(connVisLines, 0);
+            shipSummary = "";
+            visUpdateTimer = 0f;
+        }
+
         private void UpdateVisualization()
         {
-            if (cachedNodes == null || cachedNodes.Count == 0)
-            {
-                HideUnusedLines(nodeVisLines, 0);
-                HideUnusedLines(connVisLines, 0);
-                return;
-            }
-
             int nodeVisIndex = 0;
 
-            for (int i = 0; i < cachedNodes.Count; i++)
+            for (int i = 0; cachedNodes != null && i < cachedNodes.Count; i++)
             {
                 Vector3 p = cachedNodes[i];
                 // Skip distant nodes, which would bloat the LineRenderer pool with
@@ -313,7 +319,7 @@ namespace NPC.Core.Navigation
 
                 Color color = NodeColor(i);
                 float size = i == selectedNode ? 0.25f : 0.12f;
-                foreach (Vector3 axis in CrossAxes) DrawLine(nodeVisLines, nodeVisIndex++, 0.05f, color, p - axis * size, p + axis * size);
+                DrawCross(ref nodeVisIndex, p, size, color);
             }
 
             int connVisIndex = 0;
@@ -333,10 +339,11 @@ namespace NPC.Core.Navigation
                         continue;
                     }
 
-                    DrawLine(connVisLines, connVisIndex++, 0.025f, Color.yellow, a + Vector3.up * 0.5f, b + Vector3.up * 0.5f);
+                    DrawConnection(ref connVisIndex, Color.yellow, a, b);
                 }
             }
 
+            DrawRoutingOverlay(ref nodeVisIndex, ref connVisIndex);
             HideUnusedLines(nodeVisLines, nodeVisIndex);
             HideUnusedLines(connVisLines, connVisIndex);
         }
@@ -347,21 +354,12 @@ namespace NPC.Core.Navigation
 
         private void OnGUI()
         {
-            if (!Active) return;
+            if (!Active || shipSummary.Length == 0) return;
 
             // Draw-only panel: docs/invariants.md#read-only-panels-build-on-repaint
             if (UnityEngine.Event.current.type != EventType.Repaint) return;
 
-            // Sized to the lines drawn below, plus slack for a wrapped node summary.
-            // Grow it here if you add a control line.
-            float boxW = 380f;
-            float boxH = 230f;
-            float x = Screen.width - boxW - 10f;
-            float y = 10f;
-
-            GUI.Box(new Rect(x, y, boxW, boxH), "Node Editor");
-
-            string text = "Nodes: " + NavGraph.DescribeNodes();
+            string text = "Saved nodes: " + NavGraph.DescribeNodes();
 
             if (markedNode >= 0) text += "\nMarked: #" + markedNode + " (magenta) - select another node, then K";
 
@@ -371,9 +369,8 @@ namespace NPC.Core.Navigation
                 float dist = player != null && player.Controller != null
                     ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selectedNode])
                     : 0f;
-                string? anchor = NavGraph.GetNodeAnchor(selectedNode);
                 text += "\nNearest: #" + selectedNode + " (" + dist.ToString("0.0") + "m)" +
-                        " [" + NavGraph.GetNodeOwner(selectedNode) + (anchor != null ? "/" + anchor : "") +
+                        " [" + NavGraph.GetNodeOwner(selectedNode) +
                         NodeTypeLabel(NavGraph.GetNodeType(selectedNode)) +
                         "]";
             }
@@ -382,7 +379,8 @@ namespace NPC.Core.Navigation
                 text += "\nNearest: none (walk closer)";
             }
 
-            text += "\n\n--- Controls ---";
+            text += "\n\n" + shipSummary;
+            text += "\n";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorToggleKey) + ": Toggle editor";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorPlaceKey) + "/Numpad0: Place node";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorDeleteKey) + ": Remove nearest node";
@@ -392,7 +390,14 @@ namespace NPC.Core.Navigation
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorTypeKey) + ": Node type ground/stair/outdoor";
             text += "\n" + KeyName(NpcCorePlugin.ConfigEditorSaveKey) + ": Save nodes";
 
-            GUI.Label(new Rect(x + 10f, y + 22f, boxW - 20f, boxH - 30f), text);
+            float boxW = Mathf.Min(490f, Screen.width - 20f);
+            const float y = 10f;
+            float x = Screen.width - boxW - 10f;
+            hudStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
+            GUIContent content = new(text);
+            float textHeight = hudStyle.CalcHeight(content, boxW - 20f);
+            GUI.Box(new Rect(x, y, boxW, textHeight + 30f), "Node Editor");
+            GUI.Label(new Rect(x + 10f, y + 22f, boxW - 20f, textHeight), content, hudStyle);
         }
     }
 }

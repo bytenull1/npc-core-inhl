@@ -42,6 +42,7 @@ Read this before opening source files, so you go straight to the two or three th
 | `Agents/NpcAgent*.cs` | the walking agent: walks and plan following, steering and recovery, doors, rooms, vessels, space, flight in zero gravity, air, the catch, death, footsteps, debug lines | [agent](agent.md) |
 | `Agents/INpcBrain.cs`, `NpcActivity.cs`, `NpcAgentSettings.cs`, `NpcBody.cs` | what an agent asks its mod, what it may do, the body it drives and who it is | [agent](agent.md#1-attaching-an-agent) |
 | `Agents/ReachTask.cs`, `NpcHands.cs` | something to walk up to and use; one held item | [agent](agent.md#6-walking-into-reach) |
+| `../EntrypointPatcher/EntrypointPatcher.cs` | BepInEx 5 preloader patcher (`INHL.EntrypointPatcher.dll`): switches the stock entrypoint to `Assembly-CSharp.dll` / `SceneLoader.Awake` before entrypoint selection while preserving existing `BepInEx.cfg` settings | [README](../README.md#installation) |
 
 ## 2. Dependency direction
 
@@ -116,7 +117,7 @@ NPC.Core deletes them when the game deletes or wipes saves, and prunes any whose
 | anything reflected from the game | an accessor in `GameInternals.cs`, never `GetField` elsewhere |
 | a tuning constant | [reference.md](reference.md), and [same-level-tolerance-ceiling](invariants.md#same-level-tolerance-ceiling) |
 | the shipped node graph | regenerate with `tools/bundle_nodegraph.py` **and bump `BundleVersion`**, or installs won't pick it up |
-| which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`, `LinkIsLive`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
+| which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
 | matching a scene object to its vessel | only `TryVesselOf` ([a-station-owns-its-interior-by-reference](invariants.md#a-station-owns-its-interior-by-reference)) |
 | a game hook every NPC mod needs | a patch group here, never one per mod ([one-patch-per-game-hook](invariants.md#one-patch-per-game-hook)); an `NpcEvents` event or an optional interface if mods must act on it |
 | which doors NPCs may open, or route around | only `NpcDoors.MayOpen` / `BlocksRouting` ([opening-is-not-passing](invariants.md#opening-is-not-passing)) |

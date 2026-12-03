@@ -197,11 +197,11 @@ namespace NPC.Core.Navigation
         /// changes - not on the 5 s TTL, and never as world bounds: the game moves the
         /// world around the ship.
         /// </summary>
-        private static readonly Dictionary<int, GateOpening> GateOpenings = [];
+        private static readonly Dictionary<EntityId, GateOpening> GateOpenings = [];
         /// <summary>
         /// Per-gate volume in the gate's own local space, for the same reason.
         /// </summary>
-        private static readonly Dictionary<int, Bounds> GateLocalBounds = [];
+        private static readonly Dictionary<EntityId, Bounds> GateLocalBounds = [];
         private static float _gatesRefreshAt;
         // Set until the first scan and by InvalidateGates: that rescan may not wait for the budget.
         private static bool _gatesForced = true;
@@ -231,7 +231,7 @@ namespace NPC.Core.Navigation
 
         // One frame of per-collider filter answers and per-point floors: a plan asks about the same
         // deck, walls and start point hundreds of times. Exact keys, cleared each frame. docs/probes.md#caches
-        private static readonly Dictionary<int, byte> ColliderKinds = [];
+        private static readonly Dictionary<EntityId, byte> ColliderKinds = [];
         private static readonly Dictionary<Vector3, FloorAnswer> FloorAnswers = [];
         private static int _memoFrame = -1;
         private const byte BodyAnswered = 1;
@@ -273,7 +273,7 @@ namespace NPC.Core.Navigation
             _frameGatesAt = -1;
             CachedGates.Clear();
             GateLocalBounds.Clear();
-            CachedGates.AddRange(Object.FindObjectsOfType<Gate>());
+            CachedGates.AddRange(Object.FindObjectsByType<Gate>());
             // Openings outlive the TTL, so gates destroyed between invalidations would
             // accumulate. The loop below re-measures whatever is still live.
             if (GateOpenings.Count > CachedGates.Count * 2) GateOpenings.Clear();
@@ -282,7 +282,7 @@ namespace NPC.Core.Navigation
             foreach (Gate gate in CachedGates)
             {
                 MeasureOpening(gate);
-                if (gate != null && !GateOpenings.ContainsKey(gate.GetInstanceID())) allMeasured = false;
+                if (gate != null && !GateOpenings.ContainsKey(gate.GetEntityId())) allMeasured = false;
             }
             // Held back until nothing is still mid-animation, so the dump is the truth.
             if (!_inventoryPending || !allMeasured) return;
@@ -370,7 +370,7 @@ namespace NPC.Core.Navigation
 
         private static GateOpening OpeningOf(Gate gate)
         {
-            return gate != null && GateOpenings.TryGetValue(gate.GetInstanceID(), out GateOpening o)
+            return gate != null && GateOpenings.TryGetValue(gate.GetEntityId(), out GateOpening o)
                 ? o
                 : UnmeasuredOpening;
         }
@@ -386,7 +386,7 @@ namespace NPC.Core.Navigation
         {
             if (gate == null) return;
 
-            int key = gate.GetInstanceID();
+            EntityId key = gate.GetEntityId();
             if (GateOpenings.ContainsKey(key)) return;
 
             // Covers closing too: CloseRoutine clears FullyOpened and keeps Opened set
@@ -564,7 +564,7 @@ namespace NPC.Core.Navigation
         /// </summary>
         private static Bounds LocalBoundsOf(Gate gate, Transform t)
         {
-            int key = gate.GetInstanceID();
+            EntityId key = gate.GetEntityId();
             if (GateLocalBounds.TryGetValue(key, out Bounds cached)) return cached;
 
             Collider[] colliders = gate.GetComponentsInChildren<Collider>(false);
@@ -576,6 +576,20 @@ namespace NPC.Core.Navigation
 
             GateLocalBounds[key] = local;
             return local;
+        }
+
+        internal static bool CrossesPassagePlane(Gate gate, Vector3 a, Vector3 b, Vector3 normal)
+        {
+            Vector3 origin = gate.transform.position;
+            float sideA = Vector3.Dot(a - origin, normal);
+            float sideB = Vector3.Dot(b - origin, normal);
+            if ((sideA > 0f) == (sideB > 0f)) return false;
+
+            // The passage keeps its width while its gate leaves move or its content unloads.
+            Vector3 offset = Vector3.LerpUnclamped(a, b, sideA / (sideA - sideB)) - origin;
+            float height = Mathf.Abs(offset.y);
+            offset.y = 0f;
+            return height <= GateOpeningHalfHeight && offset.sqrMagnitude <= GateOpeningRadius * GateOpeningRadius;
         }
 
         /// <summary>
@@ -663,7 +677,7 @@ namespace NPC.Core.Navigation
         // single shared throttle made the audit a lottery that floor probes always won,
         // and the one collider that mattered never appeared in a capture at all.
         // Keyed by instance, so a throttled hit reads no names (unity-name-reads-allocate).
-        private static readonly Dictionary<(int Collider, int Gate, bool Graze), float> AuditLoggedAt = [];
+        private static readonly Dictionary<(EntityId Collider, EntityId Gate, bool Graze), float> AuditLoggedAt = [];
         private const float AuditPairCooldown = 10f;
         private const int AuditMaxPairs = 64;
 
@@ -690,7 +704,7 @@ namespace NPC.Core.Navigation
         /// </summary>
         private static bool AuditDue(Collider collider, Gate gate, bool graze)
         {
-            (int, int, bool) key = (collider.GetInstanceID(), gate.GetInstanceID(), graze);
+            (EntityId, EntityId, bool) key = (collider.GetEntityId(), gate.GetEntityId(), graze);
             if (AuditLoggedAt.TryGetValue(key, out float last) && Time.time - last < AuditPairCooldown) return false;
             // Bounded, and self-healing: the next pass re-reports whatever is still live.
             if (AuditLoggedAt.Count >= AuditMaxPairs) AuditLoggedAt.Clear();
@@ -912,7 +926,7 @@ namespace NPC.Core.Navigation
         private static bool IsPassableInterface(Collider collider)
         {
             EnsureMemoFrame();
-            int id = collider.GetInstanceID();
+            EntityId id = collider.GetEntityId();
             ColliderKinds.TryGetValue(id, out byte kind);
             if ((kind & PassableAnswered) != 0) return (kind & PassableYes) != 0;
 
@@ -944,7 +958,7 @@ namespace NPC.Core.Navigation
             if (collider == null) return true;
 
             EnsureMemoFrame();
-            int id = collider.GetInstanceID();
+            EntityId id = collider.GetEntityId();
             ColliderKinds.TryGetValue(id, out byte kind);
             if ((kind & BodyAnswered) != 0) return (kind & BodyYes) != 0;
 

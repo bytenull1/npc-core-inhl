@@ -3,18 +3,19 @@
 
 The decompile tells you what the code does; it has no scene data. Questions like "which
 GameObject carries this script", "what is this room parented under", or "what does this
-component's serialized field point at" are answered by Isolated Inhale_Data/level1.
+component's serialized field point at" are answered by <basename>_Data/level1.
 
-It is a Unity 2022.1.20f1 SerializedFile, format 22, WITHOUT type trees, so generic
-tools that rely on type trees see nothing useful and this reader hard-codes the layouts
-it needs (GameObject, Transform, MonoBehaviour header, MonoScript). No dependencies.
+It reads Unity SerializedFile format 22+ (including Unity 6000.6.5f1 format 23) without
+type trees, so generic tools that rely on type trees see nothing useful and this reader
+hard-codes the layouts it needs (GameObject, Transform, MonoBehaviour header, MonoScript).
+No dependencies.
 
 Usage
     python tools/unityscene.py tree [--root PATH] [--depth N] [--scripts]
     python tools/unityscene.py find NAME            # GameObjects whose name contains NAME
     python tools/unityscene.py script CLASS         # GameObjects carrying that MonoBehaviour
     python tools/unityscene.py refs PATH            # GameObjects a GO's scripts reference
-    ... --data "<game>/Isolated Inhale_Data"        # if it isn't found by walking up
+    ... --data "<game>/<basename>_Data"        # if it isn't found by walking up
 
 PATH is a slash path from a root, e.g. StaticObjects/StationParts. Inactive objects are
 shown with [off]. As a library: load_scene(), load_monoscripts(), Scene.
@@ -178,25 +179,65 @@ class Scene:
         return out
 
 
+def is_windows_executable(path):
+    try:
+        with open(path, 'rb') as exe:
+            header = exe.read(64)
+            if len(header) != 64 or header[:2] != b'MZ':
+                return False
+            offset = struct.unpack_from('<i', header, 60)[0]
+            if offset < 64:
+                return False
+            exe.seek(offset)
+            return exe.read(4) == b'PE\0\0'
+    except OSError:
+        return False
+
+
+def is_elf_executable(path):
+    try:
+        with open(path, 'rb') as exe:
+            return exe.read(4) == b'\x7fELF'
+    except OSError:
+        return False
+
+
+def has_scene(data):
+    return all(os.path.isfile(os.path.join(data, name))
+               for name in ('level1', 'globalgamemanagers.assets'))
+
+
 def find_data_dir():
-    here = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        # the Linux folder carries the version; macOS keeps it inside the .app
-        root = glob.escape(here)
-        for cand in (glob.glob(os.path.join(root, 'Isolated Inhale*_Data'))
-                     + glob.glob(os.path.join(root, '*.app', 'Contents', 'Resources', 'Data'))
-                     + [os.path.join(here, 'Contents', 'Resources', 'Data')]):
-            if os.path.isfile(os.path.join(cand, 'level1')):
-                return cand
-        up = os.path.dirname(here)
-        if up == here:
-            return None
-        here = up
+    visited = set()
+    candidates = {}
+    for start in (os.getcwd(), os.path.dirname(os.path.abspath(__file__))):
+        here = start
+        while os.path.normcase(here) not in visited:
+            visited.add(os.path.normcase(here))
+            root = glob.escape(here)
+            windows = [os.path.splitext(exe)[0] + '_Data'
+                       for exe in glob.glob(os.path.join(root, '*.exe'))
+                       if is_windows_executable(exe)]
+            # Pair Linux ELF executables (*.x86_64) with <stem>_Data; keep legacy spaced names on non-Windows.
+            linux = [os.path.splitext(elf)[0] + '_Data'
+                     for elf in glob.glob(os.path.join(root, '*.x86_64'))
+                     if is_elf_executable(elf)]
+            if os.name != 'nt':
+                linux += glob.glob(os.path.join(root, 'Isolated Inhale*_Data'))
+            mac = glob.glob(os.path.join(root, '*.app', 'Contents', 'Resources', 'Data'))
+            mac.append(os.path.join(here, 'Contents', 'Resources', 'Data'))
+            candidates.update((os.path.normcase(data), data) for data in windows + linux + mac
+                              if has_scene(data))
+            here = os.path.dirname(here)
+    if len(candidates) > 1:
+        choices = "\n  ".join(sorted(candidates.values()))
+        sys.exit(f'multiple game installs found; pass --data <data folder>\n  {choices}')
+    return next(iter(candidates.values()), None)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--data', help='the game\'s "Isolated Inhale_Data" folder')
+    ap.add_argument('--data', help='Unity data folder with level1 and globalgamemanagers.assets')
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('tree'); t.add_argument('--root'); t.add_argument('--depth', type=int, default=99)
     t.add_argument('--scripts', action='store_true', help='list MonoBehaviours on each object')
@@ -206,8 +247,8 @@ def main():
     a = ap.parse_args()
 
     data = a.data or find_data_dir()
-    if not data:
-        sys.exit('game data folder not found; pass --data "<game>/Isolated Inhale_Data"')
+    if not data or not has_scene(data):
+        sys.exit('game data folder with level1 and globalgamemanagers.assets required; pass --data <data folder>')
     sc = Scene(data)
 
     if a.cmd == 'tree':

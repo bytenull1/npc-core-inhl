@@ -34,5 +34,30 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - name: Check harnesses
-        run: dotnet test tools/ReachChecks/ReachChecks.csproj -c Release --logger "console;verbosity=detailed"
+      - name: Check harnesses and cross-platform discovery
+        run: |
+          dotnet build tools/GameCompat/GameCompat.csproj -c Release
+          dotnet test tools/ReachChecks/ReachChecks.csproj -c Release --logger "console;verbosity=detailed"
+          dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release --logger "console;verbosity=detailed"
+          python -c "
+          import os, tempfile, importlib.util
+          spec = importlib.util.spec_from_file_location('unityscene', 'tools/unityscene.py')
+          us = importlib.util.module_from_spec(spec); spec.loader.exec_module(us)
+          with tempfile.TemporaryDirectory() as d:
+              lin = os.path.join(d, 'lin'); ldata = os.path.join(lin, 'IsolatedInhale_Data')
+              os.makedirs(ldata)
+              open(os.path.join(lin, 'IsolatedInhale.x86_64'), 'wb').write(b'\x7fELF')
+              open(os.path.join(ldata, 'level1'), 'wb').close()
+              open(os.path.join(ldata, 'globalgamemanagers.assets'), 'wb').close()
+              cwd = os.getcwd()
+              try:
+                  os.chdir(lin); assert us.find_data_dir() == ldata
+                  mac = os.path.join(d, 'mac'); mdata = os.path.join(mac, 'IsolatedInhale.app', 'Contents', 'Resources', 'Data')
+                  os.makedirs(mdata)
+                  open(os.path.join(mdata, 'level1'), 'wb').close()
+                  open(os.path.join(mdata, 'globalgamemanagers.assets'), 'wb').close()
+                  os.chdir(mac); assert us.find_data_dir() == mdata
+              finally:
+                  os.chdir(cwd)
+          print('unityscene cross-platform discovery ok')
+          "

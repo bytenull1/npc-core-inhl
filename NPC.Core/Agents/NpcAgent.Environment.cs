@@ -8,6 +8,8 @@ using UnityEngine;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Room tracking and content loading, floor plane tracking, environment and space protection, atmosphere damage, Breathless catch and death.
     /// </summary>
@@ -59,7 +61,7 @@ namespace NPC.Core.Agents
         /// How near a doorway the NPC must be for room tracking to consult it.
         /// </summary>
         private const float DoorwaySideRadius = 3.5f;
-        private readonly Dictionary<int, float> roomLoadLoggedAt = [];
+        private readonly Dictionary<EntityId, float> roomLoadLoggedAt = [];
         private static readonly HashSet<Room> LoadedRoomSet = [];
 
         private static readonly WaitForSeconds CatchReleaseDelay = new(1.5f);
@@ -85,9 +87,8 @@ namespace NPC.Core.Agents
             foreach (EntryDetector detector in detectors)
             {
                 if (detector == null || !detector.gameObject.activeInHierarchy) continue;
-                // An unbounded search would otherwise hand an NPC on the ship a docked
-                // station's room, and the environment that comes with it.
-                if (bootstrap && CurrentOwner != null &&
+                // Docked doorway sensors can overlap floors belonging to the other vessel.
+                if (CurrentOwner != null &&
                     NpcVessels.OwnerOfTransform(detector.transform) != CurrentOwner)
                 {
                     continue;
@@ -244,6 +245,12 @@ namespace NPC.Core.Agents
             if (owner == CurrentOwner) return;
 
             CurrentOwner = owner;
+            if (currentRoomRef != null && NpcVessels.OwnerOfTransform(currentRoomRef.transform) != owner)
+            {
+                currentRoomRef = null;
+                hasKnownRoom = false;
+                SetForcedRoom(null);
+            }
             string floor = NavProbe.TryFloorCollider(transform.position, out Collider? hit) ? NavProbe.ScenePath(hit.transform) : "none";
             NpcLog.Log.LogInfo("[ai] Floor '" + floor + "' is " + owner + "'s");
             if (transform.parent == anchor) return;
@@ -262,14 +269,28 @@ namespace NPC.Core.Agents
         /// </summary>
         public string DescribeSurroundings()
         {
-            // The room is the last EntryDetector the NPC crossed, not a volume test -
-            // the game has no room volumes, so this label is sticky by design.
-            string text = "Room: " + (currentRoomRef != null ? currentRoomRef.gameObject.name : "unknown");
-            if (currentEnvironmentRef != null)
+            Room? room = currentRoomRef;
+            string? chamber = null;
+            if (CurrentOwner == NavGraph.ShipOwner && GameManager.Instance != null &&
+                GameManager.Instance.PlayerShip is { } ship)
             {
-                text += "\nEnv: " + currentEnvironmentRef.gameObject.name +
-                        " (O2 " + currentEnvironmentRef.Data.Oxygen +
-                        ", temp " + currentEnvironmentRef.Data.Temperature + ")";
+                Airlock? airlock = ship.Airlock;
+                if (airlock != null && NpcDoors.ChamberAt(transform.position, withShip: true) == airlock)
+                    chamber = airlock.gameObject.name;
+                else if (NavProbe.TryFloorCollider(transform.position, out Collider? floor) &&
+                    floor.GetComponentInParent<Room>() is { } floorRoom &&
+                    NpcVessels.OwnerOfTransform(floorRoom.transform) == NavGraph.ShipOwner)
+                    room = floorRoom;
+                else if (ItemParentAt(transform.position) is { } content)
+                    room = content.GetComponentInParent<Room>();
+            }
+            string text = "Room: " + (chamber ?? (room != null ? room.gameObject.name : "unknown"));
+            Environment? air = Air;
+            if (air != null)
+            {
+                text += "\nEnv: " + air.gameObject.name +
+                        " (O2 " + air.Data.Oxygen +
+                        ", temp " + air.Data.Temperature + ")";
             }
             else
             {
@@ -300,7 +321,7 @@ namespace NPC.Core.Agents
             if (room == null || !room.gameObject.activeInHierarchy) return;
 
             CustomRoom? customRoom = room as CustomRoom;
-            if (customRoom != null && !customRoom.EnabledStructure) return;
+            if (customRoom != null && !customRoom.Enabled) return;
 
             if (room.ContentEnabled) return;
 
@@ -366,10 +387,9 @@ namespace NPC.Core.Agents
         {
             // The forced room's listener would switch it straight back on - any NPC's.
             if (room == forcedRoom || room == currentRoomRef) return "the NPC is still tracked in it";
-            if (NpcRegistry.OtherTrackedIn(room, this) is { } other) return other.Name + " is in it";
+            if (NpcRooms.DoorOccupant(room) is { } occupant) return occupant;
 
             Player? pilot = NpcPlayer.Pilot;
-            if (pilot != null && pilot.CurrentRoom == room) return "you are in it";
             // SpaceStation.OnStationExit switches every room on for the view from outside.
             if (pilot != null && IsPlayerInSpace(pilot)) return "you are outside";
             // docs/invariants.md#a-kept-room-stays-loaded
@@ -401,7 +421,7 @@ namespace NPC.Core.Agents
         {
             if (NpcLog.Level < 1) return;
 
-            int id = room.GetInstanceID();
+            EntityId id = room.GetEntityId();
             if (roomLoadLoggedAt.TryGetValue(id, out float last) && Time.time - last < RoomLoadLogCooldown) return;
 
             roomLoadLoggedAt[id] = Time.time;
@@ -441,8 +461,9 @@ namespace NPC.Core.Agents
             if (currentRoomRef != null &&
                 NavGraph.TryVesselOf(currentRoomRef.transform.parent, out SpaceShip? ship, out SpaceObject? spaceObject))
             {
-                // TryVesselOf returned true without a ship, so it found a SpaceObject.
-                env = ship != null ? GameManager.Instance.PlayerShip.Environment : spaceObject!.GetComponentInChildren<Environment>();
+                env = ship != null ? GameManager.Instance.PlayerShip.Environment
+                    : spaceObject is SpaceStation station ? station.Environment
+                    : spaceObject != null ? spaceObject.GetComponentInChildren<Environment>() : null;
             }
 
             if (env == null && (hasKnownRoom || IsEnclosed())) env = FindNearestEnvironment();
@@ -681,7 +702,7 @@ namespace NPC.Core.Agents
                 float bestSqr = float.MaxValue;
                 foreach (CustomRoom room in ship.Rooms)
                 {
-                    if (room == null || !room.gameObject.activeInHierarchy || !room.EnabledStructure) continue;
+                    if (room == null || !room.gameObject.activeInHierarchy || !room.Enabled) continue;
                     if (room == tracked) return room.ContentParent;
 
                     float sqr = (room.transform.position - pos).sqrMagnitude;
@@ -794,18 +815,40 @@ namespace NPC.Core.Agents
             NpcLog.Log.LogInfo("[ai] Player ship loaded again - unparked");
         }
 
+        internal void OnDockPassageClosing(Docker dock)
+        {
+            Gate? outer = dock.DockedShip != null && dock.DockedShip.Airlock != null
+                ? dock.DockedShip.Airlock.OuterDoor : null;
+            if (IsDead || navPlan is not { } plan || outer == null || dock.Door == null) return;
+
+            Vector3 outward = dock.Door.transform.position - outer.transform.position;
+            outward.y = 0f;
+            Vector3 from = transform.position;
+            for (int i = navPathIndex; i < plan.Count; i++)
+            {
+                Vector3 to = plan[i];
+                if (NavProbe.CrossesPassagePlane(outer, from, to, outward) ||
+                    NavProbe.CrossesPassagePlane(dock.Door, from, to, outward))
+                {
+                    DropPlan();
+                    hasMoveTarget = false;
+                    brain.OnInterrupted("the ship undocked");
+                    brain.OnShipRebuilt();
+                    NpcLog.Log.LogInfo("[ai] Undocked: route across the docking passage dropped.");
+                    return;
+                }
+                from = to;
+            }
+        }
+
         /// <summary>
-        /// After the player ship was rebuilt around an NPC aboard: moves it by `worldShift`, and
-        /// forgets every world position taken in the old layout. docs/invariants.md#an-npc-rides-its-own-floor
+        /// Drops navigation state from the old ship layout. docs/invariants.md#an-npc-rides-its-own-floor
         /// </summary>
-        internal void RideShipRebuild(byte stage, Vector3 worldShift, bool floorStands, string what)
+        internal void OnShipLayoutChanged(bool floorStands)
         {
             if (IsDead) return;
 
-            // The spot it hid in belongs to a room that is being rebuilt around it.
-            brain.OnInterrupted("the ship is being rebuilt");
-
-            if (worldShift.sqrMagnitude > 0.0001f) TeleportTo(transform.position + worldShift, true);
+            brain.OnInterrupted("the ship layout changed");
 
             // A walk's goal is a world point of the old layout too, so the brain ends it rather than resumes.
             bool gotoEnded = brain.OnShipRebuilt();
@@ -820,7 +863,7 @@ namespace NPC.Core.Agents
             if (NpcLog.Level < 1) return;
 
             NpcLog.Log.LogInfo(
-                $"[ai] Ship rebuilt (stage {stage}): {what}; plan dropped, safe spot " +
+                $"[ai] Ship layout changed: plan dropped, safe spot " +
                 (safeSpot ? "set here" : "forgotten") + (gotoEnded ? ", goto ended" : ""));
         }
 
@@ -830,9 +873,11 @@ namespace NPC.Core.Agents
         /// </summary>
         public void TeleportTo(Vector3 position, bool stopFalling)
         {
-            cc.enabled = false;
+            // A room can be sold after the NPC spawns and before Start caches its controller.
+            CharacterController? controller = cc != null ? cc : GetComponent<CharacterController>();
+            if (controller != null) controller.enabled = false;
             transform.position = position;
-            cc.enabled = true;
+            if (controller != null) controller.enabled = true;
             hasBaseFloor = false;
             baseFloorMismatchTimer = 0f;
             if (!stopFalling) return;
@@ -1012,7 +1057,7 @@ namespace NPC.Core.Agents
             hasMoveTarget = false;
 
             // Remember the monster's cloaked/visible state so it can be restored after the kill.
-            bool visibilityWas = breathless.Visible;
+            bool visibilityWas = NpcMonster.IsVisible(breathless.Animator);
 
             // Stop the monster from homing in on the player while it is busy grabbing the NPC.
             BreathlessAggressor aggressor = breathless.Aggressor;
@@ -1162,7 +1207,7 @@ namespace NPC.Core.Agents
             if (cachedEnvironments != null && Time.time < environmentsRefreshAt) return;
             if (!SceneScan.MayRescan(cachedEnvironments == null)) return;
 
-            cachedEnvironments = [.. FindObjectsOfType<Environment>()];
+            cachedEnvironments = [.. FindObjectsByType<Environment>()];
             environmentsRefreshAt = Time.time + 5f;
         }
     }

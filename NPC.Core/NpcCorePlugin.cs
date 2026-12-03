@@ -14,6 +14,8 @@ using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// NPC.Core - the shared library NPC mods for Isolated Inhale build on. One copy serves every mod:
     /// depend on it with <c>[BepInDependency(NpcCorePlugin.Guid, NpcCorePlugin.Version)]</c>, never ship it
@@ -23,7 +25,7 @@ namespace NPC.Core
     public sealed class NpcCorePlugin : BaseUnityPlugin
     {
         public const string Guid = "com.bytenull1.npccore";
-        public const string Version = "1.0.2";
+        public const string Version = "1.1.0";
 
         /// <summary>
         /// The mod NPC.Core was extracted from; its settings for what moved here are imported once.
@@ -96,8 +98,8 @@ namespace NPC.Core
                 "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
                 "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
             ConfigEntry<bool> bundledGraph = Config.Bind("Navigation", "BundledGraph", true,
-                "Use the ready-made nav graph shipped with NPC.Core for stations and the ship. " +
-                "Your own nodes always win: the moment you edit anything on a ship or station, " +
+                "Use the ready-made nav graph shipped with NPC.Core for stations. " +
+                "Your own nodes always win: the moment you edit anything on a station, " +
                 "that one becomes yours and updates stop changing it. " +
                 "'npc_node bundled' shows which is which, 'npc_node unfork <owner>' hands one back.");
             ConfigEditorToggleKey = Config.Bind("NodeEditor", "EditorToggleKey", new KeyboardShortcut(KeyCode.F8),
@@ -132,7 +134,7 @@ namespace NPC.Core
 
             // Door knowledge is the same for every NPC, so the graph asks it once:
             // docs/invariants.md#door-knowledge-is-shared
-            NavGraph.SegmentBlockedByDoor = NpcDoors.SegmentBlockedByDoor;
+            NavGraph.SegmentDoorBlocker = NpcDoors.BlockingGateOnSegment;
             NavGraph.SegmentCrossesAirlockGate = NpcDoors.SegmentCrossesAirlockGate;
             CoreSidecar.Register();
             NpcLifecare.Init();
@@ -244,6 +246,7 @@ namespace NPC.Core
                 try
                 {
                     harmony.CreateClassProcessor(group).Patch();
+                    if (group == typeof(Patches.Disposal)) NpcItemZones.DisposalHookInstalled = true;
                     applied++;
                 }
                 catch (Exception ex)

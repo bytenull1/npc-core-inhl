@@ -67,6 +67,9 @@ every NPC mod shares ([logging.md](logging.md)).
 console; `NpcConsole.Toggle(args, index, current)` reads an on/off argument; `NpcConsole.Alias` keeps an
 old name; `NpcConsole.IsOpen` tells overlays and hotkeys to step aside ([one-owner-per-console-command](invariants.md#one-owner-per-console-command)).
 
+The `Register` overload with `usage` and `firstArguments` supplies the native console's usage hint
+and candidates for Tab completion of the first argument. Aliases share that metadata.
+
 `SceneScan.MayRescan` and `SceneScan.ThisFrame<T>()` budget whole-scene sweeps for every mod at once:
 one timed rescan per frame, none inside a path search
 ([scene-sweeps-are-budgeted](invariants.md#scene-sweeps-are-budgeted)).
@@ -79,14 +82,14 @@ skipped; the other mods' handlers still run.
 |---|---|
 | `Tick` | every `GameManager.FixedUpdate`: exactly while a game scene is loaded |
 | `GameStarting(newGame)` | `GameManager.Start`, before the game wakes the player; `newGame` is the game's own test ([game-model.md](game-model.md#a-new-game)) |
-| `SaveLoaded(saveName)` | `SceneLoader.LoadGame` accepted a save; read your sidecar here, act once the scene is ready |
+| `SaveLoaded(saveName)` | Before `GameManager.Start` wakes the player, after the loader has assigned the accepted save. Read your sidecar here and apply it once the scene is ready |
 | `WorldReset` | a new scene is coming, before either of the two above: drop your scene caches |
 
 ---
 
 ## 3. Navigation - `NPC.Core.Navigation`
 
-The walkable network is one hand-placed graph, shared by every NPC mod ([navigation.md](navigation.md)).
+The shared walkable network combines authored nodes and generated ship waypoints ([navigation.md](navigation.md)).
 
 | Member | Use |
 |---|---|
@@ -94,9 +97,10 @@ The walkable network is one hand-placed graph, shared by every NPC mod ([navigat
 | `NavGraph.LastPathBlockedByDoor` | the last search failed on a door no NPC can open: wait, do not wander |
 | `NavGraph.CanReachEntry(start, waypoint)` | the one entry predicate; re-check a plan with it ([one-entry-predicate](invariants.md#one-entry-predicate)) |
 | `NavGraph.WaypointIsOnAReachableDeck` | whether an old plan is still worth walking |
-| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)) |
+| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes(list, owner?, type?)`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)); `CollectActiveNodes` includes generated ship waypoints |
+| `NavGraph.CollectActiveIndoorOwners(list)` | fills a caller-owned list with distinct owners of live indoor routing nodes, including generated ship waypoints |
 | `NavGraph.TryVesselOf(t, out ship, out spaceObject)` | which vessel a scene object belongs to |
-| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read the graph: a node's world position, its owner (`NavGraph.ShipOwner`, or a station), `NodeType.Ground` or `Stair`, and whether its vessel is here and built. Only NPC.Core edits it |
+| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read authored nodes by their existing indices, followed by generated ship waypoints. Ship waypoint indices can change when the layout changes |
 | `NavPath` | `Waypoints`, `IsForced(i)` (arrived by a drawn link), `FloorY(i)` (the deck under it) |
 | `NavProbe.TryFloorHeight`, `FloorHeight`, `TryFloorCollider` | the floor under a point ([probes.md](probes.md#floor-probing)) |
 | `NavProbe.ThinLos`, `WalkLos`, `GroundIsContinuous` | walkability of a line |
@@ -161,13 +165,21 @@ except, margin)` and `SellStationClearance` keep an NPC out of sell station pens
 
 | Member | Use |
 |---|---|
-| `NpcPlayer.Pilot`, `Controller` | the player and its `CharacterController`; null outside a game scene |
+| `NpcPlayer.Pilot`, `Controller` | the local player and its `CharacterController`, including outside the pilot seat |
 | `NpcPlayer.FootstepEvents()` | the player's step sounds, for `NpcBody.FootstepEvents` |
 | `NpcCorpse` | add it to a loose ragdoll and call `Init(npc, rigidbody)`: the player can carry it, as they carry the helper robot's |
 | `INpcLifeform` | implement it and the lifecare terminal shows your NPC while `ShowsOnLifecare`; `IsAboardPlayerShip()` from the floor, `TrackedRoomName` for the log ([lifecare.md](lifecare.md)) |
 | `INpcHider.Occupies(spot)`, `NpcHiding.OccupiedByNpc(spot)` | an NPC inside a hiding spot; the game will not mount the player into it |
 
 ---
+
+### Item disposal
+
+Use `NpcItemZones.TryGuardDisposal` before reaching a held item into a disposal slot.
+The slot calls the policy when it receives the item. Releasing it from `NpcHands` clears
+the guard.
+
+The call returns false if the disposal hook is unavailable.
 
 ## 5. Saves - `NPC.Core.Saves`
 
@@ -243,12 +255,12 @@ Mods must not duplicate these, or two copies of the same state fight:
 - the game's Interact key for NPCs, and the input handover to the UI
   ([one-interact-owner](invariants.md#one-interact-owner));
 - the sidecar extension `npccore`;
-- the Harmony patches on `GameManager.FixedUpdate` and `Start`, `SceneLoader.LoadGame`,
-  `ConsoleMenu.Init`, `EntryDetector.DoorCheckForEnter` / `CheckItemParents`, `Gate.FailClose`, `Room.SetContentEnabled`,
-  `SaveParser.WriteSaveFile` / `DeleteSaveFile` / `ClearSaveFiles` / `SyncSavePreviews`,
+- the Harmony patches on `GameManager.FixedUpdate` and `Start`,
+  `ConsoleMenu.Init`, `EntryDetector.ClaimContents`, `Player.SetCurrentRoom`, `Gate.FailClose`, `Room.SetContentEnabled`,
+  `SaveParser.WriteSaveFile` / `DeleteSaveFile` / `ClearSaveFiles` / `SyncSavePreviews(SaveData)`,
   `BreathlessController.PlayerEntered` / `DetectItem`, `BreathlessAggressor.DetectItem`,
   `LifecareDisplay.UpdatePlayerIcon` / `UpdateLifeformsCount`, `HidingSpot.Interact`, `Docker.Undock`,
-  `StorymodeShipBuilder.SetShipLevel` and `SpaceShip.SetContentEnabled`
+  `ShipEditor.DestroyRoomSafely` and `SpaceShip.SetContentEnabled`
   ([one-patch-per-game-hook](invariants.md#one-patch-per-game-hook)).
 
 ---

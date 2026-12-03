@@ -29,8 +29,6 @@ Before changing any height threshold, read
 | `UserIdBase` | 100000 | first id for nodes you place |
 | `NodeHoverTtl` | 3 s | age at which a node's floor offset is probed again |
 | `HoverReprobesPerFrame` | 16 | aged floor offsets probed again per frame; the rest keep theirs a frame longer |
-| `LinkShiftTolerance` | 0.1 m | how far a link's room offset may drift and still hold |
-| `AnchorRetryInterval` | 2 s | retry anchoring ship nodes with no floor |
 
 ### Probes - `NavProbe.cs`
 
@@ -272,8 +270,7 @@ own, which only `ai_disable` stops.
 **Neither override touches the save.** Both avoid `Breathless.Enabled` and `SetAggressive`, which
 write the player's save ([mod-state-never-enters-the-vanilla-save](invariants.md#mod-state-never-enters-the-vanilla-save)).
 They live in `NpcMonster` ([the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner)),
-are re-asserted every tick, and are cleared by a save load (`ResetOverrides`, from the `LoadGame`
-postfix), restoring the current monster first in case the load is refused.
+are re-asserted every tick, and are cleared when the loaded scene starts.
 
 ---
 
@@ -282,10 +279,19 @@ postfix), restoring the current monster first in case the load is refused.
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
 
+Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
+count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.
+
+**L** adds ship connections, including the dock seam. Green links pass the current routing door
+checks. Red links show blocked gates or rejected room borders. The panel shows the endpoints and
+blocker of the closest link within 3 m. Gate checks use the nearest active NPC’s routing context when
+available and shared door knowledge otherwise. The overlay draws the graph, including waypoints
+with an obstructed approach. Furniture and other movement obstacles are checked by steering.
+
 - **F6 saves, never F5** - F5 is the game's QuickSave.
 - `U` removes every manual link of the selected node. It forks only that node's owner.
 - Node colours: green normal, orange stair, red selected, magenta pending link, grey inactive
-  (other station, or unbuilt ship room - cannot be selected).
+  (other station - cannot be selected).
 - The console-open check is `NpcConsole.IsOpen`, read from `PlayerOverlay.ConsoleMenu.Opened`.
   Never reflect for it.
 

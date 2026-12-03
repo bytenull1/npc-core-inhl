@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>INHL.EntrypointPatcher</AssemblyName>
+    <RootNamespace>INHL.EntrypointPatcher</RootNamespace>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <Deterministic>true</Deterministic>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile-only: BepInEx 5 ships Mono.Cecil 0.10.4 in BepInEx/core/. -->
+    <PackageReference Include="Mono.Cecil" Version="0.10.4" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>EntrypointChecks</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

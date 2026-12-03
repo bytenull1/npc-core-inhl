@@ -7,6 +7,8 @@ using Object = UnityEngine.Object;
 
 namespace NPC.Core.World
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// An NPC that opens and closes doors, told what the game did to a door it closed. Optional beside
     /// <see cref="INpc"/>. docs/doors.md
@@ -150,18 +152,14 @@ namespace NPC.Core.World
         public static bool Optimizes(EntryDetector detector) => GameInternals.EntryDetectorAccess.GetOptimize(detector);
 
         /// <summary>
-        /// Which side of a doorway a point is on, by the test EntryDetector.TriggerCheckForEnter uses for the
-        /// player. False when the detector cannot be read. A plane: sound only for the doorway's two rooms.
+        /// Which room contains the point, or false if both or neither detector claims it.
         /// </summary>
         public static bool TryInnerSide(EntryDetector detector, Vector3 pos, out bool inner)
         {
-            inner = false;
-            Transform? rotationRef = GameInternals.EntryDetectorAccess.GetRotationReference(detector);
-            if (rotationRef == null) return false;
-
-            float z = rotationRef.InverseTransformPoint(pos).z;
-            inner = GameInternals.EntryDetectorAccess.GetReverseSide(detector) ? z < 0f : z > 0f;
-            return true;
+            RoomsOf(detector, out Room? inside, out Room? outside);
+            inner = inside != null && inside.Contains(pos);
+            bool outer = outside != null && outside.Contains(pos);
+            return inner != outer;
         }
 
         private static void RefreshDetectors(float lead = 0f)
@@ -177,7 +175,7 @@ namespace NPC.Core.World
             _detectorsRead = lead == 0f;
 
             DetectorsByGate.Clear();
-            foreach (EntryDetector detector in Object.FindObjectsOfType<EntryDetector>(true))
+            foreach (EntryDetector detector in Object.FindObjectsByType<EntryDetector>(FindObjectsInactive.Include))
             {
                 if (detector.gameObject.activeInHierarchy) _detectors.Add(detector);
 
@@ -232,26 +230,26 @@ namespace NPC.Core.World
         /// arrives: locked, closed to the player, or a pin door no NPC has the code for.
         /// docs/invariants.md#opening-is-not-passing
         /// </summary>
-        public static bool BlocksRouting(Gate gate)
+        public static bool BlocksRouting(Gate gate) => RoutingBlockReason(gate) != null;
+
+        internal static string? RoutingBlockReason(Gate gate)
         {
-            if (gate == null || !gate.gameObject.activeInHierarchy) return false;
+            if (gate == null || !gate.gameObject.activeInHierarchy || gate.Opened) return null;
 
-            if (gate.Opened) return false;
-
-            if (gate.Locked) return true;
+            if (gate.Locked) return "locked";
             // An airlock's door stays shut until a cycle or a docking opens it - the ship's own
             // too, whose outer door leads to space once undocked:
             // docs/invariants.md#an-airlock-is-crossed-by-its-cycle
-            if (IsAirlockDoor(gate)) return true;
+            if (IsAirlockDoor(gate)) return "waiting for the airlock cycle";
             // A docking hatch is the only way between ship and station and the game opens it.
             // Refusing to open one is not a reason to refuse to walk through it.
-            if (IsAirlockGate(gate)) return false;
-            if (WhyClosedToPlayer(gate) != null) return true;
+            if (IsAirlockGate(gate)) return null;
+            string? detectorBlock = WhyClosedToPlayer(gate);
+            if (detectorBlock != null) return detectorBlock;
 
             DoorPinCode? panel = PinPanelFor(gate);
-            if (panel == null) return false;
-
-            return !CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel));
+            return panel != null && !CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel))
+                ? "PIN unknown" : null;
         }
 
         /// <summary>
@@ -336,14 +334,14 @@ namespace NPC.Core.World
         }
 
         /// <summary>
-        /// True when a->b passes through a gate no NPC can open; a corridor running past a shut airlock
-        /// door has to stay routable. Bound once as NavGraph.SegmentBlockedByDoor.
+        /// The first gate on a->b that routing must avoid. A corridor running past a shut airlock
+        /// door stays routable. Bound once as NavGraph.SegmentDoorBlocker.
         /// docs/invariants.md#locked-doors-block-edges
         /// </summary>
-        internal static bool SegmentBlockedByDoor(Vector3 a, Vector3 b)
+        internal static Gate? BlockingGateOnSegment(Vector3 a, Vector3 b)
         {
             RefreshImpassableGates();
-            if (ImpassableGates.Count == 0) return false;
+            if (ImpassableGates.Count == 0) return null;
 
             // The cache is everyone's: a code only the acting NPC knows is let through here, not there.
             bool everyCode = ActingKnowsEveryCode;
@@ -355,9 +353,9 @@ namespace NPC.Core.World
 
                 if (FlatDistanceToSegment(gate.transform.position, a, b) > DoorBroadPhaseRadius) continue;
 
-                if (NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding)) return true;
+                if (NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding)) return gate;
             }
-            return false;
+            return null;
         }
 
         private static float FlatDistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
@@ -485,29 +483,22 @@ namespace NPC.Core.World
         }
 
         /// <summary>
-        /// The middle of an airlock's chamber: its PlayerDetector volume's centre. The airlock's own
-        /// transform is not there - it can sit by a door. Its transform when the volume is unreadable.
+        /// The center of the airlock's first detection box, or the airlock itself if it has none.
         /// </summary>
         public static Vector3 ChamberCenter(Airlock airlock)
         {
-            PlayerDetector? detector = GameInternals.AirlockAccess.GetPlayerDetector(airlock);
-            Collider? volume = detector != null ? detector.GetComponent<Collider>() : null;
-            return volume != null && volume.enabled && volume.gameObject.activeInHierarchy
-                ? volume.bounds.center
-                : airlock.transform.position;
+            InstantItemDetector? detector = GameInternals.AirlockAccess.GetObjectDetector(airlock);
+            List<DetectionBox>? boxes = GameInternals.InstantDetectorAccess.GetBoxes(detector);
+            if (detector == null || boxes == null || boxes.Count == 0) return airlock.transform.position;
+
+            Transform t = detector.transform;
+            return t.position + t.TransformDirection(boxes[0].centerOffset);
         }
 
         private static bool InChamber(Airlock airlock, Vector3 point)
         {
-            PlayerDetector? detector = GameInternals.AirlockAccess.GetPlayerDetector(airlock);
-            Collider? volume = detector != null ? detector.GetComponent<Collider>() : null;
-            if (volume != null)
-            {
-                // A switched-off collider has no answer: an unloaded airlock holds nobody.
-                if (!volume.enabled || !volume.gameObject.activeInHierarchy) return false;
-
-                return (volume.ClosestPoint(point) - point).sqrMagnitude < 0.0025f;
-            }
+            InstantItemDetector? detector = GameInternals.AirlockAccess.GetObjectDetector(airlock);
+            if (detector != null) return detector.gameObject.activeInHierarchy && detector.Contains(point);
 
             if (!_chamberVolumeMissingLogged)
             {
@@ -547,7 +538,7 @@ namespace NPC.Core.World
             if (_airlocks != null && Time.time + lead < _airlocksRefreshAt) return;
             if (!SceneScan.MayRescan(_airlocks == null)) return;
 
-            _airlocks = [.. Object.FindObjectsOfType<Airlock>()];
+            _airlocks = [.. Object.FindObjectsByType<Airlock>()];
             _airlocksRefreshAt = Time.time + SceneCacheTtl;
             _airlocksRead = lead == 0f;
             _airlockAndPinFills++;
@@ -579,7 +570,7 @@ namespace NPC.Core.World
             if (Time.time + lead < _passwordGatesRefreshAt || !SceneScan.MayRescan(_passwordGatesRefreshAt <= 0f)) return;
 
             PasswordGates.Clear();
-            foreach (DoorPinCode pin in Object.FindObjectsOfType<DoorPinCode>(true))
+            foreach (DoorPinCode pin in Object.FindObjectsByType<DoorPinCode>(FindObjectsInactive.Include))
             {
                 Gate? wired = GameInternals.DoorPinCodeAccess.GetWiredGate(pin);
                 if (wired != null) PasswordGates[wired] = pin;

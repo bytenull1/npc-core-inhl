@@ -7,6 +7,8 @@ using Random = UnityEngine.Random;
 
 namespace NPC.Core.Agents
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// The walks a brain picks from (Pursue, Wander, Stay, SimpleAdvance, a committed plan) and A* route
     /// following: docs/agent.md#5-walks
@@ -103,6 +105,7 @@ namespace NPC.Core.Agents
         private float spaceOutAt = 0f;
 
         private float doorBlockedLogAt = 0f;
+        private float replanLogAt;
 
         // The give-up clock of the waypoint underway: docs/invariants.md#give-up-per-waypoint
         private Vector3 clockWaypoint;
@@ -191,7 +194,6 @@ namespace NPC.Core.Agents
                 navPathRecalcAt = Time.time + NavPathRecalcInterval;
 
                 Vector3 start = FloorUnderNpc();
-                bool debug = NpcLog.Level >= 2;
                 string? invalidReason;
                 // Captured where the condition is decided, so the replan below never
                 // has to re-dereference a plan it cannot prove is still there.
@@ -274,21 +276,22 @@ namespace NPC.Core.Agents
                     // actual failure to make progress, not from a probe.
                     if (Time.time < unreachableWaypointUntil) avoidEntry = unreachableWaypoint;
 
-                    if (debug)
-                    {
-                        NpcLog.Log.LogInfo(
-                            $"[ai] Replanning ({invalidReason}): NPC {transform.position:0.0} -> goal {goal:0.0}, " +
-                            $"start {start:0.0}, cameFrom={(cameFrom.HasValue ? cameFrom.Value.ToString("0.0") : "none")}" +
-                            (entryBlocked ? $", blocked x{entryBlockedCount} in {EntryBlockedWindow:0}s" : "") +
-                            (avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : ""));
-                    }
-
                     // Always call it, even with an empty graph: FindPath returns null
                     // straight away and clears LastPathBlockedByDoor, which the
                     // no-plan branch below reads. Outdoor nodes only for an NPC
                     // allowed outside: docs/navigation.md#node-types
                     NavPath? plan =
                         NavGraph.FindPath(start, goal, cameFrom, avoidEntry, settings.MayGoOutside);
+                    if (NpcLog.Level >= 2 && Time.time >= replanLogAt)
+                    {
+                        replanLogAt = Time.time + 2f;
+                        string result = plan is not { Count: > 0 } ? "no path"
+                            : plan.Value.IsPartial ? $"partial, {plan.Value.Count} waypoints"
+                            : $"{plan.Value.Count} waypoints";
+                        NpcLog.Log.LogInfo($"[ai] Replanning ({invalidReason}): {start:0.0} to {goal:0.0}, {result}" +
+                            (entryBlocked ? $", blocked entry x{entryBlockedCount} in {EntryBlockedWindow:0}s" : "") +
+                            (avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : ""));
+                    }
 
                     if (entryBlocked && entryBlockedCount >= EntryBlockedStepOffAfter)
                     {
@@ -354,7 +357,7 @@ namespace NPC.Core.Agents
                         toGoal = Quaternion.Euler(0f, Random.Range(-30f, 30f), 0f) * toGoal;
                         followStepOffTarget = transform.position + toGoal * 1.5f;
                         followStepOffUntil = Time.time + 1.2f;
-                        if (debug)
+                        if (NpcLog.Level >= 2)
                         {
                             NpcLog.Log.LogInfo(
                             "[ai] No routable plan - stepping off toward the player");
@@ -815,12 +818,6 @@ namespace NPC.Core.Agents
         /// </summary>
         private bool TryStartWanderRoute(string? owner, Predicate<Vector3>? avoid)
         {
-            if (NavGraph.NodeCount == 0)
-            {
-                StepOffAfterWanderFailure();
-                return false;
-            }
-
             int planned = 0;
             for (int attempt = 0; attempt < WanderPickAttempts; attempt++)
             {

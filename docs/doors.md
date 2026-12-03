@@ -111,19 +111,10 @@ doorway is a blocker like any other: A's close waits for it
 
 ## 5. Closes away from the player
 
-`EntryDetector` re-files the player whenever a door it knows closes, from anywhere
-([game-model.md](game-model.md#entrydetector-re-files-the-player-when-a-door-closes)). So an NPC calls
-`NpcDoors.NoteClosedBy(gate, itself)` right after `Gate.Close`, and the `Doors` patch group keeps the
-close from moving the player ([npc-closes-must-not-move-the-player](invariants.md#npc-closes-must-not-move-the-player)):
-
-1. The `DoorCheckForEnter` prefix: for a gate an NPC closed within `NpcCloseWindow`, with the player
-   beyond `PlayerAtDoorwayRadius`, hide the detector's remembered player. Item re-parenting still runs.
-2. The postfix puts the player back. Away from the player the game switched no room off either, so the
-   closer's `INpcDoorUser.OnDoorClosedAway(detector)` runs: the NPC that shut the door puts back what
-   it loaded. Every other NPC keeps its own room through `INpc.TracksRoom`
-   ([rooms-stay-loaded-for-every-npc](invariants.md#rooms-stay-loaded-for-every-npc)).
-
-At the doorway the game does its normal thing for the player, and NPC.Core stays out of it.
+The door's `EntryDetector.ClaimContents` can assign the player to either room after a close.
+NPC.Core blocks that assignment when the recording NPC closed the door beyond
+`PlayerAtDoorwayRadius`. When the claim finishes, the closer releases rooms it no longer needs.
+See [npc-closes-must-not-move-the-player](invariants.md#npc-closes-must-not-move-the-player).
 
 ---
 
@@ -172,14 +163,15 @@ after it has left the second room, and the room between is re-checked once its l
 stays on when:
 
 - the agent is in it: its tracked room, or the side of this doorway it has just come in by;
-- another NPC is tracked in it (`Keeping room 'X' loaded: <name> is in it`);
-- the player's room is it;
+- the player or an active, living NPC tracks it or is inside its detection volume;
 - the player is outside on a spacewalk (`SpaceStation.OnStationExit` shows every room then);
 - a mod keeps it ([a-kept-room-stays-loaded](invariants.md#a-kept-room-stays-loaded));
 - any other doorway into it has an open door, or no door;
 - that doorway is one the game keeps loaded on both sides (`optimize` off, as at the docking airlock).
 
 The side test only counts while the tracked room is one of this doorway's two rooms (§2).
+When the floor changes vessel, Buddy clears the previous vessel’s room. Docking doorway sensors can overlap the ship floor. The HUD uses the supporting floor to name a ship room.
+The game's door optimizer also checks occupancy before switching a room off.
 
 A room it leaves with the door open stays on until someone shuts that door, as for the player. Ship
 rooms are never switched off this way: they have no doorway sensors. A room an agent never walks out

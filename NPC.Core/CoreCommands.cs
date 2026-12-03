@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace NPC.Core
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// The console commands NPC.Core owns: the nav graph, the gate inventory, the node editor, the
     /// shared debug level and the AI overrides. docs/reference.md#2-console-commands
@@ -22,7 +24,9 @@ namespace NPC.Core
             {
                 foreach (string line in NavProbe.DescribeGates()) NpcConsole.Print(line);
             });
-            NpcConsole.Register(Owner, "npc_node", Node);
+            NpcConsole.Register(Owner, "npc_node", Node, "<subcommand>",
+                ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork",
+                    "migrate_fuelstation"]);
             NpcConsole.Register(Owner, "node_editor", delegate
             {
                 NodeEditor? editor = NpcCorePlugin.NodeEditor;
@@ -54,7 +58,7 @@ namespace NPC.Core
                                  (NpcLog.Level == 0 ? " (quiet)" :
                                   NpcLog.Level == 1 ? " (normal)" :
                                   NpcLog.Level == 2 ? " (thinking)" : " (obstacle)"));
-            });
+            }, "<0-3>", ["0", "1", "2", "3"]);
 
             // Debug only, and deliberately not persisted: docs/reference.md#2-console-commands
             NpcConsole.Register(Owner, "ai_disable", delegate (string[] args)
@@ -79,13 +83,13 @@ namespace NPC.Core
 
                 NpcMonster.Apply();
                 NpcConsole.Print("AI: " + NpcMonster.Describe());
-            });
+            }, "[npc|monster|all] [on|off]", ["npc", "monster", "all", "buddy"]);
             NpcConsole.Register(Owner, "ai_notarget", delegate (string[] args)
             {
                 NpcMonster.NoTarget = NpcConsole.Toggle(args, 0, NpcMonster.NoTarget);
                 NpcMonster.Apply();
                 NpcConsole.Print("AI: " + NpcMonster.Describe());
-            });
+            }, "[on|off]", ["on", "off"]);
         }
 
         private static void Node(string[] args)
@@ -99,8 +103,7 @@ namespace NPC.Core
                     NpcConsole.Print("No player");
                     return;
                 }
-                NavGraph.AddNode(player.Controller.CachedTransform.position);
-                NpcConsole.Print("Node added at your position (total " + NavGraph.NodeCount + ")");
+                NpcConsole.Print(NavGraph.AddNode(player.Controller.CachedTransform.position));
             }
             else if (sub == "count")
             {
@@ -115,7 +118,7 @@ namespace NPC.Core
             else if (sub == "save")
             {
                 NavGraph.Save();
-                NpcConsole.Print("Nav graph saved (" + NavGraph.NodeCount + " nodes)");
+                NpcConsole.Print("Nav graph saved (" + NavGraph.AuthoredNodeCount + " nodes)");
             }
             else if (sub == "list")
             {
@@ -130,7 +133,7 @@ namespace NPC.Core
                     NpcConsole.Print("Usage: npc_node remove <index>");
                     return;
                 }
-                NpcConsole.Print(NavGraph.RemoveNode(idx) ? "Node #" + idx + " removed" : "Invalid index");
+                NpcConsole.Print(NavGraph.RemoveNode(idx) ? "Node #" + idx + " removed" : "Invalid node index");
             }
             else if (sub == "link")
             {
@@ -139,7 +142,7 @@ namespace NPC.Core
                     NpcConsole.Print("Usage: npc_node link <a> <b>");
                     return;
                 }
-                if (aIdx < 0 || aIdx >= NavGraph.NodeCount || bIdx < 0 || bIdx >= NavGraph.NodeCount || aIdx == bIdx)
+                if (aIdx < 0 || aIdx >= NavGraph.AuthoredNodeCount || bIdx < 0 || bIdx >= NavGraph.AuthoredNodeCount || aIdx == bIdx)
                 {
                     NpcConsole.Print("Invalid index");
                     return;
@@ -155,7 +158,7 @@ namespace NPC.Core
                     NpcConsole.Print("Usage: npc_node unlink <index> - remove every manual link of a node");
                     return;
                 }
-                if (uIdx < 0 || uIdx >= NavGraph.NodeCount)
+                if (uIdx < 0 || uIdx >= NavGraph.AuthoredNodeCount)
                 {
                     NpcConsole.Print("Invalid index");
                     return;
@@ -180,7 +183,7 @@ namespace NPC.Core
                     NpcConsole.Print("Unknown type '" + args[2] + "' (ground|stair)");
                     return;
                 }
-                if (tIdx < 0 || tIdx >= NavGraph.NodeCount)
+                if (tIdx < 0 || tIdx >= NavGraph.AuthoredNodeCount)
                 {
                     NpcConsole.Print("Invalid index");
                     return;
@@ -191,6 +194,10 @@ namespace NPC.Core
             else if (sub == "bundled")
             {
                 NpcConsole.Print("Nav graph sources: " + NavGraph.DescribeBundle());
+            }
+            else if (sub == "migrate_fuelstation")
+            {
+                NpcConsole.Print(NavGraph.MigrateFuelStation());
             }
             else if (sub == "unfork")
             {
@@ -208,7 +215,7 @@ namespace NPC.Core
             {
                 NpcConsole.Print("Usage: npc_node add | count | clear | save | list | remove <index> | " +
                                  "link <a> <b> | unlink <index> | type <index> <ground|stair> | " +
-                                 "bundled | unfork <owner>");
+                                 "bundled | unfork <owner> | migrate_fuelstation");
             }
         }
 

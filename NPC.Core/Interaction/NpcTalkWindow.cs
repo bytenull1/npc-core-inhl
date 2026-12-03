@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace NPC.Core.Interaction
 {
@@ -70,22 +71,47 @@ namespace NPC.Core.Interaction
             InputHandler? handler = GameManager.Instance != null ? GameManager.Instance.InputHandler : null;
             if (handler != subscribedTo)
             {
-                if (subscribedTo != null) subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+                Unsubscribe();
 
                 subscribedTo = handler;
                 if (subscribedTo != null)
                 {
                     subscribedTo.OnInteract.AddListener(NpcInteraction.OnInteractPressed);
-                    NpcLog.Core.LogInfo($"[talk] Listening for Interact on InputHandler #{subscribedTo.GetInstanceID()}");
+                    subscribedTo.OnSubmit.AddListener(OnUiSubmit);
+                    subscribedTo.OnCancel.AddListener(OnUiCancel);
+                    NpcLog.Core.LogInfo($"[talk] Listening for Interact on InputHandler #{subscribedTo.GetEntityId()}");
                 }
             }
 
             NpcInteraction.Update();
         }
 
-        private void OnDestroy()
+        private void OnDestroy() => Unsubscribe();
+
+        private void Unsubscribe()
         {
-            if (subscribedTo != null) subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+            if (subscribedTo == null) return;
+
+            subscribedTo.OnInteract.RemoveListener(NpcInteraction.OnInteractPressed);
+            subscribedTo.OnSubmit.RemoveListener(OnUiSubmit);
+            subscribedTo.OnCancel.RemoveListener(OnUiCancel);
+        }
+
+        private void OnUiSubmit()
+        {
+            if (!_showCommands && NpcInteraction.Open is { } talk &&
+                subscribedTo != null && subscribedTo.submitAction?.activeControl?.device is Gamepad)
+            {
+                Submit(talk);
+            }
+        }
+
+        private void OnUiCancel()
+        {
+            if (NpcInteraction.Open != null && subscribedTo != null && subscribedTo.cancelAction?.activeControl?.device is Gamepad)
+            {
+                NpcInteraction.Close();
+            }
         }
 
         // ------------------------------------------------------------------
@@ -274,7 +300,7 @@ namespace NPC.Core.Interaction
                 int col = i / rows;
                 int rowIdx = i % rows;
                 Rect row = new(body.x + 18f + col * (colW + gap), body.y + 14f + rowIdx * rowH, colW, rowH);
-                if (!GUI.Button(row, names[i], TalkSkin.Command)) continue;
+                if (!GUI.Button(row, names[i], TalkSkin.FitCommand(names[i], colW))) continue;
 
                 NpcInteraction.Submit(talk, names[i]);
                 _showCommands = talk.Conversation is INpcCommandPage { KeepCommandsOpen: true };
@@ -282,7 +308,8 @@ namespace NPC.Core.Interaction
             }
 
             Rect back = new(body.x + 18f, body.yMax - 52f, 130f, 40f);
-            if (TalkSkin.Button(back, "Back", false)) _showCommands = false;
+            if (TalkSkin.Button(back, "Back", false))
+                _showCommands = talk.Conversation is INpcCommandBack page && page.TryGoBack();
         }
     }
 }

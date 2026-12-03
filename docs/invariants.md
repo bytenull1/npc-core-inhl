@@ -691,18 +691,15 @@ new target and walked back down.
 
 ### a-ship-node-rides-its-room
 
-**Rule.** A ship node is anchored to the room whose floor it stands on (`Node.Anchor`, or `hull`),
-with where that room stood (`AnchorAt`). It is live only while that room is built and moves with
-it. A manual link records the room offset it was drawn in (`ManualLink.Offset`) and is live only in
-that layout.
+**Rule.** Generated ship nodes use room-local coordinates and stay in memory. The room's transform
+places them even when its contents unload. Generate nodes from walkable cells and author floor
+points for rooms without usable cell positions. Saved `"ship"` nodes are ignored on load and never
+bundled.
 
-**Why.** The ship's rooms depend on its upgrade stage. The shipped graph is drawn at stage 5; at
-stage 0 most of its ship nodes stand in rooms that do not exist. Links need their own offset
-because the cockpit connects to the airlock differently at stages 0–2. The room comes from the
-floor collider, never the tracked room. Nodes from an old file are anchored on first load.
+**Why.** A ship editor can put a wall where a saved link crossed, mirror the floor under a node,
+or remove that floor entirely.
 
-**Enforced in.** `NavGraph.OwnerSnapshot.IsLive` / `ShiftOf` / `WorldOf` / `LinkIsLive`,
-`ToggleLink`, `SameOffset`, `TryAnchorShipNode`, `ShipLayoutSignature`.
+**Enforced in.** `NavGraph.BuildShipTemplates`, `NavGraph.OwnerSnapshot` and `NavGraph.ShipLayoutSignature`.
 
 ### a-station-owns-its-interior-by-reference
 
@@ -778,17 +775,17 @@ open the doors to every NPC for a second.
 
 ### npc-closes-must-not-move-the-player
 
-**Rule.** A door an NPC closes must not re-file the player's current room. An NPC records each close
-it issues (`NpcDoors.NoteClosedBy`); away from the player, the rooms the game did not switch off are
-the closer's to release (`INpcDoorUser.OnDoorClosedAway`).
+**Rule.** A door an NPC closes away from the player preserves the player's tracked room.
+A close also preserves that room when the player is inside both doorway rooms and tracks one of
+them. The door still claims items and furniture. For a close away from the player, the NPC takes
+over room optimization.
 
-**Why.** `EntryDetector` re-evaluates the player's side on every door close, with no distance check
-([game-model.md](game-model.md#entrydetector-re-files-the-player-when-a-door-closes)). An NPC closing a
-door across the ship moved the player's room, dropped their lifecare icon and loaded or unloaded rooms
-around them. With the player hidden the game's own unload never runs, so the closer does it.
+**Why.** The two room volumes can overlap. The last room to claim the player would otherwise win
+even if the player stayed on the same side of the door.
 
-**Enforced in.** `Patches.Doors.EntryDetector_DoorCheckForEnter_Prefix` / `_Postfix`, gated on
-`NpcDoors.WasClosedByNpc` and `PlayerAtDoorwayRadius`.
+**Enforced in.** `Patches.Doors` scopes the player guard to `EntryDetector.ClaimContents`.
+It scopes the room guard to `EntryDetector.Optimize` and skips the game's optimization for NPC
+closes away from the player.
 
 ### pending-closes-are-a-list
 
@@ -857,10 +854,9 @@ the ship's own included, and a wander picks nodes on its own side only.
 
 **Why.** An airlock's doorway is not a room `EntryDetector`, so room tracking left an NPC on the
 surface "in FuelMain"; and with airlock doors always routable, an NPC outside planned to indoor
-nodes and walked into the shut inner door. An undocked ship's graph still has its collar node past
-the airlock's outer door, and a wander walked into that door. The ship's airlock is left out of the
-door test only: its outer door opens onto a docking collar, and `Docker.Dock` opens both doors at
-once. Its cycle never runs on a dock, so the cycle is the ship airlock's only test.
+nodes and walked into the shut inner door. At a dock the ship's outer gate opens onto a collar.
+The passage also requires the station gate to be fully open. A dock event can precede both doors
+opening, and an unloaded ship gate still bounds the chamber.
 
 Coming in, the NPC's tracked room becomes the airlock's `connectedRoom`, where `Enter` puts the player.
 Its gravity is the player's: `ExitGravity` out, 9.81 in ([agent.md §8](agent.md#8-floating)).
@@ -878,7 +874,7 @@ The test is the position against the chamber volume, never the tracked room.
 **Why.** A chamber is no room, and `Airlock.connectedRoom` is the room beside it: a room test took
 no safe spot in `FuelMain`, `FuelRefinery` or `Front_M00`, so a space rescue landed at an older spot.
 
-**Enforced in.** `NpcAgent.MaySaveSpotAt` (from `UpdateRoomTracking`, `RideShipRebuild`);
+**Enforced in.** `NpcAgent.MaySaveSpotAt` (from `UpdateRoomTracking`, `OnShipLayoutChanged`);
 `NpcDoors.ChamberAt(point, withShip)`.
 
 ### an-npc-loads-rooms-by-the-door-rule
@@ -890,7 +886,8 @@ rooms off only as the game does when the player fully leaves one: once a door it
 closing, away from the player, **both** rooms that doorway joins go off, whoever switched them on.
 A room stays on while any active NPC or the player is in it, while the player is outside, while a mod
 keeps it ([a-kept-room-stays-loaded](#a-kept-room-stays-loaded)), or while another open door looks into
-it. An agent's room is its tracked room. The release is done by the agent that shut the door, and
+it. For occupancy, count both the tracked room and the room detection volume containing the
+player or an active, living NPC. The release is done by the agent that shut the door, and
 `EntryDetector`'s side test may only overrule its tracked room for the two rooms of its own doorway.
 Never across a doorway the game keeps loaded (`optimize` off).
 
@@ -898,8 +895,8 @@ Never across a doorway the game keeps loaded (`optimize` off).
 - It used to load both rooms at every doorway within 3.5 m, open or shut, and switch none of them
   off. A walk down a corridor left every side room loaded. The game kept running them and saved them
   as loaded (`Room.Data.enabled`), so every load brought them back.
-- The game's own unload on that close never runs, because an NPC's close away from the player is
-  hidden from `EntryDetector` ([npc-closes-must-not-move-the-player](#npc-closes-must-not-move-the-player)).
+- A doorway keeps the last player it detected. Using that player's tracked room alone can switch off
+  an occupied room after a close ([npc-closes-must-not-move-the-player](#npc-closes-must-not-move-the-player)).
 - "Only rooms the NPC loaded" is no test: a room restored from a save is nobody's.
 - "Only the room it left, by the side test" failed twice:
   - A late close was judged from a third room. The YardCryo door's plane puts most of YardHallway on
@@ -907,7 +904,7 @@ Never across a doorway the game keeps loaded (`optimize` off).
   - A room kept for a door still closing was never looked at again.
 
 **Enforced in.** `NpcAgent.UpdateRoomTracking`, `LoadRoom`, `ReleaseRoomsAt` / `ReleaseRoom` /
-`ReasonToKeepLoaded` (with `NpcRegistry.OtherTrackedIn` and `NpcRooms.ReasonToKeep`),
+`ReasonToKeepLoaded` (with `NpcRooms.DoorOccupant` and `NpcRooms.ReasonToKeep`),
 `LoadRoomsAroundGate`, `SetForcedRoom`; the `EntryDetector` postfix, which finds the closer through
 `NpcDoors.WasClosedByNpc` and calls its `INpcDoorUser.OnDoorClosedAway`.
 
@@ -979,13 +976,12 @@ Three special cases:
   it: parented into a station's interior it would be parked out there on undock. The world never
   moves during a walk outside (the airlock locks while the ship moves); once it does - undocked,
   flown off - the agent goes aboard into the ship's airlock.
-- **Ship rebuild:** `SetShipLevel` moves some rooms 3.75 m. An agent aboard moves with its room; one
-  whose room is gone stays and is left to space protection. The plan is dropped, the brain ends a walk
-  to an old world point (`INpcBrain.OnShipRebuilt`), and the safe spot becomes the new position, or is
-  forgotten when its floor is gone.
+- **Ship rebuild:** An agent aboard drops its old plan and the brain ends a walk to an old world
+  point (`INpcBrain.OnShipRebuilt`). If the editor sells the floor under the agent, it goes to the
+  ship airlock and forgets the old safe spot.
 
 **Enforced in.** `NpcAgent.UpdateOwnerAnchor`, `NpcVessels.FloorOwner`, `RememberSafePosition` /
-`TryRecallSafePosition`, `RideOwner`, `RideShipRebuild`, `OnFloatingChanged`, `UpdateSpaceState`,
+`TryRecallSafePosition`, `RideOwner`, `OnShipLayoutChanged`, `OnFloatingChanged`, `UpdateSpaceState`,
 `PullAboard`; `Patches.Docking`, `Patches.ShipRebuild`; YourBuddy's `BuddySaveFile.Owner` /
 `OwnerLocalPosition`.
 
@@ -1025,11 +1021,10 @@ parent name that does not exist in a vanilla load.
 **Rule.** A held item's parent is where the floor under its carrier says it is (`NpcAgent.ItemParentAt`):
 aboard, the tracked room if it is a ship room, else the nearest ship room; on a station, the tracked
 room if it is that station's, else the station's interior. It is re-owned through
-`Grabbable.SetParent` whenever they differ, and always before `SavePosition`. An item already
+`Grabbable.SetParentRoom` when the destination is a room with a content parent, before `SavePosition`. An item already
 inactive (`activeSelf` false) is left alone - a trash can or a sale destroyed it.
 
-**Why.** `EntryDetector.CheckItemParents` skips items with `restrictGrab`, so a carried box kept its
-old room, went inactive when that room was culled, and vanished from the NPC's hands. The tracked
+**Why.** Room claims cannot see a carried box with its colliders off, so it kept its old room, went inactive when that room was culled, and vanished from the NPC's hands. The tracked
 room alone is not enough: it changes only at station doorways, and none of the ship's rooms has one,
 so after an undock an NPC aboard is still "in" a station room - a suit taken off there vanished with
 that room once the player carried it away.
@@ -1040,17 +1035,13 @@ from `Follow` and `Release`; a mod putting an item down asks `ItemParentAt` too 
 
 ### an-item-zone-lists-only-items-in-it
 
-**Rule.** An item whose colliders or object an NPC switches off (picked up, worn) is first taken off
-every `ItemDetector` list (`NpcItemZones.Leave`). Before a doorway re-files its list
-(`EntryDetector.CheckItemParents`), switched-off items are dropped from it.
+**Rule.** An item an NPC picks up or wears is taken out of every persistent `ItemDetector` list
+before disabling its colliders. Room claims and selling use live scans.
 
-**Why.** An `ItemDetector` forgets an item only in `OnTriggerExit`, which Unity does not send for a
-collider disabled inside the trigger. The stale entry stayed, and every later door open re-parented
-the item into that doorway's room, wherever it lay. It vanished when that room was culled. The player's
-own belt, backpack and suit equip switch items off the same way.
+**Why.** Unity does not send `OnTriggerExit` for a collider disabled inside a trigger. Live scans
+only see active items with enabled colliders.
 
-**Enforced in.** `NpcHands.PickUp`, `Patches.Doors` (`CheckItemParents` prefix) via
-`NpcItemZones.Prune`; a mod switching an item off calls `Leave` (YourBuddy's `BuddySuit.Wear`).
+**Enforced in.** `NpcItemZones.Leave` from `NpcHands.PickUp` and YourBuddy's `BuddySuit.Wear`.
 
 ### player-icon-fix-is-one-directional
 
@@ -1291,7 +1282,7 @@ largest allocation after the HUD. `SpaceShip.rooms` is a fixed array, so its ref
 
 ### scene-sweeps-are-budgeted
 
-**Rule.** A cache that re-runs `FindObjectsOfType` on a timer asks `SceneScan.MayRescan` first: one
+**Rule.** A cache that re-runs `FindObjectsByType` on a timer asks `SceneScan.MayRescan` first: one
 rescan per frame, none inside a path search. A sweep made for one decision reads `SceneScan.ThisFrame`.
 Only a first fill or a forced rescan (`InvalidateGates`, a destroyed entry) skips the budget. The
 caches routing reads are refreshed `PrefetchLead` before they expire if something read them since

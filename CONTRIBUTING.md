@@ -40,9 +40,11 @@ The decompile and exports are the game developer's work and must never be commit
 
 - **Keep changes small** and focused on one problem.
 - **Build clean.** Debug and Release must both build; every warning is an error.
-- **Run the checks** CI runs: `python tools/doccheck.py`, `python tools/bundle_nodegraph.py --check` and
+- **Run the checks** CI runs: `python tools/doccheck.py`, `python tools/bundle_nodegraph.py --check`,
   `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` (reach planning against stubs; when
-  `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`). For mutation
+  `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`), and
+  `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` (preloader patcher contract,
+  upgrade config preservation, archive layout and cross-platform discovery). For mutation
   testing, run `dotnet tool restore` once, then `dotnet stryker` in `tools/ReachChecks`; the
   [YourBuddy guide](https://github.com/bytenull1/yourbuddy-inhl/blob/main/CONTRIBUTING.md#check-harnesses) explains the report.
 - **Mind the public API.** Mods compile against it ([docs/api.md](docs/api.md)); a changed signature
@@ -54,6 +56,24 @@ The decompile and exports are the game developer's work and must never be commit
   member NPC.Core and YourBuddy use that the new game no longer has.
 - **Follow the code style** in [AGENTS.md §3](AGENTS.md#3-code-conventions), and update the docs that
   own the subject ([AGENTS.md §4](AGENTS.md#4-documentation-rules)).
+
+### Versioning and releases
+
+NPC.Core and YourBuddy each follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Choose the next version by comparing the change with the last release of that mod:
+
+- **Patch** for backward-compatible bug fixes.
+- **Minor** for backward-compatible additions to the public API.
+- **Major** for incompatible changes to the public contract.
+
+Release fixes and features as they are ready. List supported game versions and builds in the README
+and release notes. A game update alone does not require a major bump. Dropping promised game support
+is a breaking change. Call out any dropped support in the release notes.
+
+For an NPC.Core release, set `NpcCorePlugin.Version` and the project `<Version>` to the same
+value. Keep `AssemblyVersion` stable across binary-compatible releases so existing consumers
+retain the same assembly identity. BepInEx checks the plugin version for dependencies.
+Follow the [public API release steps](docs/api.md#9-changing-the-api).
 
 ### Changing the shipped nav graph
 

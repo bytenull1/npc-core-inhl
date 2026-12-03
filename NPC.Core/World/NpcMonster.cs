@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace NPC.Core.World
 {
     /// <summary>
@@ -10,6 +12,17 @@ namespace NPC.Core.World
     public static class NpcMonster
     {
         private static INpc? _catching;
+        private static readonly ConditionalWeakTable<BreathlessAnimator, object> Cloaked = new();
+        private static readonly object CloakedMarker = new();
+
+        internal static bool IsVisible(BreathlessAnimator animator) =>
+            animator == null || !Cloaked.TryGetValue(animator, out _);
+
+        internal static void RecordVisibility(BreathlessAnimator animator, bool visible)
+        {
+            if (visible) Cloaked.Remove(animator);
+            else Cloaked.GetValue(animator, _ => CloakedMarker);
+        }
 
         /// <summary>
         /// `ai_disable npc`: every NPC mod switches its AI off while this is set.

@@ -14,7 +14,7 @@ level for every NPC mod (`NpcLog.Level`).
 |---|---|
 | 0 | warnings and errors only |
 | 1 | state changes, doors, deaths, blocked colliders |
-| 2 | **reasoning**: every replan and why, seed lists, route chains, gate inventory and audits |
+| 2 | **reasoning**: replan reasons and results, rejected ship links, seed lists, route chains, gate inventory and audits |
 | 3 | per-frame obstacle dumps - very noisy, only for steering problems |
 
 **Use level 2 for navigation bugs.** Level 1 shows an NPC failing, not what it decided.
@@ -43,6 +43,10 @@ static code such as `FindPath` included, because it runs inside the caller's act
 | `[debug]` | `NpcMonster` | AI overrides cleared by a save load |
 
 A mod adds its own tags for its own code.
+
+Ship graph rebuilds report the triggering changes and waypoint, link, and blocked border counts at
+level 1. At level 2, routing logs a rejected generated link with its endpoints and gate reason,
+throttled per link. Follow replans report their trigger and result, throttled per NPC.
 
 ---
 

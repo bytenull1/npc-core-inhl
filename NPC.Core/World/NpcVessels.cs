@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace NPC.Core.World
 {
+    using NavGraph = global::NPC.Core.Navigation.NavGraph;
+
     /// <summary>
     /// Which vessel the floor under a point belongs to. Tri-state on purpose:
     /// docs/invariants.md#aboard-is-answered-by-the-floor
@@ -93,7 +95,7 @@ namespace NPC.Core.World
 
             if (owner == NavGraph.WorldOwner) return gm.WorldObjects;
 
-            foreach (SpaceObject spaceObject in Object.FindObjectsOfType<SpaceObject>())
+            foreach (SpaceObject spaceObject in Object.FindObjectsByType<SpaceObject>())
             {
                 if (spaceObject == null || spaceObject.gameObject.name != owner) continue;
 
@@ -120,11 +122,10 @@ namespace NPC.Core.World
         internal static bool WorldMoving()
         {
             GameManager gm = GameManager.Instance;
-            EngineController? engines = gm != null && gm.PlayerShip != null ? gm.PlayerShip.EngineController : null;
-            if (engines == null || engines.Engine == null) return false;
+            if (gm == null || gm.PlayerShip == null) return false;
 
-            // engines is only set when gm is.
-            return !gm!.IsStaticWorldPosition || !gm.IsStaticWorldRotation;
+            ShipMovementManager movement = gm.PlayerShip.ShipMovementManager;
+            return !gm.IsStaticWorld || (movement != null && movement.TotalCurrentSteer != 0f);
         }
     }
 }

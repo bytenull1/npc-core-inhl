@@ -26,9 +26,12 @@ More on logs: [docs/logging.md](docs/logging.md).
    [BepInEx 5](https://github.com/BepInEx/BepInEx/releases).
 2. Copy the reference DLLs from your game into `NPC.Core/lib/` - the list is in
    [NPC.Core/lib/README.md](NPC.Core/lib/README.md). They are not redistributed.
-3. Build: `dotnet build NPC.Core/NPC.Core.csproj -c Release`
+3. Build both the library and the preloader patcher with `dotnet build NPC.Core/NPC.Core.slnx -c Release`.
+   Run the same command with `-c Debug` for the Debug build. The patcher also builds independently
+   with `dotnet build EntrypointPatcher/EntrypointPatcher.csproj -c Release`.
 4. Copy `NPC.Core/bin/Release/netstandard2.1/NPC.Core.dll` to `BepInEx/plugins/`, with a mod that uses
-   it. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl) beside this repository and it
+   it. Copy `EntrypointPatcher/bin/Release/netstandard2.1/INHL.EntrypointPatcher.dll` into
+   `BepInEx/patchers/`. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl) beside this repository and it
    builds against your checkout.
 
 Optional, for reading the game's own code and scene: [docs/game-sources.md](docs/game-sources.md).

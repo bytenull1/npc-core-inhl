@@ -3,17 +3,21 @@
 
     python tools/doccheck.py [--verbose]
 
+Run this script from any checkout of Map Builder, NPC.Core, or YourBuddy. It
+detects the project from the checkout containing the script. A standalone checkout
+is sufficient for local checks.
+
 Two checks:
 
 1. Links. Every relative link in the Markdown files, and every `docs/<file>.md#anchor`
    in the C# comments, must name a file that exists and a heading that exists in it
    (GitHub anchor rules). Code links to invariants by anchor, so a renamed heading
    silently orphans them - see AGENTS.md section 4.
-   Links into NPC.Core - `npc-core:docs/<file>.md#anchor` in code, the repository's GitHub
-   URL in Markdown - are checked against a checkout of it beside this one
-   (../npc-core-inhl), and listed as notes when there is none.
+   For links that explicitly target NPC.Core, the checker uses its local source
+   when available. This covers `npc-core:docs/<file>.md#anchor` in code and NPC.Core
+   GitHub file links in Markdown. An unavailable checkout produces a verbose note.
 2. Constants. Each `| \\`Name\\` | value |` row under a "### ... - `File.cs`" heading in
-   docs/reference.md must match the literal in the code. Rows the script can't compare
+   the reference document must match the literal in the code. Rows the script can't compare
    (a computed value, a name it can't find) are listed with --verbose, not failed.
 
 Output is `file:line: message`. No dependencies.
@@ -23,15 +27,18 @@ import glob
 import os
 import re
 import sys
+from urllib.parse import unquote, urlsplit
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REFERENCE = "docs/reference.md"
-# The C# project folder: this repository's own source, searched recursively.
-SOURCE = next(d for d in ("NPC.Core", "YourBuddy") if os.path.isdir(os.path.join(REPO, d)))
+REFERENCE = os.path.join("docs", "reference.md")
+# Detect the project in the checkout containing this script.
+SOURCE = next(d for d in ("NPC.Core", "YourBuddy", "MapBuilder") if os.path.isdir(os.path.join(REPO, d)))
+REPO_NAMES = {"NPC.Core": "npc-core-inhl", "YourBuddy": "yourbuddy-inhl", "MapBuilder": "map-builder-inhl"}
+REPO_URL = "https://github.com/bytenull1/%s/blob/main/" % REPO_NAMES[SOURCE]
 CORE_URL = "https://github.com/bytenull1/npc-core-inhl/blob/main/"
 CORE_ROOT = REPO if SOURCE == "NPC.Core" else os.path.join(os.path.dirname(REPO), "npc-core-inhl")
 
-MD_LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)\)')
+MD_LINK = re.compile(r'\[[^\]]*\]\((<[^>]+>|[^)\s]+)\)')
 # Not inside a URL or a path: those are links of their own, or not ours.
 CODE_LINK = re.compile(r'(?<![\w/.:-])(npc-core:)?(docs/[A-Za-z0-9_-]+\.md)(?:#([A-Za-z0-9_-]+))?')
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
@@ -101,9 +108,13 @@ def check_target(where, base_dir, target, errors, notes=None):
     if target.startswith(CORE_URL) and notes is not None:
         check_core_target(where, target[len(CORE_URL):], errors, notes)
         return
-    if re.match(r'^[a-z]+:', target) or target.startswith('//'):
+    if target.startswith(REPO_URL):
+        base_dir = REPO
+        target = target[len(REPO_URL):]
+    url = urlsplit(target)
+    if url.scheme or url.netloc:
         return
-    path_part, _, anchor = target.partition('#')
+    path_part, anchor = unquote(url.path), unquote(url.fragment)
     path = os.path.normpath(os.path.join(base_dir, path_part)) if path_part else None
     if path and not os.path.exists(path):
         errors.append("%s: link to missing file %s" % (where, path_part))
@@ -119,9 +130,11 @@ def check_target(where, base_dir, target, errors, notes=None):
 
 
 def markdown_files():
-    names = glob.glob(os.path.join(REPO, '*.md')) + glob.glob(os.path.join(REPO, 'docs', '*.md'))
+    names = glob.glob(os.path.join(REPO, '*.md')) + glob.glob(os.path.join(REPO, 'docs', '**', '*.md'), recursive=True)
     names += glob.glob(os.path.join(REPO, '.github', '**', '*.md'), recursive=True)
     names += glob.glob(os.path.join(REPO, 'samples', '*', 'README.md'))
+    names += glob.glob(os.path.join(REPO, '.agents', 'skills', '**', '*.md'), recursive=True)
+    names += glob.glob(os.path.join(REPO, 'tools', '*', 'README.md'))
     for sub in ('decompiled', 'assetripper', os.path.join(SOURCE, 'lib')):
         names += glob.glob(os.path.join(REPO, sub, 'README.md'))
     return sorted(n for n in names if os.path.basename(n) != 'LAST_SESSION.md')
@@ -139,7 +152,7 @@ def check_links(errors, notes):
             line = re.sub(r'`[^`]*`', '', line)
             for m in MD_LINK.finditer(line):
                 count += 1
-                check_target("%s:%d" % (rel(path), number), os.path.dirname(path), m.group(1), errors, notes)
+                check_target("%s:%d" % (rel(path), number), os.path.dirname(path), m.group(1).strip('<>'), errors, notes)
     for path in source_files('*.cs') + sorted(glob.glob(os.path.join(REPO, 'tools', '*.py'))):
         for number, line in enumerate(read(path), 1):
             for m in CODE_LINK.finditer(line):
@@ -199,6 +212,8 @@ def documented(cell):
 
 def check_constants(errors, unchecked):
     path = os.path.join(REPO, REFERENCE)
+    if not os.path.isfile(path):
+        return 0
     section, checked = None, 0
     for number, line in enumerate(read(path), 1):
         if line.startswith('#'):

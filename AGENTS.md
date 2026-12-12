@@ -79,8 +79,7 @@ instead of writing it.
 - **Braces.** `if (x) return;` on one line is fine for one simple statement within 120 columns, and
   not in an `if`/`else` chain with a braced branch (IDE0011). Nested control statements get braces.
 - **All reflection into game types goes through `GameInternals.cs`.** A missing member logs once,
-  naming the feature it degrades. Unity 2022 / netstandard2.1 has no `[UnsafeAccessor]`; use
-  `FieldInfo`.
+  naming the feature it degrades. Use `FieldInfo` for reflected fields.
 - **Physics buffers** are pre-allocated and shared; use `NonAlloc` overloads.
 - **Nullable reference types** are on and warnings are errors. Each `!` carries a one-line comment
   naming the guard the compiler can't see; never silence a warning with `?.` or `??`.
@@ -97,19 +96,28 @@ instead of writing it.
 - **Editing from a shell:** files are UTF-8 without BOM, LF in the repo; never
   `Set-Content`, which re-encodes the file. Long Python goes into a script file, not a bash heredoc, which often fails to parse.
 
-**Before you call a change safe**, run all of these; CI runs the first three:
+**Match verification to the change.** Run `python tools/doccheck.py` for documentation changes.
+Build Debug and Release for code or build changes. For a small, isolated change, run the affected
+tests or harnesses. Run the full suite when the change spans several areas, a targeted run cannot
+cover the regression risk, or the release procedure or user calls for it. In your reply, report
+what you ran and any relevant checks still pending.
 
-1. `dotnet build NPC.Core/NPC.Core.csproj -c Release`, then `-c Debug`. Warnings are errors.
-2. `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release`. A change to reach planning needs a
-   check for it. Stryker takes minutes: run it only when the work is about the checks themselves
-   (adding checks, judging their strength), not after every change.
-3. `python tools/doccheck.py` (doc links, anchors, `reference.md` constants) and
-   `python tools/bundle_nodegraph.py --check` (the bundled graph).
-4. A changed public member: rebuild YourBuddy against it.
+**Run Stryker only when mutation results are needed** to change or evaluate the checks, or when
+the user requests it. Limit the run to the relevant harnesses unless broader results are needed.
 
-After a game update, run [tools/GameCompat](tools/GameCompat/README.md) first. To test in game, copy
-`NPC.Core/bin/Release/netstandard2.1/NPC.Core.dll` to `BepInEx/plugins/` together with a mod that uses it
-(YourBuddy, built from a checkout beside this one); the copy fails while the game is running.
+**NPC.Core checks.**
+
+- Use the [setup instructions](CONTRIBUTING.md#setting-up) to build the solution. Full local builds
+  use installed game references. CI runs the documented [offline checks](CONTRIBUTING.md#making-a-change).
+- Run `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning changes.
+  A change to reach planning needs a check. Run
+  `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for preloader patcher changes.
+- Run `python tools/bundle_nodegraph.py --check` for graph changes. Doccheck also verifies reference constants.
+- Rebuild YourBuddy against changes to the public API.
+- After a game update, run [GameCompat](tools/GameCompat/README.md) first.
+
+Agents may launch or operate the game only on explicit user request.
+Follow the [development setup](CONTRIBUTING.md#setting-up) for an authorized run.
 
 ---
 

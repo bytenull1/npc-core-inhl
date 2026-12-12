@@ -43,22 +43,56 @@ The decompile and exports are the game developer's work and must never be commit
 
 - **Keep changes small** and focused on one problem.
 - **Build clean.** Debug and Release must both build; every warning is an error.
-- **Run the checks** CI runs: `python tools/doccheck.py`, `python tools/bundle_nodegraph.py --check`,
-  `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` (reach planning against stubs; when
-  `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`), and
-  `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` (preloader patcher contract,
-  upgrade config preservation, archive layout and cross-platform discovery). For mutation
-  testing, run `dotnet tool restore` once, then `dotnet stryker` in `tools/ReachChecks`; the
+- **Run the checks** that cover your change. See the [verification rules](AGENTS.md#3-code-conventions)
+  for when to run the full suite or Stryker.
+
+  CI runs `python tools/doccheck.py` and `python tools/bundle_nodegraph.py --check`. It also runs
+  `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning against stubs
+  and `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for the preloader
+  patcher. When `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`.
+  CI builds GameCompat and checks Linux and macOS game-data discovery in `tools/unityscene.py`.
+
+  For mutation testing, run `dotnet tool restore` once, then `dotnet stryker` in `tools/ReachChecks`. The
   [YourBuddy guide](https://github.com/bytenull1/yourbuddy-inhl/blob/main/CONTRIBUTING.md#check-harnesses) explains the report.
 - **Mind the public API.** Mods compile against it ([docs/api.md](docs/api.md)); a changed signature
   breaks them. The build lists every public member in `NPC.Core/PublicAPI.*.txt`
   ([api.md §9](docs/api.md#9-changing-the-api)). Rebuild YourBuddy against your change before you open
   a pull request.
-- **Test in the game.** For navigation, test stairs and doorways on both the ship and a station.
+- **In-game verification.** For navigation, test stairs and doorways on both the ship and a station.
+  Agents need an explicit user request to run in-game checks.
 - **After a game update**, run [tools/GameCompat](tools/GameCompat/README.md) before playing. It lists every
   member NPC.Core and YourBuddy use that the new game no longer has.
 - **Follow the code style** in [AGENTS.md §3](AGENTS.md#3-code-conventions), and update the docs that
   own the subject ([AGENTS.md §4](AGENTS.md#4-documentation-rules)).
+
+### Branches and pull requests
+
+Pull requests are squash-merged: each becomes one new commit on `main`, and the branch's own commits
+never reach `main`.
+
+- **Start every branch from an up-to-date `main`**, not from another feature branch:
+  ```bash
+  git switch main
+  git pull
+  git switch -c my-fix
+  ```
+- **One pull request, one problem.** Unrelated fixes go in separate branches.
+- **Keep a branch current** with `git rebase origin/main`, not by merging `main` into it.
+
+**A pull request that needs another one** (B needs A's code):
+
+1. Branch B from A's branch and open B with A's branch as its base, so its diff shows only B's
+   changes. Say "Depends on #A" in the description.
+2. After A is squash-merged, A's commits are still in B's history but not in `main`. Drop them by
+   replaying only B's own commits onto `main`:
+   ```bash
+   git fetch origin
+   git rebase --onto origin/main branch-a branch-b
+   git push --force-with-lease
+   ```
+3. Set B's base to `main` (GitHub does this when A's branch is deleted) and check the diff again.
+
+If B does not need A's code, start it from `main` instead. Avoid chains longer than two.
 
 ### Versioning and releases
 

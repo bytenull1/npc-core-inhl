@@ -25,6 +25,8 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ## Installation
 
+You can install NPC.Core via a mod manager (such as Thunderstore Mod Manager or r2modman), which installs `BepInExPack` and `INHL_EntrypointPatcher` automatically, or manually:
+
 1. Extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:
    - **Windows x64:** `BepInEx_win_x64_5.4.23.6.zip` beside `IsolatedInhale.exe`;
    - **Linux/macOS:** `BepInEx_linux_x64_5.4.23.6.zip` or `BepInEx_macos_universal_5.4.23.6.zip`, launch the game through `run_bepinex.sh`, setting `executable_name` to the `.x86_64` file or the `.app` folder.
@@ -36,11 +38,13 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ```text
 <game folder>/
-└── BepInEx/
-    ├── patchers/
-    │   └── INHL.EntrypointPatcher.dll
-    └── plugins/
-        └── NPC.Core.dll
+├── BepInEx/
+│   ├── patchers/
+│   │   └── INHL.EntrypointPatcher.dll  # GitHub archive only
+│   └── plugins/
+│       └── NPC.Core.dll
+├── icon.png
+└── manifest.json
 ```
 
 If you install `NPC.Core.dll` manually without the patcher (for example from a source build), set

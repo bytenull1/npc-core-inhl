@@ -1,0 +1,10 @@
+{
+    "name": "NPC_Core",
+    "version_number": "1.1.0",
+    "website_url": "https://github.com/bytenull1/npc-core-inhl",
+    "description": "Shared library for Isolated Inhale NPC mods: bundled station nav graphs, ship waypoints, A* walking agents, door/world coordination, per-mod sidecar saves, and an in-game node editor.",
+    "dependencies": [
+        "BepInEx-BepInExPack-5.4.2305",
+        "bytenull1-INHL_EntrypointPatcher-1.0.0"
+    ]
+}

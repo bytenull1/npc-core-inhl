@@ -467,3 +467,7 @@ qodana.yaml
 .opencode/
 .zed/
 .github/copilot/
+
+# Thunderstore / release packages
+/dist/
+*.zip

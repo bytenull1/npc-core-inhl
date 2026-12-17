@@ -713,18 +713,21 @@ every station as `world`: the NPC did not park on undock, got no room, and never
 **Enforced in.** `NavGraph.TryVesselOf`, from `NpcVessels.FloorOwner` / `OwnerOfTransform`,
 `UpdateEnvironment`, `TryOwnerFromTransform`.
 
-### reflection-lives-in-gameinternals
+### direct-game-member-binding
 
-**Rule.** Every `GetField` / `GetMethod` into a game type lives in `GameInternals.cs`, resolved once
-at plugin load (`ResolveAll`), with a one-time warning naming the feature it degrades. Fields declare
-their type (`Field<T>`); a retyped field counts as missing. Harmony patches are applied per feature
-group, never in one `PatchAll`.
+**Rule.** NPC.Core compiles against a build-only publicized `Assembly-CSharp.dll`, generated under
+its `obj` directory by `BepInEx.AssemblyPublicizer.MSBuild`. Private game members are direct calls,
+not runtime string lookups. The build emits `IgnoresAccessChecksToAttribute("Assembly-CSharp")`.
+Harmony patches are applied per feature group, never in one `PatchAll`. The stock game assembly, not
+the publicized copy, runs the plugin.
 
-**Why.** A game update renaming a member would otherwise fail silently deep in behaviour code, and
-one missing patch target would take every other patch down with it.
+**Why.** Direct references are checked at compile time and avoid per-read reflection and boxing.
+Per-feature patch groups keep one missing patch target from taking every other patch down with it.
+A mismatched game fails a direct reference at first use instead of warning at load, so GameCompat is
+the offline gate before release.
 
-**Enforced in.** `GameInternals`, `NpcCorePlugin.ApplyPatches (and each mod's own)`. Checked offline against
-a game install by [tools/GameCompat](../tools/GameCompat/README.md).
+**Enforced in.** `NPC.Core/NPC.Core.csproj`, `NpcCorePlugin.ApplyPatches` (and each mod's own). Checked
+offline against a game install by [tools/GameCompat](../tools/GameCompat/README.md).
 
 ---
 
@@ -747,7 +750,7 @@ and docking gates are checked first, so they stay routable.
 
 **Enforced in.** `NpcDoors.WhyClosedToPlayer`, read by `MayOpen` and `BlocksRouting`;
 `RefreshDetectors` (`DetectorsByGate`, switched-off detectors included);
-`GameInternals.PlayerDetectorAccess`.
+the direct `PlayerDetector.helmetRequired` read inherited by `EntryDetector`.
 
 ### an-npc-only-knows-codes-it-was-told
 
@@ -841,7 +844,7 @@ not a radius around the gate.
 **Why.** A 1.2 m sphere always contained keypads, panels and the player, so the doorway was
 "occupied" forever. The `AntiCrasher` *is* the game's test.
 
-**Enforced in.** `NpcAgent.DoorwayBlocker` via `GameInternals.GateAccess`.
+**Enforced in.** `NpcAgent.DoorwayBlocker`, reading `Gate.antiCrashers` directly.
 
 ### an-airlock-is-crossed-by-its-cycle
 

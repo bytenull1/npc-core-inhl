@@ -167,7 +167,7 @@ namespace NPC.Core.Interaction
             float angle = reach > 0.01f ? Vector3.Angle(cam.forward, aim) : 0f;
             if (angle > LookAngle) return Reject(why, npc, $"{angle:0}deg off the view, cone {LookAngle:0}deg");
 
-            if (PlayerIsBusy(player.Controller, cam, npc)) return Reject(why, npc, "the player aims at or holds an Interactable");
+            if (PlayerIsBusy(player.Controller)) return Reject(why, npc, "the player aims at or holds an Interactable");
 
             Vector3 toNpc = ChestOf(npc) - cam.position;
             if (SightBlocked(cam.position, toNpc, toNpc.magnitude, npc, player.transform) is { } wall)
@@ -205,13 +205,9 @@ namespace NPC.Core.Interaction
         /// The player is aiming at something interactive, or already carrying it. The game's own
         /// interaction wins - an NPC must not steal the keypress.
         /// </summary>
-        private static bool PlayerIsBusy(PlayerController controller, Transform cam, INpc npc)
+        private static bool PlayerIsBusy(PlayerController controller)
         {
-            // A game update that renames the focus field must not hand every terminal's keypress to the
-            // window: judge the aim ourselves instead.
-            if (!GameInternals.PlayerControllerAccess.CanReadFocus) return AimingAtInteractable(controller, cam, npc);
-
-            Interactable? focused = GameInternals.PlayerControllerAccess.GetFocusedInteractable(controller);
+            Interactable? focused = controller.focusedInteractable;
             if (focused == null) return false;
 
             try
@@ -225,34 +221,6 @@ namespace NPC.Core.Interaction
                 // Highlighted dereferences a serialized field NPC.Core does not own.
                 return false;
             }
-        }
-
-        /// <summary>
-        /// The fallback for PlayerIsBusy: the nearest solid thing along the view within the player's reach,
-        /// and whether it is something the game would interact with. Coarser than the game's own focus (no
-        /// held-item test), but it fails toward the game's interaction, never toward the window.
-        /// </summary>
-        private static bool AimingAtInteractable(PlayerController controller, Transform cam, INpc npc)
-        {
-            float reach = SceneLoader.Instance != null ? SceneLoader.Instance.GlobalData.Settings.reachRange : TalkRange;
-            int count = Physics.RaycastNonAlloc(cam.position, cam.forward, SightHits, reach,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
-            Collider? nearest = null;
-            float nearestDist = float.MaxValue;
-            for (int i = 0; i < count; i++)
-            {
-                Collider hit = SightHits[i].collider;
-                if (hit == null || hit.transform.IsChildOf(controller.CachedTransform)) continue;
-
-                if (SightHits[i].distance >= nearestDist) continue;
-
-                nearestDist = SightHits[i].distance;
-                nearest = hit;
-            }
-
-            return nearest != null && !npc.IsOwnBody(nearest.transform) &&
-                   nearest.GetComponent<Interactable>() != null;
         }
 
         /// <summary>

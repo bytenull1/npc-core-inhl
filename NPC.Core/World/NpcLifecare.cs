@@ -114,7 +114,7 @@ namespace NPC.Core.World
             LifecareDisplay display = controller.Display;
             if (display == null) return;
 
-            Image? breathless = GameInternals.LifecareDisplayAccess.GetBreathlessIcon(display);
+            Image? breathless = display.breathlessIcon;
             if (breathless == null) return;
 
             // A new terminal: the old clones and the last scan's snapshot belong to the old one.
@@ -189,7 +189,7 @@ namespace NPC.Core.World
             if (_display == null) return;
 
             // Check if terminal is enabled (not in boot/loading state)
-            LoadingAnimator? bootLoading = GameInternals.LifecareDisplayAccess.GetBootLoading(_display);
+            LoadingAnimator? bootLoading = _display.bootLoading;
             bool terminalEnabled = bootLoading == null || !bootLoading.gameObject.activeSelf;
 
             // If terminal just turned off, hide the icons and reset
@@ -209,7 +209,7 @@ namespace NPC.Core.World
             if (terminalEnabled) _terminalWasEnabled = true;
 
             // The game uses scanLoading.gameObject.activeSelf to indicate an active scan.
-            LoadingAnimator? scanLoading = GameInternals.LifecareDisplayAccess.GetScanLoading(_display);
+            LoadingAnimator? scanLoading = _display.scanLoading;
             bool scanIsActive = scanLoading != null && scanLoading.gameObject.activeSelf;
 
             if (scanIsActive && !_scanWasActive)
@@ -274,8 +274,8 @@ namespace NPC.Core.World
         {
             if (NpcLog.Level < 1 || _display == null) return;
 
-            TMP_Text? label = GameInternals.LifecareDisplayAccess.GetLifeformsLabel(_display);
-            Image? playerIcon = GameInternals.LifecareDisplayAccess.GetPlayerIcon(_display);
+            TMP_Text? label = _display.lifeformsLabel;
+            Image? playerIcon = _display.playerIcon;
             foreach (KeyValuePair<INpc, LifeIcon> pair in Icons)
             {
                 Image? icon = pair.Value.Icon;
@@ -296,7 +296,7 @@ namespace NPC.Core.World
         {
             if (_display == null) return;
 
-            float scale = GameInternals.LifecareDisplayAccess.GetScale(_display);
+            float scale = _display.scale;
             foreach (LifeIcon entry in Icons.Values)
             {
                 if (entry.Icon == null) continue;
@@ -323,7 +323,7 @@ namespace NPC.Core.World
         {
             if (display == null) return;
 
-            TMP_Text? label = GameInternals.LifecareDisplayAccess.GetLifeformsLabel(display);
+            TMP_Text? label = display.lifeformsLabel;
             if (label == null) return;
 
             int count = 0;
@@ -331,10 +331,10 @@ namespace NPC.Core.World
             // The game clamps breathless + temp blips to one between them:
             // docs/invariants.md#mirror-the-vanilla-lifeform-clamp
             bool otherLifeform = false;
-            Image? breathless = GameInternals.LifecareDisplayAccess.GetBreathlessIcon(display);
+            Image? breathless = display.breathlessIcon;
             if (breathless != null && breathless.enabled) otherLifeform = true;
 
-            GameObject[]? temps = GameInternals.LifecareDisplayAccess.GetTempObjects(display);
+            GameObject[]? temps = display.tempObjects;
             if (!otherLifeform && temps != null)
             {
                 foreach (GameObject temp in temps)
@@ -348,7 +348,7 @@ namespace NPC.Core.World
             }
             if (otherLifeform) count++;
 
-            Image? playerIcon = GameInternals.LifecareDisplayAccess.GetPlayerIcon(display);
+            Image? playerIcon = display.playerIcon;
             if (playerIcon != null && playerIcon.enabled) count++;
             // Only the icons belonging to this display: the postfix fires for whichever LifecareDisplay
             // the game touched.

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using BepInEx.Configuration;
+using BepInEx.Logging;
 using Mono.Cecil;
 
 namespace INHL.EntrypointPatcher;
@@ -29,10 +31,12 @@ public static class EntrypointPatcher
     internal const string TargetMethod = "Awake";
 
     private const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-    private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    private static object? _logSource;
-    private static bool _logResolved;
+    // ConfigFile.CoreConfig is internal, so bind its getter once instead of rediscovering it.
+    private static readonly PropertyInfo? CoreConfigProperty =
+        typeof(ConfigFile).GetProperty("CoreConfig", AnyStatic);
+
+    private static ManualLogSource? _logSource;
 
     public static IEnumerable<string> TargetDLLs { get; } = Array.Empty<string>();
 
@@ -43,7 +47,7 @@ public static class EntrypointPatcher
     {
         try
         {
-            object? coreConfig = FindCoreConfig();
+            ConfigFile? coreConfig = ReadCoreConfig();
             if (coreConfig == null)
             {
                 LogWarning("BepInEx CoreConfig was not found; skipped automatic entrypoint setup.");
@@ -59,23 +63,24 @@ public static class EntrypointPatcher
     }
 
     internal static EntrypointConfigResult ConfigureCoreConfig(
-        object coreConfig,
+        ConfigFile coreConfig,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null)
     {
-        Type configType = coreConfig.GetType();
-        if (!TryGetStringEntry(coreConfig, configType, Section, AssemblyKey, out object? assemblyEntry) ||
-            !TryGetStringEntry(coreConfig, configType, Section, TypeKey, out object? typeEntry) ||
-            !TryGetStringEntry(coreConfig, configType, Section, MethodKey, out object? methodEntry) ||
-            assemblyEntry == null || typeEntry == null || methodEntry == null)
+        if (!coreConfig.TryGetEntry(Section, AssemblyKey, out ConfigEntry<string>? assemblyEntry) ||
+            assemblyEntry == null ||
+            !coreConfig.TryGetEntry(Section, TypeKey, out ConfigEntry<string>? typeEntry) ||
+            typeEntry == null ||
+            !coreConfig.TryGetEntry(Section, MethodKey, out ConfigEntry<string>? methodEntry) ||
+            methodEntry == null)
         {
             logWarning?.Invoke("BepInEx [Preloader.Entrypoint] entries were not bound; skipped automatic setup.");
             return EntrypointConfigResult.EntriesMissing;
         }
 
-        string currentAssembly = ReadEntryValue(assemblyEntry);
-        string currentType = ReadEntryValue(typeEntry);
-        string currentMethod = ReadEntryValue(methodEntry);
+        string currentAssembly = assemblyEntry.Value;
+        string currentType = typeEntry.Value;
+        string currentMethod = methodEntry.Value;
 
         if (IsTargetEntrypoint(currentAssembly, currentType, currentMethod))
             return EntrypointConfigResult.AlreadyConfigured;
@@ -87,28 +92,21 @@ public static class EntrypointPatcher
             return EntrypointConfigResult.CustomPreserved;
         }
 
-        PropertyInfo? saveOnSet = configType.GetProperty("SaveOnConfigSet", AnyInstance);
-        bool hadSaveOnSet = saveOnSet != null && saveOnSet.CanRead && saveOnSet.CanWrite &&
-            saveOnSet.PropertyType == typeof(bool);
-        bool previousSaveOnSet = hadSaveOnSet && saveOnSet != null && saveOnSet.GetValue(coreConfig) is true;
+        bool previousSaveOnSet = coreConfig.SaveOnConfigSet;
 
         try
         {
-            if (hadSaveOnSet && saveOnSet != null)
-                saveOnSet.SetValue(coreConfig, false);
-
-            WriteEntryValue(assemblyEntry, TargetAssembly);
-            WriteEntryValue(typeEntry, TargetType);
-            WriteEntryValue(methodEntry, TargetMethod);
+            coreConfig.SaveOnConfigSet = false;
+            assemblyEntry.Value = TargetAssembly;
+            typeEntry.Value = TargetType;
+            methodEntry.Value = TargetMethod;
         }
         finally
         {
-            if (hadSaveOnSet && saveOnSet != null)
-                saveOnSet.SetValue(coreConfig, previousSaveOnSet);
+            coreConfig.SaveOnConfigSet = previousSaveOnSet;
         }
 
-        MethodInfo? save = configType.GetMethod("Save", AnyInstance, null, Type.EmptyTypes, null);
-        save?.Invoke(coreConfig, null);
+        coreConfig.Save();
 
         logInfo?.Invoke(
             $"Configured [Preloader.Entrypoint] to {TargetAssembly} / {TargetType}.{TargetMethod}.");
@@ -133,111 +131,28 @@ public static class EntrypointPatcher
         return defaultAssembly && defaultType && defaultMethod;
     }
 
-    private static bool TryGetStringEntry(
-        object coreConfig, Type configType, string section, string key, out object? entry)
+    private static ConfigFile? ReadCoreConfig()
     {
-        entry = null;
-        MethodInfo? tryGet = null;
-        foreach (MethodInfo candidate in configType.GetMethods(AnyInstance))
-        {
-            if (candidate.Name != "TryGetEntry" || !candidate.IsGenericMethodDefinition)
-                continue;
-            ParameterInfo[] parameters = candidate.GetParameters();
-            if (parameters.Length == 3 &&
-                parameters[0].ParameterType == typeof(string) &&
-                parameters[1].ParameterType == typeof(string) &&
-                parameters[2].IsOut)
-            {
-                tryGet = candidate;
-                break;
-            }
-        }
-
-        if (tryGet == null)
-            return false;
-
-        object?[] args = { section, key, null };
-        object? ok = tryGet.MakeGenericMethod(typeof(string)).Invoke(coreConfig, args);
-        if (ok is not true)
-            return false;
-
-        entry = args[2];
-        return entry != null;
+        return CoreConfigProperty?.GetValue(null) as ConfigFile;
     }
 
-    private static string ReadEntryValue(object entry)
-    {
-        PropertyInfo? prop = GetValueProperty(entry.GetType());
-        return prop?.GetValue(entry) as string ?? string.Empty;
-    }
-
-    private static void WriteEntryValue(object entry, string value)
-    {
-        PropertyInfo? prop = GetValueProperty(entry.GetType());
-        if (prop == null)
-            throw new InvalidOperationException($"Config entry type {entry.GetType().FullName} has no writable value property.");
-        prop.SetValue(entry, value);
-    }
-
-    private static PropertyInfo? GetValueProperty(Type entryType)
-    {
-        PropertyInfo? typed = entryType.GetProperty("Value", AnyInstance);
-        if (typed != null && typed.CanRead && typed.CanWrite)
-            return typed;
-
-        PropertyInfo? boxed = entryType.GetProperty("BoxedValue", AnyInstance);
-        if (boxed != null && boxed.CanRead && boxed.CanWrite)
-            return boxed;
-
-        return null;
-    }
-
-    private static object? FindCoreConfig()
-    {
-        Type? configFileType = FindType("BepInEx.Configuration.ConfigFile");
-        PropertyInfo? coreConfigProp = configFileType?.GetProperty("CoreConfig", AnyStatic);
-        return coreConfigProp?.GetValue(null);
-    }
-
-    private static Type? FindType(string fullName)
-    {
-        Type? direct = Type.GetType($"{fullName}, BepInEx", throwOnError: false);
-        if (direct != null)
-            return direct;
-
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            Type? found = assembly.GetType(fullName, throwOnError: false);
-            if (found != null)
-                return found;
-        }
-
-        return null;
-    }
-
-    private static void LogInfo(string message) => WriteLog("LogInfo", message);
-
-    private static void LogWarning(string message) => WriteLog("LogWarning", message);
-
-    private static void WriteLog(string methodName, string message)
+    private static void LogInfo(string message)
     {
         try
         {
-            if (!_logResolved)
-            {
-                _logResolved = true;
-                Type? loggerType = FindType("BepInEx.Logging.Logger");
-                MethodInfo? create = loggerType?.GetMethod(
-                    "CreateLogSource", AnyStatic, null, new[] { typeof(string) }, null);
-                _logSource = create?.Invoke(null, new object[] { "INHL.Entrypoint" });
-            }
+            (_logSource ??= Logger.CreateLogSource("INHL.Entrypoint")).LogInfo(message);
+        }
+        catch
+        {
+            // Logging must never block preloader startup.
+        }
+    }
 
-            if (_logSource == null)
-                return;
-
-            MethodInfo? method = _logSource.GetType().GetMethod(
-                methodName, AnyInstance, null, new[] { typeof(object) }, null);
-            method?.Invoke(_logSource, new object[] { message });
+    private static void LogWarning(string message)
+    {
+        try
+        {
+            (_logSource ??= Logger.CreateLogSource("INHL.Entrypoint")).LogWarning(message);
         }
         catch
         {

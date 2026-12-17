@@ -78,8 +78,11 @@ instead of writing it.
 - **No capitals for emphasis** in comments or docs. Write "not", never "NOT".
 - **Braces.** `if (x) return;` on one line is fine for one simple statement within 120 columns, and
   not in an `if`/`else` chain with a braced branch (IDE0011). Nested control statements get braces.
-- **All reflection into game types goes through `GameInternals.cs`.** A missing member logs once,
-  naming the feature it degrades. Use `FieldInfo` for reflected fields.
+- **Bind game members at build time.** Prefer direct calls against the build-only publicized game
+  assembly and typed HarmonyX injection. Check compiled references with GameCompat and never ship
+  the publicized DLL.
+- Keep in-memory models and copies typed. Keep JSON at format boundaries and preserve
+  existing save formats and public API binary compatibility.
 - **Physics buffers** are pre-allocated and shared; use `NonAlloc` overloads.
 - **Nullable reference types** are on and warnings are errors. Each `!` carries a one-line comment
   naming the guard the compiler can't see; never silence a warning with `?.` or `??`.

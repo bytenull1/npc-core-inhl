@@ -20,8 +20,12 @@ DLLs named on the command line win over installed copies.
 | Check | A miss means |
 |---|---|
 | Every type, method and field the mod references in a game or plugin assembly | `MissingMethodException` or `TypeLoadException` the first time that code runs |
-| Every `GameInternals` `Field<T>` and `Method` lookup | The feature it names degrades; the game log warns at load |
-| Every `[HarmonyPatch(typeof(X), "Name")]`: one declared method, and patch parameters that exist on it | That patch group fails to apply |
+| Every restricted reference has `IgnoresAccessChecksToAttribute` for its target assembly | A build succeeds, then type or member access fails the first time that code runs |
+| Every legacy `GameInternals` `Field<T>` and `Method` lookup | The feature it names degrades; the game log warns at load |
+| Every `[HarmonyPatch(typeof(X), ...)]` target: one declared method, and patch parameters that exist on it | That patch group fails to apply |
 
-The lookup count must equal the game log's `[internals] All N game members resolved.` A lower count
-means a lookup is written in a form the IL scan does not recognise.
+Run it against the stock installed game DLL, not the build-only publicized reference under `obj`.
+NPC.Core uses direct private-member references, so GameCompat checks them through the first two rows
+and reports zero lookups. For a mod that still uses `GameInternals`, the lookup count must equal the
+game log's `[internals] All N game members resolved.` A lower count means a lookup is written in a
+form the IL scan does not recognise.

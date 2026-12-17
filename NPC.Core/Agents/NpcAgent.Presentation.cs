@@ -237,15 +237,12 @@ namespace NPC.Core.Agents
         /// </summary>
         private static int DoorSideFootsteps(FootstepDetector detector, Vector3 feet)
         {
-            Transform? reference = GameInternals.FootstepDetectorAccess.GetRotationReference(detector);
+            Transform? reference = detector.rotationReference;
             if (reference == null) reference = detector.transform;
 
             float z = reference.InverseTransformPoint(feet).z;
-            bool enter = GameInternals.FootstepDetectorAccess.GetReverseSide(detector) == true ? z < 0f : z > 0f;
-            int? id = enter
-                ? GameInternals.FootstepDetectorAccess.GetEnterFootstepsId(detector)
-                : GameInternals.FootstepDetectorAccess.GetExitFootstepsId(detector);
-            return id.GetValueOrDefault(enter ? StationFootsteps : ShipFootsteps);
+            bool enter = detector.reverseSide ? z < 0f : z > 0f;
+            return enter ? detector.enterFootstepsID : detector.exitFootstepsID;
         }
 
         private static string FootstepName(int index) => index == StationFootsteps ? "station" : "ship";

@@ -34,7 +34,6 @@ static code such as `FindPath` included, because it runs inside the caller's act
 | `[nav]` | `NavGraph`, `StationRooms` | seeding, route chains, path failures, graph files |
 | `[probe]` | `NavProbe`, `SceneScan` | probe mask, gate inventory, gate-frame audits, full buffers, scene rescans |
 | `[editor]` | `NodeEditor`, `NpcCorePlugin` | node and link placement; the editor object made again after it was destroyed |
-| `[internals]` | `GameInternals` | missing game members at load, then one summary line |
 | `[mod]` | `NpcCorePlugin`, `NpcConsole`, `NpcEvents`, `NpcCorpse` | startup, patch groups applied or failed, a second copy of NPC.Core, commands refused, a mod's event handler that threw, picking up a body |
 | `[world]` | `NpcRooms`, `NpcRegistry` | a room kept loaded against a switch-off, once per room; body collision pairs a switched-off collider lost, once per NPC (every restore at level 3) |
 | `[save]` | `NpcSaves`, `CoreSidecar`, the `Load` patch | save loads, sidecars written, deleted or unreadable, door codes restored |

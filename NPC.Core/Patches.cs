@@ -37,7 +37,7 @@ namespace NPC.Core
             /// <summary>
             /// Runs exactly while a game scene is loaded.
             /// </summary>
-            [HarmonyPatch(typeof(GameManager), "FixedUpdate")]
+            [HarmonyPatch(typeof(GameManager), nameof(GameManager.FixedUpdate))]
             [HarmonyPostfix]
             public static void GameManager_FixedUpdate_Postfix()
             {
@@ -77,7 +77,7 @@ namespace NPC.Core
             /// Before GameManager.Start puts the player in a cryo pod and advances worldTime, which is
             /// the game's own new-game test.
             /// </summary>
-            [HarmonyPatch(typeof(GameManager), "Start")]
+            [HarmonyPatch(typeof(GameManager), nameof(GameManager.Start))]
             [HarmonyPrefix]
             public static void GameManager_Start_Prefix()
             {
@@ -123,7 +123,7 @@ namespace NPC.Core
         [HarmonyPatch, Description("console commands of every NPC mod")]
         internal static class ConsoleCommands
         {
-            [HarmonyPatch(typeof(ConsoleMenu), "Init")]
+            [HarmonyPatch(typeof(ConsoleMenu), nameof(ConsoleMenu.Init))]
             [HarmonyPostfix]
             public static void ConsoleMenu_Init_Postfix(ConsoleMenu __instance)
             {
@@ -152,7 +152,7 @@ namespace NPC.Core
             [ThreadStatic]
             private static bool _optimizingDoorRooms;
 
-            [HarmonyPatch(typeof(EntryDetector), "ClaimContents")]
+            [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.ClaimContents))]
             [HarmonyPrefix]
             public static void EntryDetector_ClaimContents_Prefix(EntryDetector __instance, out Player? __state)
             {
@@ -171,7 +171,7 @@ namespace NPC.Core
                 }
             }
 
-            [HarmonyPatch(typeof(EntryDetector), "ClaimContents")]
+            [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.ClaimContents))]
             [HarmonyFinalizer]
             public static void EntryDetector_ClaimContents_Finalizer(Player? __state) => _keepRoomFor = __state;
 
@@ -179,7 +179,7 @@ namespace NPC.Core
             [HarmonyPrefix]
             public static bool Player_SetCurrentRoom_Prefix(Player __instance) => !ReferenceEquals(__instance, _keepRoomFor);
 
-            [HarmonyPatch(typeof(EntryDetector), "Optimize")]
+            [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.Optimize))]
             [HarmonyPrefix]
             public static bool EntryDetector_Optimize_Prefix(EntryDetector __instance, out bool __state)
             {
@@ -197,7 +197,7 @@ namespace NPC.Core
                 }
             }
 
-            [HarmonyPatch(typeof(EntryDetector), "Optimize")]
+        [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.Optimize))]
             [HarmonyFinalizer]
             public static void EntryDetector_Optimize_Finalizer(bool __state) => _optimizingDoorRooms = __state;
 
@@ -215,7 +215,7 @@ namespace NPC.Core
                 return inner.Contains(position) && outer.Contains(position);
             }
 
-            [HarmonyPatch(typeof(EntryDetector), "ClaimContents")]
+            [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.ClaimContents))]
             [HarmonyPostfix]
             public static void EntryDetector_ClaimContents_Postfix(EntryDetector __instance)
             {
@@ -241,7 +241,7 @@ namespace NPC.Core
             {
                 player = NpcPlayer.Pilot;
                 closer = null;
-                Gate? gate = GameInternals.EntryDetectorAccess.GetDoor(detector);
+                Gate? gate = detector.door;
                 return gate != null && NpcDoors.WasClosedByNpc(gate, out closer) &&
                     (player == null || player.Controller == null || !NpcDoors.PlayerAtDoorway(player, gate));
             }
@@ -303,7 +303,7 @@ namespace NPC.Core
         [HarmonyPatch, Description("every NPC mod's save sidecars")]
         internal static class Saves
         {
-            [HarmonyPatch(typeof(SaveParser), "WriteSaveFile")]
+        [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.WriteSaveFile))]
             [HarmonyPostfix]
             public static void SaveParser_WriteSaveFile_Postfix(SaveData? save)
             {
@@ -378,7 +378,7 @@ namespace NPC.Core
         [HarmonyPatch, Description("commit-time safety checks for NPC item disposal")]
         internal static class Disposal
         {
-            [HarmonyPatch(typeof(ItemDestroyer), "OnTriggerEnter")]
+        [HarmonyPatch(typeof(ItemDestroyer), nameof(ItemDestroyer.OnTriggerEnter))]
             [HarmonyPrefix]
             public static bool ItemDestroyer_OnTriggerEnter_Prefix(Collider other)
             {
@@ -419,7 +419,7 @@ namespace NPC.Core
             /// ai_notarget: the monster's idle AI starts its chase routine from this callback, so
             /// suppressing it is half of "it does not see me".
             /// </summary>
-            [HarmonyPatch(typeof(BreathlessController), "PlayerEntered")]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.PlayerEntered))]
             [HarmonyPrefix]
             public static bool BreathlessController_PlayerEntered_Prefix()
             {
@@ -440,7 +440,7 @@ namespace NPC.Core
             /// enabled. Only a player detection is suppressed: the item branch still works, and an NPC never
             /// reaches here (it has no Player component), which is what keeps it huntable under ai_notarget.
             /// </summary>
-            [HarmonyPatch(typeof(BreathlessController), "DetectItem")]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.DetectItem))]
             [HarmonyPrefix]
             public static bool BreathlessController_DetectItem_Prefix(GameObject detectedObject)
             {
@@ -455,7 +455,7 @@ namespace NPC.Core
                 }
             }
 
-            [HarmonyPatch(typeof(BreathlessAggressor), "DetectItem")]
+        [HarmonyPatch(typeof(BreathlessAggressor), nameof(BreathlessAggressor.DetectItem))]
             [HarmonyPrefix]
             public static bool BreathlessAggressor_DetectItem_Prefix(GameObject detectedObject)
             {
@@ -493,7 +493,7 @@ namespace NPC.Core
                 }
             }
 
-            [HarmonyPatch(typeof(LifecareDisplay), "UpdateLifeformsCount")]
+        [HarmonyPatch(typeof(LifecareDisplay), nameof(LifecareDisplay.UpdateLifeformsCount))]
             [HarmonyPostfix]
             public static void LifecareDisplay_UpdateLifeformsCount_Postfix(LifecareDisplay __instance)
             {
@@ -657,7 +657,7 @@ namespace NPC.Core
                 }
             }
 
-            [HarmonyPatch(typeof(ShipEditor), "DestroyRoomSafely")]
+        [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
             [HarmonyPrefix]
             public static void ShipEditor_DestroyRoomSafely_Prefix(CustomRoom room, out List<NpcAgent>? __state)
             {
@@ -691,7 +691,7 @@ namespace NPC.Core
                 return aboard;
             }
 
-            [HarmonyPatch(typeof(ShipEditor), "DestroyRoomSafely")]
+        [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
             [HarmonyPostfix]
             public static void ShipEditor_DestroyRoomSafely_Postfix(CustomRoom room, List<NpcAgent>? __state)
             {

@@ -5,8 +5,8 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-// Mod assemblies against a game install, read as metadata: compiled references, GameInternals lookups
-// and Harmony patch targets. Nothing is executed. README.md
+// Mod assemblies against a game install, read as metadata: compiled references, restricted access,
+// GameInternals lookups and Harmony patch targets. Nothing is executed. README.md
 
 string? gameRoot = null;
 List<string> mods = [];
@@ -81,10 +81,11 @@ foreach (AssemblyDefinition mod in checkedMods)
         if (Try(() => resolver.Resolve(reference)) == null) misses.Add($"assembly {reference.Name}");
     }
     int references = CheckReferences(module, misses);
+    int restricted = CheckAccess(module, misses);
     int lookups = CheckLookups(module, misses);
     int patches = CheckPatches(module, misses);
     Console.WriteLine($"{Path.GetFileName(module.FileName)}: {references} references into game and plugin assemblies, " +
-                      $"{lookups} GameInternals lookups, {patches} Harmony patches");
+                      $"{restricted} restricted references, {lookups} GameInternals lookups, {patches} Harmony patches");
     foreach (string miss in misses) Console.WriteLine("  missing: " + miss);
     missing += misses.Count;
 }
@@ -220,6 +221,131 @@ static int CheckReferences(ModuleDefinition module, ISet<string> misses)
     }
     return count;
 }
+
+// Non-public references compile only because AssemblyPublicizer emits IgnoresAccessChecksToAttribute.
+// Missing that attribute leaves code that builds but throws TypeAccessException on first use.
+static int CheckAccess(ModuleDefinition module, ISet<string> misses)
+{
+    HashSet<string> allowed = new(StringComparer.Ordinal);
+    foreach (CustomAttribute attribute in module.Assembly.CustomAttributes)
+    {
+        if (attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute" &&
+            attribute.ConstructorArguments.Count == 1 &&
+            attribute.ConstructorArguments[0].Value is string target)
+        {
+            allowed.Add(target);
+        }
+    }
+
+    string caller = module.Assembly.Name.Name;
+    HashSet<string> bases = BaseTypeNames(module);
+    Dictionary<string, List<string>> denied = new(StringComparer.Ordinal);
+    int count = 0;
+
+    void Require(string assembly, string symbol)
+    {
+        count++;
+        if (!allowed.Contains(assembly))
+        {
+            if (!denied.TryGetValue(assembly, out List<string>? list))
+                denied[assembly] = list = [];
+            list.Add(symbol);
+        }
+    }
+
+    foreach (TypeReference reference in module.GetTypeReferences())
+    {
+        if (!External(reference.Scope) || reference.FullName == "System.Runtime.CompilerServices.IsExternalInit") continue;
+        TypeDefinition? type = Try(reference.Resolve);
+        if (type != null && !TypeAccessible(type, bases, caller))
+            Require(type.Module.Assembly.Name.Name, reference.FullName);
+    }
+    foreach (MemberReference member in module.GetMemberReferences())
+    {
+        if (member.DeclaringType is ArrayType) continue;
+        if (!External(member.DeclaringType.GetElementType().Scope)) continue;
+        TypeDefinition? declaring;
+        int visibility;
+        if (member is MethodReference methodReference && Try(methodReference.Resolve) is { } method)
+        {
+            declaring = method.DeclaringType;
+            visibility = (int)(method.Attributes & MethodAttributes.MemberAccessMask);
+        }
+        else if (member is FieldReference fieldReference && Try(fieldReference.Resolve) is { } field)
+        {
+            declaring = field.DeclaringType;
+            visibility = (int)(field.Attributes & FieldAttributes.FieldAccessMask);
+        }
+        else
+        {
+            continue;
+        }
+        bool friend = InternalsVisible(declaring.Module.Assembly, caller);
+        if (!TypeAccessible(declaring, bases, caller) ||
+            !MemberAccessible(visibility, bases.Contains(declaring.FullName), friend))
+        {
+            Require(declaring.Module.Assembly.Name.Name, member.FullName);
+        }
+    }
+    foreach (KeyValuePair<string, List<string>> entry in denied)
+        misses.Add($"access checks {entry.Key}: {entry.Value.Count} restricted references without IgnoresAccessChecksToAttribute (e.g. {entry.Value[0]})");
+    return count;
+}
+
+static HashSet<string> BaseTypeNames(ModuleDefinition module)
+{
+    HashSet<string> names = new(StringComparer.Ordinal);
+    foreach (TypeDefinition type in module.GetTypes())
+    {
+        for (TypeReference? current = type.BaseType; current != null; current = Try(current.Resolve)?.BaseType)
+            names.Add(current.GetElementType().FullName);
+    }
+    return names;
+}
+
+static bool InternalsVisible(AssemblyDefinition target, string caller)
+{
+    foreach (CustomAttribute attribute in target.CustomAttributes)
+    {
+        if (attribute.AttributeType.FullName != "System.Runtime.CompilerServices.InternalsVisibleToAttribute" ||
+            attribute.ConstructorArguments.Count != 1 ||
+            attribute.ConstructorArguments[0].Value is not string granted) continue;
+        int comma = granted.IndexOf(',');
+        string name = (comma < 0 ? granted : granted[..comma]).Trim();
+        if (string.Equals(name, caller, StringComparison.Ordinal)) return true;
+    }
+    return false;
+}
+
+static bool TypeAccessible(TypeDefinition type, HashSet<string> bases, string caller)
+{
+    bool friend = InternalsVisible(type.Module.Assembly, caller);
+    if (type.IsNested)
+    {
+        if (!TypeAccessible(type.DeclaringType, bases, caller)) return false;
+        bool derived = bases.Contains(type.DeclaringType.FullName);
+        return (type.Attributes & Mono.Cecil.TypeAttributes.VisibilityMask) switch
+        {
+            Mono.Cecil.TypeAttributes.NestedPublic => true,
+            Mono.Cecil.TypeAttributes.NestedFamily => derived,
+            Mono.Cecil.TypeAttributes.NestedAssembly => friend,
+            Mono.Cecil.TypeAttributes.NestedFamORAssem => derived || friend,
+            Mono.Cecil.TypeAttributes.NestedFamANDAssem => derived && friend,
+            _ => false,
+        };
+    }
+    return (type.Attributes & Mono.Cecil.TypeAttributes.VisibilityMask) == Mono.Cecil.TypeAttributes.Public || friend;
+}
+
+static bool MemberAccessible(int visibility, bool derived, bool friend) => visibility switch
+{
+    6 => true,
+    4 => derived,
+    3 => friend,
+    5 => derived || friend,
+    2 => derived && friend,
+    _ => false,
+};
 
 // GameInternals' Field<T>(typeof(X), "name", ...) and Method(typeof(X), "name", [types], ...), read from the IL.
 // The count must equal the game log's "[internals] All N game members resolved."

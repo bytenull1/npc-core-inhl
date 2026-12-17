@@ -397,7 +397,7 @@ namespace NPC.Core.Navigation
             Transform self = gate.transform;
             MeasureLeaves(gate, self, out float acrossReach, out float leafHeight, out bool anyLeaf);
 
-            Transform[]? anchors = GameInternals.GateAccess.GetGateAnchors(gate);
+            Transform[]? anchors = gate.gateAnchors;
             int anchorCount = CountAnchors(anchors);
             bool localAxes = AnchorsAreOwnChildren(anchors, self);
 
@@ -408,7 +408,7 @@ namespace NPC.Core.Navigation
                 // Standing open, a side leaf has slid one stroke clear of the opening it
                 // covers; a leaf that slides vertically never leaves it.
                 float stroke = gate.FullyOpened && HasSideLeaf(anchors)
-                    ? GameInternals.GateAccess.GetOpenedWidth(gate) *
+                    ? gate.openedWidth *
                       self.TransformVector(Vector3.right).magnitude
                     : 0f;
                 clearHalfWidth = acrossReach - stroke;
@@ -420,14 +420,13 @@ namespace NPC.Core.Navigation
             }
 
             // GateOpeningRadius is a genuine floor, not just a starting value: a gate
-            // whose leaves read narrow (an odd anchor, a renamed field) must never carve
+            // whose leaves read narrow (an odd anchor) must never carve
             // Less than a standard doorway, or its own passage stops validating.
             halfWidth = Mathf.Clamp(halfWidth, GateOpeningRadius, MaxGateFootprintRadius);
 
             // No slidable leaf, no doorway: a leaf that is the gate's own transform is a
             // cabinet panel. Never a size threshold: docs/invariants.md#gate-carveout-is-the-opening
-            bool isPassage = !GameInternals.GateAccess.AnchorsReadable ||
-                             (anchorCount > 0 && anyLeaf);
+            bool isPassage = anchorCount > 0 && anyLeaf;
             GateOpenings[key] = new GateOpening(halfWidth, isPassage, localAxes, anchorCount,
                 leafHeight, clearHalfWidth);
         }

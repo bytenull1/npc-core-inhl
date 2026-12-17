@@ -34,6 +34,11 @@ More on logs: [docs/logging.md](docs/logging.md).
    `BepInEx/patchers/`. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl) beside this repository and it
    builds against your checkout.
 
+Builds restore the pinned `BepInEx.AssemblyPublicizer.MSBuild` package and generate a compile-only
+publicized `Assembly-CSharp.dll` under `NPC.Core/obj`. The generated DLL and package are build-only:
+do not install or package them. The game, plugin output, and samples use the unchanged stock
+`Assembly-CSharp.dll` from the game installation or `GameManagedDir`.
+
 Optional, for reading the game's own code and scene: [docs/game-sources.md](docs/game-sources.md).
 The decompile and exports are the game developer's work and must never be committed.
 

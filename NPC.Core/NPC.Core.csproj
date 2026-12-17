@@ -29,9 +29,7 @@
       <HintPath>lib\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\Assembly-CSharp.dll">
-      <Private>false</Private>
-    </Reference>
+    <Reference Include="$(GameManagedDir)\Assembly-CSharp.dll" Private="false" Publicize="true" />
     <Reference Include="BepInEx">
       <HintPath>lib\BepInEx.dll</HintPath>
       <Private>false</Private>
@@ -78,6 +76,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>build; contentFiles</IncludeAssets>
+    </PackageReference>
     <PackageReference Include="Microsoft.Unity.Analyzers" Version="1.27.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

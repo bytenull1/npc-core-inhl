@@ -111,8 +111,8 @@ namespace NPC.Core.World
         /// </summary>
         public static Transform InteriorOf(SpaceObject spaceObject)
         {
-            Transform? contentParent = GameInternals.SpaceObjectAccess.GetContentParent(spaceObject);
-            return contentParent != null ? contentParent : spaceObject.transform;
+            GameObject? contentParent = spaceObject.contentParent;
+            return contentParent != null ? contentParent.transform : spaceObject.transform;
         }
 
         /// <summary>

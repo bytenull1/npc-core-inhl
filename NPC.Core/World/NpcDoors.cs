@@ -136,20 +136,19 @@ namespace NPC.Core.World
         /// </summary>
         public static void RoomsOf(EntryDetector detector, out Room? inner, out Room? outer)
         {
-            inner = GameInternals.EntryDetectorAccess.GetInnerRoom(detector);
-            outer = GameInternals.EntryDetectorAccess.GetOuterRoom(detector);
+            inner = detector != null ? detector.innerRoom : null;
+            outer = detector != null ? detector.outerRoom : null;
         }
 
         /// <summary>
         /// The gate in a doorway, or null for an open archway.
         /// </summary>
-        public static Gate? DoorOf(EntryDetector detector) => GameInternals.EntryDetectorAccess.GetDoor(detector);
+        public static Gate? DoorOf(EntryDetector detector) => detector != null ? detector.door : null;
 
         /// <summary>
-        /// Whether the game switches the far room off once this doorway's door shuts. False when unreadable,
-        /// which keeps both rooms loaded.
+        /// Whether the game switches the far room off once this doorway's door shuts.
         /// </summary>
-        public static bool Optimizes(EntryDetector detector) => GameInternals.EntryDetectorAccess.GetOptimize(detector);
+        public static bool Optimizes(EntryDetector detector) => detector != null && detector.optimize;
 
         /// <summary>
         /// Which room contains the point, or false if both or neither detector claims it.
@@ -179,7 +178,7 @@ namespace NPC.Core.World
             {
                 if (detector.gameObject.activeInHierarchy) _detectors.Add(detector);
 
-                Gate? door = GameInternals.EntryDetectorAccess.GetDoor(detector);
+                Gate? door = detector.door;
                 if (door == null) continue;
 
                 if (!DetectorsByGate.TryGetValue(door, out List<EntryDetector>? list)) DetectorsByGate[door] = list = [];
@@ -213,7 +212,7 @@ namespace NPC.Core.World
             DoorPinCode? panel = PinPanelFor(gate);
             if (panel == null) return true;
 
-            return ActingKnowsEveryCode || CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel));
+            return ActingKnowsEveryCode || CodeKnown(panel.initialPinCode);
         }
 
         /// <summary>
@@ -248,7 +247,7 @@ namespace NPC.Core.World
             if (detectorBlock != null) return detectorBlock;
 
             DoorPinCode? panel = PinPanelFor(gate);
-            return panel != null && !CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(panel))
+            return panel != null && !CodeKnown(panel.initialPinCode)
                 ? "PIN unknown" : null;
         }
 
@@ -270,7 +269,7 @@ namespace NPC.Core.World
 
                 driven = true;
                 if (!detector.gameObject.activeInHierarchy) continue;
-                if (GameInternals.PlayerDetectorAccess.GetHelmetRequired(detector) != true || !PlayerLacksSuit()) return null;
+                if (!detector.helmetRequired || !PlayerLacksSuit()) return null;
 
                 suitOnly = true;
             }
@@ -385,9 +384,9 @@ namespace NPC.Core.World
             {
                 if (airlock == null) continue;
 
-                Gate? outer = GameInternals.AirlockAccess.GetOuterDoor(airlock);
-                Gate? inner = GameInternals.AirlockAccess.GetInnerDoor(airlock);
-                Gate? hatch = GameInternals.AirlockAccess.GetHatch(airlock);
+                Gate? outer = airlock.OuterDoor;
+                Gate? inner = airlock.InnerDoor;
+                Gate? hatch = airlock.hatch;
 
                 if (Crosses(a, b, outer) || Crosses(a, b, inner) || Crosses(a, b, hatch)) return true;
             }
@@ -416,11 +415,13 @@ namespace NPC.Core.World
 
             foreach (Airlock airlock in _airlocks)
             {
-                if (GameInternals.AirlockAccess.GetOuterDoor(airlock) == gate) return true;
+                if (airlock == null) continue;
 
-                if (GameInternals.AirlockAccess.GetInnerDoor(airlock) == gate) return true;
+                if (airlock.OuterDoor == gate) return true;
 
-                if (GameInternals.AirlockAccess.GetHatch(airlock) == gate) return true;
+                if (airlock.InnerDoor == gate) return true;
+
+                if (airlock.hatch == gate) return true;
             }
             return false;
         }
@@ -437,9 +438,9 @@ namespace NPC.Core.World
             {
                 if (airlock == null) continue;
 
-                if (GameInternals.AirlockAccess.GetOuterDoor(airlock) == gate) return true;
+                if (airlock.OuterDoor == gate) return true;
 
-                if (GameInternals.AirlockAccess.GetInnerDoor(airlock) == gate) return true;
+                if (airlock.InnerDoor == gate) return true;
             }
             return false;
         }
@@ -487,8 +488,8 @@ namespace NPC.Core.World
         /// </summary>
         public static Vector3 ChamberCenter(Airlock airlock)
         {
-            InstantItemDetector? detector = GameInternals.AirlockAccess.GetObjectDetector(airlock);
-            List<DetectionBox>? boxes = GameInternals.InstantDetectorAccess.GetBoxes(detector);
+            InstantItemDetector? detector = airlock.objectDetector;
+            List<DetectionBox>? boxes = detector != null ? detector.detectionBoxes : null;
             if (detector == null || boxes == null || boxes.Count == 0) return airlock.transform.position;
 
             Transform t = detector.transform;
@@ -497,7 +498,7 @@ namespace NPC.Core.World
 
         private static bool InChamber(Airlock airlock, Vector3 point)
         {
-            InstantItemDetector? detector = GameInternals.AirlockAccess.GetObjectDetector(airlock);
+            InstantItemDetector? detector = airlock.objectDetector;
             if (detector != null) return detector.gameObject.activeInHierarchy && detector.Contains(point);
 
             if (!_chamberVolumeMissingLogged)
@@ -517,8 +518,10 @@ namespace NPC.Core.World
         public static bool TryChamberSide(Airlock airlock, out bool toSpace)
         {
             toSpace = false;
-            Gate? outer = GameInternals.AirlockAccess.GetOuterDoor(airlock);
-            Gate? inner = GameInternals.AirlockAccess.GetInnerDoor(airlock);
+            if (airlock == null) return false;
+
+            Gate? outer = airlock.OuterDoor;
+            Gate? inner = airlock.InnerDoor;
             if (outer == null || inner == null || outer.Opened == inner.Opened) return false;
 
             toSpace = outer.Opened;
@@ -572,7 +575,9 @@ namespace NPC.Core.World
             PasswordGates.Clear();
             foreach (DoorPinCode pin in Object.FindObjectsByType<DoorPinCode>(FindObjectsInactive.Include))
             {
-                Gate? wired = GameInternals.DoorPinCodeAccess.GetWiredGate(pin);
+                if (pin == null) continue;
+
+                Gate? wired = pin.door;
                 if (wired != null) PasswordGates[wired] = pin;
             }
             _passwordGatesRefreshAt = Time.time + SceneCacheTtl;
@@ -598,7 +603,7 @@ namespace NPC.Core.World
             RefreshPasswordGates();
             foreach (KeyValuePair<Gate, DoorPinCode> entry in PasswordGates)
             {
-                if (CodeKnown(GameInternals.DoorPinCodeAccess.GetPinCode(entry.Value))) return true;
+                if (entry.Value != null && CodeKnown(entry.Value.initialPinCode)) return true;
             }
             return false;
         }

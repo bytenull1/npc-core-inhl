@@ -129,7 +129,6 @@ namespace NPC.Core
             Logger.LogInfo("[mod] Initializing...");
             WarnAboutCopiedFiles();
             ApplyPatches();
-            GameInternals.ResolveAll();
             CoreCommands.Register();
 
             // Door knowledge is the same for every NPC, so the graph asks it once:

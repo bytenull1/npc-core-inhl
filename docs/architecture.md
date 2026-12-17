@@ -17,7 +17,6 @@ Read this before opening source files, so you go straight to the two or three th
 | `NpcConsole.cs` | console commands of every mod, installed by one patch | [invariants](invariants.md#one-owner-per-console-command) |
 | `CoreCommands.cs` | `npc_node`, `npc_gates`, `node_editor`, `debug_level`, `ai_disable`, `ai_notarget` | [reference](reference.md#2-console-commands) |
 | `SceneScan.cs` | the scene-sweep budget, and each frame's arrays | [invariants](invariants.md#scene-sweeps-are-budgeted) |
-| `GameInternals.cs` | **every** reflection accessor NPC.Core needs | [invariants](invariants.md#reflection-lives-in-gameinternals) |
 | `Navigation/NavGraph.cs` | node storage and ownership, `TryVesselOf`, JSON persistence and import, edge cache, node floor cache, A\* (`FindPath`), `CanReachEntry` | [navigation](navigation.md) |
 | `Navigation/NavPath.cs`, `NodeType.cs` | a planned route; node kinds | [navigation](navigation.md#4-a-findpath) |
 | `Navigation/NavProbe.cs` | **every physics probe**: floors, line of sight, `CanSee`, collider filter, gate cache | [probes](probes.md) |
@@ -55,7 +54,7 @@ NpcCorePlugin ─▶ Patches ─┬─▶ NavGraph ─▶ NavProbe ─▶ NpcReg
                           └─▶ NpcEvents ─▶ each mod's handlers
 NpcAgent ─▶ NavGraph, NavProbe, World, NpcRegistry;  ─▶ INpcBrain (the mod's)
 NodeEditor ─▶ NavGraph            NpcTalkWindow ─▶ NpcInteraction
-everything ─▶ GameInternals, SceneScan, NpcLog            mods ─▶ everything public
+everything ─▶ SceneScan, NpcLog                           mods ─▶ everything public
 ```
 
 `NavProbe` asks `NpcRegistry` which colliders are bodies; the patches reach a mod's NPC only through
@@ -114,7 +113,7 @@ NPC.Core deletes them when the game deletes or wipes saves, and prunes any whose
 | a `ThinLos` parameter | re-check the entry allowance and the stair seed cap |
 | the gate-frame rule | keep it hit-point based and the *opening* ([gate-frame-hit-point](invariants.md#gate-frame-hit-point), [gate-carveout-is-the-opening](invariants.md#gate-carveout-is-the-opening)) |
 | which layers a probe sees | only `NavProbe.ProbeLayers` / `BodyMaskFor` ([probe-what-the-body-collides-with](invariants.md#probe-what-the-body-collides-with)) |
-| anything reflected from the game | an accessor in `GameInternals.cs`, never `GetField` elsewhere |
+| a private game member | a direct call against the build-only publicized `Assembly-CSharp.dll`; never ship that copy |
 | a tuning constant | [reference.md](reference.md), and [same-level-tolerance-ceiling](invariants.md#same-level-tolerance-ceiling) |
 | the shipped node graph | regenerate with `tools/bundle_nodegraph.py` **and bump `BundleVersion`**, or installs won't pick it up |
 | which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |

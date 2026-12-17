@@ -56,7 +56,8 @@ namespace NPC.Core.World
             Player? pilot = Pilot;
             if (pilot == null || pilot.Controller == null) return null;
 
-            return GameInternals.CameraAnimatorAccess.GetFootstepEvents(pilot.Controller.CameraAnimator);
+            CameraAnimator? camera = pilot.Controller.CameraAnimator;
+            return camera != null ? camera.footstepEvents : null;
         }
 
         /// <summary>
@@ -85,8 +86,8 @@ namespace NPC.Core.World
             Player? pilot = Pilot;
             if (pilot != null && pilot.TryGetComponent(out PlayerController controller))
             {
-                AddTrigger(GameInternals.PlayerControllerAccess.GetHeadTrigger(controller));
-                AddTrigger(GameInternals.PlayerControllerAccess.GetFootTrigger(controller));
+                AddTrigger(controller.headTrigger);
+                AddTrigger(controller.footTrigger);
             }
             return PlayerColliders.Count > 0;
         }

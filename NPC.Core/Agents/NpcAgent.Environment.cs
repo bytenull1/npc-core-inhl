@@ -639,7 +639,7 @@ namespace NPC.Core.Agents
         /// </summary>
         private void EnterThrough(Airlock airlock)
         {
-            if (GameInternals.AirlockAccess.GetConnectedRoom(airlock) is not { } inside) return;
+            if (airlock.insideRoom is not { } inside) return;
 
             currentRoomRef = inside;
             hasKnownRoom = true;
@@ -956,7 +956,7 @@ namespace NPC.Core.Agents
             Player? player = NpcPlayer.Pilot;
             HealthSystem? health = player != null ? player.HealthSystem : null;
             int playerThreat = health != null ? health.CurrentTotalThreat : 0;
-            byte? playerCounter = GameInternals.HealthSystemAccess.GetDeathCounter(health);
+            byte? playerCounter = health != null ? health.deathCounter : null;
             if (lifeThreatLevel == 0 && deathCounter == 0 && playerThreat == 0 && playerCounter.GetValueOrDefault() == 0) return;
 
             Environment? env = currentlyInSpace ? null : currentEnvironmentRef;

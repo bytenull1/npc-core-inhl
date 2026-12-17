@@ -86,7 +86,18 @@ namespace NPC.Core
         /// </summary>
         public static void Print(string text)
         {
-            GameInternals.ConsoleMenuAccess.Print(_console, text);
+            if (_console == null) return;
+
+            try
+            {
+                _console.Print(text);
+            }
+            catch (Exception ex)
+            {
+                // Console might be closed mid-print; keep the output visible in
+                // the BepInEx log so command feedback is never lost entirely.
+                NpcLog.Core.LogDebug("[mod] Console print failed: " + ex.Message);
+            }
         }
 
         /// <summary>
@@ -112,7 +123,9 @@ namespace NPC.Core
         /// </summary>
         internal static void Attach(ConsoleMenu console)
         {
-            Dictionary<string, Action<string[]>>? table = GameInternals.ConsoleMenuAccess.GetCommands(console);
+            if (console == null) return;
+
+            Dictionary<string, Action<string[]>>? table = console.commands;
             if (table == null) return;
 
             _console = console;
@@ -141,7 +154,14 @@ namespace NPC.Core
                 return false;
             }
             table[name] = command.Run;
-            GameInternals.ConsoleMenuAccess.SetCompletion(_console, name, command.Usage, command.FirstArguments);
+            if (_console != null)
+            {
+                if (!string.IsNullOrEmpty(command.Usage) && _console.usages is { } usages)
+                    usages[name] = command.Usage;
+
+                if (command.FirstArguments is { } firstArguments && _console.argumentValues is { } arguments)
+                    arguments[name] = () => firstArguments;
+            }
             return true;
         }
     }

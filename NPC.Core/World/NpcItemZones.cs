@@ -45,7 +45,10 @@ namespace NPC.Core.World
             int left = 0;
             foreach (ItemDetector zone in UnityEngine.Object.FindObjectsByType<ItemDetector>(FindObjectsInactive.Include))
             {
-                if (zone != null && GameInternals.ItemDetectorAccess.Forget(zone, item)) left++;
+                if (zone == null || !zone.Items.Contains(item)) continue;
+
+                zone.ClearItem(item);
+                left++;
             }
             if (left > 0 && NpcLog.Level >= 1)
             {

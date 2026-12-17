@@ -99,8 +99,8 @@ namespace NPC.Core.World
                 }
                 if (!fenced) continue;
 
-                InstantItemDetector? detector = GameInternals.SellStationAccess.GetItemDetector(station);
-                if (detector != null && GameInternals.InstantDetectorAccess.GetBoxes(detector) is { } boxes)
+                InstantItemDetector? detector = station.itemDetector;
+                if (detector != null && detector.detectionBoxes is { } boxes)
                 {
                     foreach (DetectionBox box in boxes)
                     {

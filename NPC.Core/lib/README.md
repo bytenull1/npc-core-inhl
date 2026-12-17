@@ -7,6 +7,9 @@ To use the installed game assemblies directly, set the `GameManagedDir` environm
 to the game's `Managed/` directory before running `dotnet build`. Keep the BepInEx references
 in `lib/`.
 
+Keep the game DLLs stock. Builds generate a publicized copy of `Assembly-CSharp.dll` under `obj`
+for compilation only; do not replace this reference or any runtime copy with it.
+
 From `BepInEx/core/`:
 
 - `BepInEx.dll`

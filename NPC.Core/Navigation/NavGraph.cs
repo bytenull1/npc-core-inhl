@@ -219,8 +219,6 @@ namespace NPC.Core.Navigation
         private static float _spaceObjectsRefreshAt = 0f;
         private static bool _spaceObjectsValid = false;
 
-        // SpaceStation.Rooms reflection access lives in GameInternals.SpaceStationAccess.
-
         private static string RoutesDir => Path.Combine(BepInEx.Paths.ConfigPath, "NPC.Core");
         /// <summary>
         /// Where YourBuddy kept the graph before NPC.Core existed; read once, never written or deleted.
@@ -998,7 +996,7 @@ namespace NPC.Core.Navigation
                 Docker docker = station.Docker;
                 if (docker == null || docker.DockedShip != gm.PlayerShip) continue;
 
-                rooms = GameInternals.SpaceStationAccess.GetRooms(station);
+                rooms = station.rooms;
                 if (rooms == null) continue;
 
                 owner = name;
@@ -1161,7 +1159,8 @@ namespace NPC.Core.Navigation
             {
                 if (so == null) continue;
 
-                Transform? content = GameInternals.SpaceObjectAccess.GetContentParent(so);
+                GameObject? contentParent = so.contentParent;
+                Transform? content = contentParent != null ? contentParent.transform : null;
                 if (content == null || !start.IsChildOf(content)) continue;
 
                 spaceObject = so;

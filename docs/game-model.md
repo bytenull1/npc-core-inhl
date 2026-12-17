@@ -186,13 +186,14 @@ private void OnTriggerEnter(Collider collider)
 
 ---
 
-## 4. Reflection
+## 4. Game members
 
-Everything read from a private game member goes through a `GameInternals.cs` -
-[reflection-lives-in-gameinternals](invariants.md#reflection-lives-in-gameinternals).
+NPC.Core compiles against a build-only publicized `Assembly-CSharp.dll`, so private game fields and
+methods are direct calls in source. The game runs the stock assembly -
+[direct-game-member-binding](invariants.md#direct-game-member-binding).
 
-All game types are in the **global namespace**. Unity 2022 / netstandard2.1 has no
-`[UnsafeAccessor]`, so `FieldInfo` is the right pattern.
+All game types are in the **global namespace**. [GameCompat](../tools/GameCompat/README.md) checks the
+compiled member references against the stock game.
 
 ---
 

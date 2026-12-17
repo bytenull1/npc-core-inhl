@@ -437,7 +437,7 @@ namespace NPC.Core.Agents
         /// </summary>
         private Collider? DoorwayBlocker(Gate gate)
         {
-            AntiCrasher[]? sensors = GameInternals.GateAccess.GetAntiCrashers(gate);
+            AntiCrasher[]? sensors = gate.antiCrashers;
             bool probedASensor = false;
             if (sensors != null)
             {
@@ -466,8 +466,8 @@ namespace NPC.Core.Agents
             }
             if (probedASensor) return null;
 
-            // No sensors reachable (reflection failed, or this prefab has none): fall
-            // back to the old radius so the check degrades rather than disappearing.
+            // This prefab has no usable sensors: fall back to the old radius so the check
+            // degrades rather than disappearing.
             int count = Physics.OverlapSphereNonAlloc(gate.transform.position, DoorwayClearRadius,
                 OverlapBuffer, ProbeLayers, QueryTriggerInteraction.Ignore);
             return FirstDoorwayBlocker(gate, count);

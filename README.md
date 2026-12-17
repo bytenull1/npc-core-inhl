@@ -1,6 +1,6 @@
 # NPC.Core
 
-A shared library for NPC mods of *Isolated Inhale* 0.9.0 (Mono, BepInEx 5). NPC.Core provides
+NPC.Core - a shared library for NPC mods of *Isolated Inhale* 0.9.0 (Mono, BepInEx 5). NPC.Core provides
 navigation for modded NPCs and coordinates the state their mods share.
 
 - **Navigation:** a hand-placed station graph, shipped ready-made, with A* for stairs, decks and
@@ -28,7 +28,7 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 You can install NPC.Core via a mod manager (such as Thunderstore Mod Manager or r2modman), which installs `BepInExPack` and `INHL_EntrypointPatcher` automatically, or manually:
 
 1. Extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:
-   - **Windows x64:** `BepInEx_win_x64_5.4.23.6.zip` beside `IsolatedInhale.exe`;
+   - **Windows x64:** `BepInEx_win_x64_5.4.23.6.zip` beside `Isolated Inhale.exe`;
    - **Linux/macOS:** `BepInEx_linux_x64_5.4.23.6.zip` or `BepInEx_macos_universal_5.4.23.6.zip`, launch the game through `run_bepinex.sh`, setting `executable_name` to the `.x86_64` file or the `.app` folder.
 2. Extract the [NPC.Core](https://github.com/bytenull1/npc-core-inhl/releases)
    directly into the same game folder. One copy serves all NPC mods.
@@ -44,7 +44,8 @@ You can install NPC.Core via a mod manager (such as Thunderstore Mod Manager or 
 │   └── plugins/
 │       └── NPC.Core.dll
 ├── icon.png
-└── manifest.json
+├── manifest.json
+└── README.md
 ```
 
 If you install `NPC.Core.dll` manually without the patcher (for example from a source build), set

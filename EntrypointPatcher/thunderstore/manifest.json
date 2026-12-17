@@ -1,0 +1,9 @@
+{
+    "name": "INHL_EntrypointPatcher",
+    "version_number": "1.0.0",
+    "website_url": "",
+    "description": "BepInEx 5 preloader patcher for Isolated Inhale that automatically configures [Preloader.Entrypoint] to Assembly-CSharp.dll / SceneLoader.Awake so mods load reliably.",
+    "dependencies": [
+        "BepInEx-BepInExPack-5.4.2305"
+    ]
+}

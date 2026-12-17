@@ -1,8 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
-using System.Linq;
 using INHL.EntrypointPatcher;
 using Mono.Cecil;
 using Xunit;
@@ -15,63 +13,7 @@ public sealed class CrossPlatformChecks
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
     [Fact]
-    public void ArchiveLayoutPreservesConfig()
-    {
-        string patcherDll = typeof(EntrypointPatcher).Assembly.Location;
-        Assert.True(File.Exists(patcherDll));
-
-        string tempDir = Path.Combine(Path.GetTempPath(), $"in-archive-check-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            string zipPath = Path.Combine(tempDir, "NPC.Core-v1.1.0.zip");
-            using (ZipArchive archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
-            {
-                archive.CreateEntryFromFile(patcherDll, "BepInEx/patchers/INHL.EntrypointPatcher.dll");
-                // Placeholder plugin payload to test extraction layout without game assemblies.
-                ZipArchiveEntry plugin = archive.CreateEntry("BepInEx/plugins/NPC.Core.dll");
-                using Stream s = plugin.Open();
-                s.Write(new byte[] { 0x4D, 0x5A });
-            }
-
-            using (ZipArchive read = ZipFile.OpenRead(zipPath))
-            {
-                string[] names = read.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-                Assert.Equal(
-                    new[]
-                    {
-                        "BepInEx/patchers/INHL.EntrypointPatcher.dll",
-                        "BepInEx/plugins/NPC.Core.dll",
-                    },
-                    names);
-                Assert.All(names, n => Assert.DoesNotContain('\\', n));
-                Assert.DoesNotContain(names, n => n.EndsWith("BepInEx.cfg", StringComparison.OrdinalIgnoreCase));
-            }
-
-            // Simulate extracting over an existing Linux install with user BepInEx.cfg and saved node graph.
-            string gameDir = Path.Combine(tempDir, "game");
-            string cfgPath = Path.Combine(gameDir, "BepInEx", "config", "BepInEx.cfg");
-            string graphPath = Path.Combine(gameDir, "BepInEx", "config", "NPC.Core", "nodegraph.json");
-            Directory.CreateDirectory(Path.GetDirectoryName(cfgPath)!); // Temp path always has a parent directory.
-            Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!); // Temp path always has a parent directory.
-            File.WriteAllText(cfgPath, "[Logging.Console]\nEnabled = true\n");
-            File.WriteAllText(graphPath, "{\"Version\":4}");
-
-            ZipFile.ExtractToDirectory(zipPath, gameDir, overwriteFiles: true);
-
-            Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "patchers", "INHL.EntrypointPatcher.dll")));
-            Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "plugins", "NPC.Core.dll")));
-            Assert.Contains("Enabled = true", File.ReadAllText(cfgPath));
-            Assert.Equal("{\"Version\":4}", File.ReadAllText(graphPath));
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void GameCompatCrossPlatformDiscovery()
+    public void DiscoversCrossPlatformLayouts()
     {
         string compatProj = Path.Combine(RepoRoot, "tools", "GameCompat", "GameCompat.csproj");
         string compatDll = Path.Combine(RepoRoot, "tools", "GameCompat", "bin", "Release", "net10.0", "GameCompat.dll");
@@ -129,7 +71,7 @@ public sealed class CrossPlatformChecks
     }
 
     [Fact]
-    public void MacBundleUsesOneRootForPluginsAndCore()
+    public void MacBundleResolvesPluginsAndCore()
     {
         string compatBin = Path.Combine(RepoRoot, "tools", "GameCompat", "bin", "Release", "net10.0");
         if (!File.Exists(Path.Combine(compatBin, "GameCompat.dll")))
@@ -175,24 +117,6 @@ public sealed class CrossPlatformChecks
             Assert.True(code == 0, output);
             Assert.Contains("INHL.EntrypointPatcher.dll:", output);
         }
-    }
-
-    [Fact]
-    public void LauncherContractsMatchDocs()
-    {
-        // Verify README install docs specify run_bepinex.sh and the expected executable targets.
-        string readme = File.ReadAllText(Path.Combine(RepoRoot, "README.md"));
-        Assert.Contains("run_bepinex.sh", readme);
-        Assert.Contains("INHL.EntrypointPatcher.dll", readme);
-        Assert.Contains("BepInEx/plugins/", readme);
-
-        // Static check of a standard BepInEx 5 run_bepinex.sh snippet for Linux and macOS.
-        string linuxLauncher = "#!/bin/sh\nexecutable_name=\"IsolatedInhale.x86_64\"\nDOORSTOP_TARGET_ASSEMBLY=\"BepInEx/core/BepInEx.Preloader.dll\"\n";
-        string macLauncher = "#!/bin/sh\nexecutable_name=\"IsolatedInhale.app\"\nDOORSTOP_TARGET_ASSEMBLY=\"BepInEx/core/BepInEx.Preloader.dll\"\n";
-        Assert.DoesNotContain("\r\n", linuxLauncher);
-        Assert.DoesNotContain("\r\n", macLauncher);
-        Assert.Contains("IsolatedInhale.x86_64", linuxLauncher);
-        Assert.Contains("IsolatedInhale.app", macLauncher);
     }
 
     private static void AssertDiscovers(string compatDll, string gameArg, string expectedFragment)

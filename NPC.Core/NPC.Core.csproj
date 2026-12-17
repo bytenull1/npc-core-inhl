@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../GameReferencePaths.props" />
 
   <PropertyGroup>
-    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(MSBuildThisFileDirectory)lib</GameManagedDir>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>NPC.Core</AssemblyName>
     <RootNamespace>NPC.Core</RootNamespace>
@@ -26,12 +26,12 @@
 
   <ItemGroup>
     <Reference Include="0Harmony">
-      <HintPath>lib\0Harmony.dll</HintPath>
+      <HintPath>$(BepInExCoreDir)/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="$(GameManagedDir)\Assembly-CSharp.dll" Private="false" Publicize="true" />
     <Reference Include="BepInEx">
-      <HintPath>lib\BepInEx.dll</HintPath>
+      <HintPath>$(BepInExCoreDir)/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="$(GameManagedDir)\Newtonsoft.Json.dll">
@@ -97,4 +97,5 @@
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
+  <Import Project="../BepInExDeployment.targets" />
 </Project>

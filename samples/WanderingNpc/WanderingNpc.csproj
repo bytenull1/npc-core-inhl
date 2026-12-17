@@ -9,7 +9,9 @@
     <Version>1.0.0</Version>
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GameReferenceLibraryDir>$(MSBuildThisFileDirectory)../../NPC.Core/lib</GameReferenceLibraryDir>
   </PropertyGroup>
+  <Import Project="../../GameReferencePaths.props" />
 
   <ItemGroup>
     <!-- Built against the core next to it, never shipped with it: docs/invariants.md#one-core-instance.
@@ -20,31 +22,31 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The game's assemblies, from the core's lib folder: NPC.Core/lib/README.md -->
     <Reference Include="Assembly-CSharp">
-      <HintPath>..\..\NPC.Core\lib\Assembly-CSharp.dll</HintPath>
+      <HintPath>$(GameManagedDir)/Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="BepInEx">
-      <HintPath>..\..\NPC.Core\lib\BepInEx.dll</HintPath>
+      <HintPath>$(BepInExCoreDir)/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="FMODUnity">
-      <HintPath>..\..\NPC.Core\lib\FMODUnity.dll</HintPath>
+      <HintPath>$(GameManagedDir)/FMODUnity.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine">
-      <HintPath>..\..\NPC.Core\lib\UnityEngine.dll</HintPath>
+      <HintPath>$(GameManagedDir)/UnityEngine.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\..\NPC.Core\lib\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(GameManagedDir)/UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>..\..\NPC.Core\lib\UnityEngine.PhysicsModule.dll</HintPath>
+      <HintPath>$(GameManagedDir)/UnityEngine.PhysicsModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
 
+  <Import Project="../../BepInExDeployment.targets" Condition="'$(DeployWanderingNpc)' == 'true'" />
 </Project>

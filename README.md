@@ -112,11 +112,8 @@ rules that keep NPC mods compatible are in [docs/invariants.md](docs/invariants.
 
 ## Building from source
 
-1. Install the [.NET SDK](https://dotnet.microsoft.com/download).
-2. Copy the reference DLLs from your game into `NPC.Core/lib/` - the list is in
-   [NPC.Core/lib/README.md](NPC.Core/lib/README.md). They are not redistributed.
-3. `dotnet build NPC.Core/NPC.Core.csproj -c Release`
-4. Copy `NPC.Core/bin/Release/netstandard2.1/NPC.Core.dll` (and `NPC.Core.xml`, for mod authors) to
-   `BepInEx/plugins/`. Close the game first - it locks the file.
+Development builds can deploy `NPC.Core.dll` to `BepInEx/plugins/` automatically.
+See [development setup](CONTRIBUTING.md#setting-up) for the build commands. Mod authors can take
+`NPC.Core.xml` from the build output for IDE API documentation.
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Technical documentation: [docs/](docs/README.md).

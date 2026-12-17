@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <BepInExDeploymentSubdirectory Condition="'$(BepInExDeploymentSubdirectory)' == ''">plugins</BepInExDeploymentSubdirectory>
+    <_BepInExDeploymentRoot>$(GameRoot)/BepInEx</_BepInExDeploymentRoot>
+    <_BepInExDeploymentAvailable Condition="Exists('$(GameRoot)/Isolated Inhale_Data/Managed/Assembly-CSharp.dll') And Exists('$(_BepInExDeploymentRoot)/core/BepInEx.dll')">true</_BepInExDeploymentAvailable>
+    <DeployToBepInEx Condition="'$(DeployToBepInEx)' == ''">$(_BepInExDeploymentAvailable)</DeployToBepInEx>
+    <!-- Let MSBuild repair missing or stale deployments even when compilation is up to date. -->
+    <DisableFastUpToDateCheck Condition="'$(DeployToBepInEx)' == 'true'">true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+
+  <Target Name="DeployBepInExAssembly"
+          AfterTargets="Build"
+          Condition="'$(DeployToBepInEx)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_BepInExDeploymentAvailable)' != 'true'"
+           Text="GameRoot '$(GameRoot)' must point to an Isolated Inhale installation with BepInEx. Set GameRoot or pass -p:DeployToBepInEx=false." />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="$(_BepInExDeploymentRoot)/$(BepInExDeploymentSubdirectory)"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

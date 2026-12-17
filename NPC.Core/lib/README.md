@@ -3,9 +3,9 @@
 Copy the DLLs below from the Isolated Inhale Mono installation you are targeting into this
 `lib/` directory. Git ignores these DLLs. The project uses them only for compilation.
 
-To use the installed game assemblies directly, set the `GameManagedDir` environment variable
-to the game's `Managed/` directory before running `dotnet build`. Keep the BepInEx references
-in `lib/`.
+To use the installed assemblies directly, set `GameRoot` as described in
+[development setup](../../CONTRIBUTING.md#setting-up). Use `GameManagedDir` or `BepInExCoreDir`
+to override the individual reference directories.
 
 Keep the game DLLs stock. Builds generate a publicized copy of `Assembly-CSharp.dll` under `obj`
 for compilation only; do not replace this reference or any runtime copy with it.

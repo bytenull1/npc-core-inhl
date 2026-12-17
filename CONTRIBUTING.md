@@ -24,15 +24,24 @@ More on logs: [docs/logging.md](docs/logging.md).
 
 1. Install the [.NET SDK](https://dotnet.microsoft.com/download) and own a copy of the game with
    [BepInEx 5](https://github.com/BepInEx/BepInEx/releases).
-2. Copy the reference DLLs from your game into `NPC.Core/lib/` - the list is in
-   [NPC.Core/lib/README.md](NPC.Core/lib/README.md). They are not redistributed.
+2. Set `GameRoot` to the installation if the checkout is outside the game's `Mods/` folder.
+   You can also supply [local reference DLLs](NPC.Core/lib/README.md) for a build.
 3. Build both the library and the preloader patcher with `dotnet build NPC.Core/NPC.Core.slnx -c Release`.
    Run the same command with `-c Debug` for the Debug build. The patcher also builds independently
    with `dotnet build EntrypointPatcher/EntrypointPatcher.csproj -c Release`.
-4. Copy `NPC.Core/bin/Release/netstandard2.1/NPC.Core.dll` to `BepInEx/plugins/`, with a mod that uses
-   it. Copy `EntrypointPatcher/bin/Release/netstandard2.1/INHL.EntrypointPatcher.dll` into
-   `BepInEx/patchers/`. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl) beside this repository and it
-   builds against your checkout.
+4. Close the game before building. A successful build deploys `NPC.Core.dll` to
+   `BepInEx/plugins/` and the preloader project deploys `INHL.EntrypointPatcher.dll` to
+   `BepInEx/patchers/`. The [WanderingNpc sample](samples/WanderingNpc/README.md#building-and-installing)
+   deploys only when you opt in. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
+   beside this repository to build it against your checkout.
+
+```powershell
+dotnet build NPC.Core/NPC.Core.slnx -c Release "-p:GameRoot=C:\Games\Isolated Inhale"
+```
+
+Set the `GameRoot` environment variable before launching Visual Studio to use it for IDE builds.
+Automatic deployment requires an Isolated Inhale installation with BepInEx. Pass
+`-p:DeployToBepInEx=true` to require deployment or `-p:DeployToBepInEx=false` for a build only.
 
 Builds restore the pinned `BepInEx.AssemblyPublicizer.MSBuild` package and generate a compile-only
 publicized `Assembly-CSharp.dll` under `NPC.Core/obj`. The generated DLL and package are build-only:

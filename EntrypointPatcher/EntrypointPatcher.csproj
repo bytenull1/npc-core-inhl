@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../GameReferencePaths.props" />
 
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>INHL.EntrypointPatcher</AssemblyName>
+    <BepInExDeploymentSubdirectory>patchers</BepInExDeploymentSubdirectory>
     <RootNamespace>INHL.EntrypointPatcher</RootNamespace>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
@@ -26,4 +28,5 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <Import Project="../BepInExDeployment.targets" />
 </Project>

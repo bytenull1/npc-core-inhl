@@ -15,10 +15,13 @@ It is also the check that two NPC mods coexist: run it next to YourBuddy.
 
 ## Building and installing
 
-1. Build NPC.Core first ([README](../../README.md#building-from-source)); the sample uses its `lib/`.
-2. `dotnet build samples/WanderingNpc/WanderingNpc.csproj -c Release`
-3. Copy `samples/WanderingNpc/bin/Release/netstandard2.1/WanderingNpc.dll` to `BepInEx/plugins/`, next to
-   `NPC.Core.dll`. Close the game first.
+Use the [NPC.Core build setup](../../CONTRIBUTING.md#setting-up) for game references. Close the
+game and build the sample with `-p:DeployWanderingNpc=true` to place `WanderingNpc.dll` next to
+`NPC.Core.dll` in `BepInEx/plugins/`.
+
+```powershell
+dotnet build samples/WanderingNpc/WanderingNpc.csproj -c Release "-p:DeployWanderingNpc=true"
+```
 
 The configuration file is `BepInEx/config/com.bytenull1.wanderingnpc.cfg`: `ShowOnLifecare` (off)
 draws wanderers on the lifecare terminal.

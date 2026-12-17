@@ -156,6 +156,7 @@ public sealed class CrossPlatformChecks
             string patcher = typeof(INHL.EntrypointPatcher.EntrypointPatcher).Assembly.Location;
             File.Copy(patcher, Path.Combine(loader, "plugins", Path.GetFileName(patcher)));
             File.Copy(typeof(AssemblyDefinition).Assembly.Location, Path.Combine(loader, "core", "Mono.Cecil.dll"));
+            File.Copy(typeof(BepInEx.Configuration.ConfigFile).Assembly.Location, Path.Combine(loader, "core", "BepInEx.dll"));
 
             string compat = $"\"{Path.Combine(tool, "GameCompat.dll")}\"";
             foreach (string args in new[] { "", $" --game \"{temp}\"", $" --game \"{bundle}\"", $" --game \"{data}\"" })

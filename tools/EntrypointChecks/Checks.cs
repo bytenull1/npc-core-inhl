@@ -9,7 +9,7 @@ using Xunit;
 
 namespace EntrypointChecks;
 
-public sealed class Checks
+public sealed partial class Checks(Checks.CoreConfigFixture core) : IClassFixture<Checks.CoreConfigFixture>
 {
     private static ConfigFile CreateTempConfig(string tempDir, string fileName, string? initialContent = null)
     {

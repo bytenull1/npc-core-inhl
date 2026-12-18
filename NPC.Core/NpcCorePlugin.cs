@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Reflection;
@@ -63,6 +64,7 @@ namespace NPC.Core
         private static NodeEditor? _nodeEditor;
         private static bool _nodeEditorMade;
         private static bool _copiesChecked;
+        private readonly List<Harmony> _patchGroups = [];
 
         /// <summary>
         /// At plugin load, on every access and from the shared tick: docs/invariants.md#plugin-objects-outlive-the-first-scene
@@ -235,13 +237,14 @@ namespace NPC.Core
         /// </summary>
         private void ApplyPatches()
         {
-            Harmony harmony = new(Guid);
             int applied = 0, total = 0;
             foreach (Type group in typeof(Patches).GetNestedTypes(BindingFlags.NonPublic | BindingFlags.Public))
             {
                 if (!group.IsDefined(typeof(HarmonyPatch), false)) continue;
 
                 total++;
+                Harmony harmony = new($"{Guid}.{group.Name}");
+                _patchGroups.Add(harmony);
                 try
                 {
                     harmony.CreateClassProcessor(group).Patch();
@@ -251,12 +254,42 @@ namespace NPC.Core
                 catch (Exception ex)
                 {
                     string feature = group.GetCustomAttribute<DescriptionAttribute>()?.Description ?? group.Name;
-                    Logger.LogError($"[mod] Patch group '{group.Name}' failed - {feature} disabled: {ex}");
+                    Logger.LogError($"[mod] Patch group '{group.Name}' failed ({feature}): {ex}");
+                    if (Unpatch(harmony))
+                    {
+                        _patchGroups.Remove(harmony);
+                        Logger.LogWarning($"[mod] Patch group '{group.Name}' disabled.");
+                    }
                 }
             }
 
             if (applied == total) Logger.LogInfo($"[mod] All {total} patch groups applied.");
             else Logger.LogWarning($"[mod] {applied} of {total} patch groups applied - see errors above.");
+        }
+
+        private void OnDestroy()
+        {
+            NpcItemZones.DisposalHookInstalled = false;
+            foreach (Harmony harmony in _patchGroups) Unpatch(harmony);
+            _patchGroups.Clear();
+
+            PluginLogger = null;
+            if (_nodeEditor != null) Destroy(_nodeEditor.gameObject);
+            NpcTalkWindow.Shutdown();
+        }
+
+        private bool Unpatch(Harmony harmony)
+        {
+            try
+            {
+                harmony.UnpatchSelf();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[mod] Could not remove all patches owned by '{harmony.Id}': {ex}");
+                return false;
+            }
         }
     }
 }

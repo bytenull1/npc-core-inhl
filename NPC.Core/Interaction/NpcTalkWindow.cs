@@ -61,6 +61,11 @@ namespace NPC.Core.Interaction
 
         internal static void ScrollToEnd() => _scroll.y = float.MaxValue;
 
+        internal static void Shutdown()
+        {
+            if (_instance != null) Destroy(_instance.gameObject);
+        }
+
         private void Update()
         {
             _lastUpdateFrame = Time.frameCount;

@@ -122,34 +122,13 @@ namespace NPC.Core.Saves
         }
 
         /// <summary>
-        /// A sidecar belongs to its save file and goes with it. Unconditional on purpose: a stale sidecar
-        /// outlives the save that made it, and a new game with the recycled name then brings it back.
+        /// Delete sidecars only once the base save is gone, including orphans left by an earlier deletion.
         /// </summary>
         internal static void DeleteAll(string saveName)
         {
-            if (string.IsNullOrEmpty(saveName)) return;
+            if (string.IsNullOrEmpty(saveName) || SaveParser.SaveFileExists(saveName)) return;
 
             foreach (Sidecar sidecar in Sidecars) TryDelete(PathOf(saveName, sidecar.Extension));
-        }
-
-        /// <summary>
-        /// The game wiped every save.
-        /// </summary>
-        internal static void ClearAll()
-        {
-            try
-            {
-                if (!Directory.Exists(SaveParser.SaveFilesPath)) return;
-
-                foreach (Sidecar sidecar in Sidecars)
-                {
-                    foreach (string path in Directory.GetFiles(SaveParser.SaveFilesPath, "*." + sidecar.Extension)) TryDelete(path);
-                }
-            }
-            catch (Exception ex)
-            {
-                NpcLog.Core.LogWarning($"[save] Failed to clear sidecars: {ex.Message}");
-            }
         }
 
         /// <summary>

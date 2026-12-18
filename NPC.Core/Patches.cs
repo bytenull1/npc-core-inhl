@@ -29,7 +29,7 @@ namespace NPC.Core
     internal static class Patches
     {
         private static void Failed(Exception ex, [CallerMemberName] string patch = "") =>
-            FailureLog.Report(patch, $"Patch {patch} - skipped, the game's method runs as if unpatched", ex);
+            FailureLog.Report(patch, $"Patch {patch}", ex);
 
         [HarmonyPatch, Description("the shared tick: nav-graph autosave, registry upkeep, body collision pairs, the airlocks, the trail outside, NpcEvents.Tick")]
         internal static class Tick
@@ -79,8 +79,11 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(GameManager), nameof(GameManager.Start))]
             [HarmonyPrefix]
-            public static void GameManager_Start_Prefix()
+            [HarmonyPriority(Priority.Last)]
+            public static void GameManager_Start_Prefix(bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     StartScene();
@@ -154,9 +157,13 @@ namespace NPC.Core
 
             [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.ClaimContents))]
             [HarmonyPrefix]
-            public static void EntryDetector_ClaimContents_Prefix(EntryDetector __instance, out Player? __state)
+            [HarmonyPriority(Priority.Last)]
+            public static void EntryDetector_ClaimContents_Prefix(EntryDetector __instance, bool __runOriginal,
+                out Player? __state)
             {
                 __state = _keepRoomFor;
+                if (!__runOriginal) return;
+
                 try
                 {
                     if (ClosedAwayFromPlayer(__instance, out _, out Player? player) ||
@@ -181,9 +188,12 @@ namespace NPC.Core
 
             [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.Optimize))]
             [HarmonyPrefix]
-            public static bool EntryDetector_Optimize_Prefix(EntryDetector __instance, out bool __state)
+            [HarmonyPriority(Priority.Last)]
+            public static bool EntryDetector_Optimize_Prefix(EntryDetector __instance, bool __runOriginal, out bool __state)
             {
                 __state = _optimizingDoorRooms;
+                if (!__runOriginal) return true;
+
                 _optimizingDoorRooms = true;
                 try
                 {
@@ -197,7 +207,7 @@ namespace NPC.Core
                 }
             }
 
-        [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.Optimize))]
+            [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.Optimize))]
             [HarmonyFinalizer]
             public static void EntryDetector_Optimize_Finalizer(bool __state) => _optimizingDoorRooms = __state;
 
@@ -217,8 +227,10 @@ namespace NPC.Core
 
             [HarmonyPatch(typeof(EntryDetector), nameof(EntryDetector.ClaimContents))]
             [HarmonyPostfix]
-            public static void EntryDetector_ClaimContents_Postfix(EntryDetector __instance)
+            public static void EntryDetector_ClaimContents_Postfix(EntryDetector __instance, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     DoorChecked(__instance);
@@ -252,8 +264,10 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(Gate), nameof(Gate.FailClose))]
             [HarmonyPostfix]
-            public static void Gate_FailClose_Postfix(Gate __instance)
+            public static void Gate_FailClose_Postfix(Gate __instance, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     CloseFailed(__instance);
@@ -286,8 +300,10 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(Room), nameof(Room.SetContentEnabled))]
             [HarmonyPrefix]
-            public static bool Room_SetContentEnabled_Prefix(Room __instance, bool state)
+            public static bool Room_SetContentEnabled_Prefix(Room __instance, bool state, bool __runOriginal)
             {
+                if (!__runOriginal) return true;
+
                 try
                 {
                     return NpcRooms.AllowSwitch(__instance, state, Doors.OptimizingDoorRooms);
@@ -303,13 +319,14 @@ namespace NPC.Core
         [HarmonyPatch, Description("every NPC mod's save sidecars")]
         internal static class Saves
         {
-        [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.WriteSaveFile))]
-            [HarmonyPostfix]
-            public static void SaveParser_WriteSaveFile_Postfix(SaveData? save)
+            // The writer passes the save here only after writing its JSON. A preview refresh passes null.
+            [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.SyncSavePreviews), typeof(SaveData))]
+            [HarmonyPrefix]
+            public static void SaveParser_SyncSavePreviews_Prefix(SaveData? writtenSave)
             {
                 try
                 {
-                    WriteSidecars(save);
+                    WriteSidecars(writtenSave);
                 }
                 catch (Exception ex)
                 {
@@ -328,8 +345,10 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.DeleteSaveFile))]
             [HarmonyPostfix]
-            public static void SaveParser_DeleteSaveFile_Postfix(string fileName)
+            public static void SaveParser_DeleteSaveFile_Postfix(string fileName, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     NpcSaves.DeleteAll(fileName);
@@ -345,11 +364,13 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(SaveParser), nameof(SaveParser.ClearSaveFiles))]
             [HarmonyPostfix]
-            public static void SaveParser_ClearSaveFiles_Postfix()
+            public static void SaveParser_ClearSaveFiles_Postfix(bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
-                    NpcSaves.ClearAll();
+                    NpcSaves.PruneOrphans();
                 }
                 catch (Exception ex)
                 {
@@ -378,17 +399,19 @@ namespace NPC.Core
         [HarmonyPatch, Description("commit-time safety checks for NPC item disposal")]
         internal static class Disposal
         {
-        [HarmonyPatch(typeof(ItemDestroyer), nameof(ItemDestroyer.OnTriggerEnter))]
+            [HarmonyPatch(typeof(ItemDestroyer), nameof(ItemDestroyer.OnTriggerEnter))]
             [HarmonyPrefix]
-            public static bool ItemDestroyer_OnTriggerEnter_Prefix(Collider other)
+            public static bool ItemDestroyer_OnTriggerEnter_Prefix(Collider other, bool __runOriginal)
             {
+                if (!__runOriginal) return true;
+
                 try
                 {
                     return NpcItemZones.AllowDisposal(other);
                 }
                 catch (Exception ex)
                 {
-                    NpcLog.Core.LogWarning($"[tidy] Disposal guard failed: {ex.Message}");
+                    FailureLog.Report(nameof(ItemDestroyer_OnTriggerEnter_Prefix), "Disposal guard (item destruction vetoed)", ex);
                     return false;
                 }
             }
@@ -399,8 +422,11 @@ namespace NPC.Core
         {
             [HarmonyPatch(typeof(BreathlessAnimator), nameof(BreathlessAnimator.SetVisibility))]
             [HarmonyPostfix]
-            public static void BreathlessAnimator_SetVisibility_Postfix(BreathlessAnimator __instance, bool state)
+            public static void BreathlessAnimator_SetVisibility_Postfix(BreathlessAnimator __instance, bool state,
+                bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     NpcMonster.RecordVisibility(__instance, state);
@@ -419,7 +445,7 @@ namespace NPC.Core
             /// ai_notarget: the monster's idle AI starts its chase routine from this callback, so
             /// suppressing it is half of "it does not see me".
             /// </summary>
-        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.PlayerEntered))]
+            [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.PlayerEntered))]
             [HarmonyPrefix]
             public static bool BreathlessController_PlayerEntered_Prefix()
             {
@@ -440,7 +466,7 @@ namespace NPC.Core
             /// enabled. Only a player detection is suppressed: the item branch still works, and an NPC never
             /// reaches here (it has no Player component), which is what keeps it huntable under ai_notarget.
             /// </summary>
-        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.DetectItem))]
+            [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.DetectItem))]
             [HarmonyPrefix]
             public static bool BreathlessController_DetectItem_Prefix(GameObject detectedObject)
             {
@@ -455,7 +481,7 @@ namespace NPC.Core
                 }
             }
 
-        [HarmonyPatch(typeof(BreathlessAggressor), nameof(BreathlessAggressor.DetectItem))]
+            [HarmonyPatch(typeof(BreathlessAggressor), nameof(BreathlessAggressor.DetectItem))]
             [HarmonyPrefix]
             public static bool BreathlessAggressor_DetectItem_Prefix(GameObject detectedObject)
             {
@@ -479,8 +505,10 @@ namespace NPC.Core
         {
             [HarmonyPatch(typeof(LifecareDisplay), nameof(LifecareDisplay.UpdatePlayerIcon))]
             [HarmonyPrefix]
-            public static void LifecareDisplay_UpdatePlayerIcon_Prefix(ref bool enabled)
+            public static void LifecareDisplay_UpdatePlayerIcon_Prefix(ref bool enabled, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 bool asked = enabled;
                 try
                 {
@@ -493,7 +521,7 @@ namespace NPC.Core
                 }
             }
 
-        [HarmonyPatch(typeof(LifecareDisplay), nameof(LifecareDisplay.UpdateLifeformsCount))]
+            [HarmonyPatch(typeof(LifecareDisplay), nameof(LifecareDisplay.UpdateLifeformsCount))]
             [HarmonyPostfix]
             public static void LifecareDisplay_UpdateLifeformsCount_Postfix(LifecareDisplay __instance)
             {
@@ -516,8 +544,11 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(HidingSpot), nameof(HidingSpot.Interact))]
             [HarmonyPrefix]
-            public static bool HidingSpot_Interact_Prefix(HidingSpot __instance)
+            [HarmonyPriority(Priority.Last)]
+            public static bool HidingSpot_Interact_Prefix(HidingSpot __instance, bool __runOriginal)
             {
+                if (!__runOriginal) return true;
+
                 try
                 {
                     return MayMount(__instance);
@@ -549,9 +580,12 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(Docker), nameof(Docker.Undock))]
             [HarmonyPrefix]
-            public static void Docker_Undock_Prefix(Docker __instance, out List<NpcAgent>? __state)
+            [HarmonyPriority(Priority.Last)]
+            public static void Docker_Undock_Prefix(Docker __instance, bool __runOriginal, out List<NpcAgent>? __state)
             {
                 __state = null;
+                if (!__runOriginal) return;
+
                 try
                 {
                     __state = InCollar(__instance);
@@ -599,8 +633,10 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(Docker), nameof(Docker.Undock))]
             [HarmonyPostfix]
-            public static void Docker_Undock_Postfix(SpaceShip ship, List<NpcAgent>? __state)
+            public static void Docker_Undock_Postfix(SpaceShip ship, List<NpcAgent>? __state, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     Undocked(ship, __state);
@@ -657,11 +693,15 @@ namespace NPC.Core
                 }
             }
 
-        [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
+            [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
             [HarmonyPrefix]
-            public static void ShipEditor_DestroyRoomSafely_Prefix(CustomRoom room, out List<NpcAgent>? __state)
+            [HarmonyPriority(Priority.Last)]
+            public static void ShipEditor_DestroyRoomSafely_Prefix(CustomRoom room, bool __runOriginal,
+                out List<NpcAgent>? __state)
             {
                 __state = null;
+                if (!__runOriginal) return;
+
                 try
                 {
                     __state = OnRoomFloor(room);
@@ -691,10 +731,13 @@ namespace NPC.Core
                 return aboard;
             }
 
-        [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
+            [HarmonyPatch(typeof(ShipEditor), nameof(ShipEditor.DestroyRoomSafely))]
             [HarmonyPostfix]
-            public static void ShipEditor_DestroyRoomSafely_Postfix(CustomRoom room, List<NpcAgent>? __state)
+            public static void ShipEditor_DestroyRoomSafely_Postfix(CustomRoom room, List<NpcAgent>? __state,
+                bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     MoveOffSoldFloor(room, __state);
@@ -732,8 +775,11 @@ namespace NPC.Core
             /// </summary>
             [HarmonyPatch(typeof(SpaceShip), nameof(SpaceShip.SetContentEnabled))]
             [HarmonyPrefix]
-            public static void SpaceShip_SetContentEnabled_Prefix(SpaceShip __instance, bool value)
+            [HarmonyPriority(Priority.Last)]
+            public static void SpaceShip_SetContentEnabled_Prefix(SpaceShip __instance, bool value, bool __runOriginal)
             {
+                if (!__runOriginal) return;
+
                 try
                 {
                     ParkOrWake(__instance, value);

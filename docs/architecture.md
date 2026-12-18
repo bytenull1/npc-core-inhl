@@ -9,7 +9,7 @@ Read this before opening source files, so you go straight to the two or three th
 | File | Owns | Doc |
 |---|---|---|
 | `NpcCorePlugin.cs` | BepInEx entry: config, the one-time import of YourBuddy's old settings, patch groups, the door hook, the node editor's and talk window's GameObjects | [api](api.md#1-depending-on-npccore) |
-| `Patches.cs` | every Harmony patch, one nested class per feature: 13 groups, among them undocking, ship rebuild and ship unload for every agent | [invariants](invariants.md#one-patch-per-game-hook) |
+| `Patches.cs` | every Harmony patch, grouped by feature, including undocking, ship rebuild and ship unload for every agent | [invariants](invariants.md#one-patch-per-game-hook) |
 | `NpcEvents.cs` | `Tick`, `GameStarting`, `SaveLoaded`, `WorldReset`, each handler isolated | [api](api.md#2-registering-an-npc---npccore) |
 | `INpc.cs` | what NPC.Core asks of any mod's NPC | [api](api.md#2-registering-an-npc---npccore) |
 | `NpcRegistry.cs` | every NPC of every mod; acting scope and log sources; bodies, claims, rooms across mods | [invariants](invariants.md#several-npc-mods) |

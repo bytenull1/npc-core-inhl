@@ -1163,19 +1163,22 @@ replaced another's command.
 ### one-patch-per-game-hook
 
 **Rule.** A game method every NPC mod needs a hook on is patched once, by NPC.Core, applied per feature
-group so one missing target costs one feature.
+group. Each group has its own Harmony owner ID, `com.bytenull1.npccore.<group name>`. If installation
+fails, NPC.Core removes that group's patches. Destroying the plugin removes the patches it owns.
 
 **Why.** Two mods patching one method with a prefix that skips it, or one that swaps a private field
-and restores it in a postfix, break each other depending on load order.
+and restores it in a postfix, break each other depending on load order. HarmonyX still calls hooks
+when a prefix skips the original. Hooks that depend on the vanilla action check `__runOriginal`.
+Door scope finalizers restore the saved state even when the original is skipped or throws.
 
 **Enforced in.** `NPC.Core.Patches`, `NpcCorePlugin.ApplyPatches`, `NpcEvents`.
 
 ### mod-code-never-throws-into-the-game
 
 **Rule.** Mod code the game calls into - a Harmony patch, an `NpcEvents` handler - catches every exception.
-`FailureLog` logs the first in full, then a repeat once a minute with its count. A failed prefix lets the
-game's method run; a failed postfix skips only its own work. A patch method holds the guard and calls into
-NPC.Core; it names no game member itself.
+`FailureLog` logs the first in full, then a repeat once a minute with its count. A failed prefix normally
+lets the game's method run. The disposal guard vetoes on failure because the item could be destroyed.
+A failed postfix skips only its own work. A patch method holds the guard and calls into NPC.Core.
 
 **Why.** An exception in a patch lands in the game's method: a prefix that throws skips it, a postfix that
 throws aborts its caller (a save, a room load, an undock). Mono compiles a method on its first call, so a
@@ -1246,9 +1249,9 @@ close hands the game its input back while the other is still open.
 
 ### one-sidecar-per-mod
 
-**Rule.** Each mod keeps its state in its own sidecar, registered with `NpcSaves.RegisterSidecar`
-under an extension no one else has. NPC.Core writes, deletes and prunes every sidecar with its save;
-a mod only says what goes in it.
+**Rule.** Each mod registers a sidecar writer with `NpcSaves.RegisterSidecar` under its own extension.
+NPC.Core writes when the game passes a written save to `SyncSavePreviews` and removes sidecars only
+for saves that are gone.
 
 **Why.** The sidecar lifecycle patches (write, delete, clear, prune) are hooks every mod needs
 ([one-patch-per-game-hook](#one-patch-per-game-hook)). A shared file would need a shared format; an

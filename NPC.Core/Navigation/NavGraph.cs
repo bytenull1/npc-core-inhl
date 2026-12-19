@@ -106,60 +106,6 @@ public static partial class NavGraph
         public readonly float F = f;
     }
 
-    // ------------------------------------------------------------------
-    // Save file
-    // ------------------------------------------------------------------
-
-    private sealed class NodeFile
-    {
-        public int Id;
-        public float[]? P;
-        public int T;
-    }
-
-    private sealed class GraphFile
-    {
-        public string? Owner;
-        public uint OwnerID;
-
-        [JsonProperty("Nodes")]
-        public List<NodeFile?>? Entries;
-    }
-
-    private sealed class LinkFile
-    {
-        public int A;
-        public int B;
-        /// <summary>
-        /// Pre-simplification link mode (0 Force, 1 Block, 2 Priority); only Force survived.
-        /// Absent on a file this build writes - kept so a Block/Priority link from an older
-        /// file is dropped instead of silently becoming a live connection.
-        /// </summary>
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public int? M = null; // never constructed in code - only Newtonsoft ever sets it
-    }
-
-    private sealed class NodeGraphFile
-    {
-        public readonly int Version = 4;
-        /// <summary>
-        /// Bundled file only: bumped by hand when the shipped graph changes, which
-        /// is what makes an update land without touching the user's own file.
-        /// </summary>
-        public int BundleVersion = 0;
-        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
-        public bool FuelStationAnchorUpdated;
-        /// <summary>
-        /// User file only: owners the player has taken over. Kept explicitly so an
-        /// owner can be forked and then emptied - "I want no nodes here" is not the
-        /// same answer as "I never touched this".
-        /// </summary>
-        [JsonProperty("ForkedOwners")]
-        public List<string>? Forked = [];
-        public readonly List<GraphFile?>? Graphs = [];
-        public readonly List<LinkFile?>? Links = [];
-    }
-
     private static readonly List<Node> Nodes = [];
     private static readonly List<ManualLink> ManualLinks = [];
     private static readonly Dictionary<string, uint> OwnerIds = [];
@@ -355,8 +301,8 @@ public static partial class NavGraph
         {
             if (!File.Exists(path)) return null;
 
-            NodeGraphFile? data = JsonConvert.DeserializeObject<NodeGraphFile>(File.ReadAllText(path));
-            if (data == null || data.Version < 4 || data.Graphs == null)
+            NodeGraphFile? data = ParseGraphFile(File.ReadAllText(path));
+            if (data == null)
             {
                 NpcLog.Log.LogWarning(
                     "[nav] " + label + " is corrupt or a legacy (v3) file - ignored. " +
@@ -551,7 +497,13 @@ public static partial class NavGraph
             EnsureLoaded();
             string? dir = Path.GetDirectoryName(GraphPath);
             if (dir != null && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            NodeGraphFile data = new() { FuelStationAnchorUpdated = _fuelStationAnchorKnown };
+            NodeGraphFile data = new()
+            {
+                Version = 4,
+                FuelStationAnchorUpdated = _fuelStationAnchorKnown,
+                Graphs = [],
+                Links = []
+            };
             // A new NodeGraphFile starts with empty lists.
             data.Forked!.AddRange(ForkedOwners);
 
@@ -581,7 +533,7 @@ public static partial class NavGraph
             foreach (string owner in order)
             {
                 OwnerIds.TryGetValue(owner, out uint ownerId);
-                data.Graphs!.Add(new GraphFile { Owner = owner, OwnerID = ownerId, Entries = byOwner[owner] });
+                data.Graphs.Add(new GraphFile { Owner = owner, OwnerID = ownerId, Entries = byOwner[owner] });
             }
             foreach (ManualLink l in ManualLinks)
             {
@@ -589,7 +541,7 @@ public static partial class NavGraph
                 // delete; one wholly inside the bundle is the bundle's.
                 if (!ownIds.Contains(l.A) && !ownIds.Contains(l.B)) continue;
 
-                data.Links!.Add(new LinkFile { A = l.A, B = l.B });
+                data.Links.Add(new LinkFile { A = l.A, B = l.B });
             }
 
             if (_needsLegacyShipBackup)

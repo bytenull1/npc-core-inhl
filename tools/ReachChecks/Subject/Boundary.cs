@@ -31,7 +31,7 @@ namespace NPC.Core.Navigation
         public int Count => points.Length;
         public Vector3 this[int i] => points[i];
     }
-    public static class NavGraph
+    public static partial class NavGraph
     {
         public static Vector3[] Nodes = [];
         public static int Searches;

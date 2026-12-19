@@ -84,6 +84,8 @@ Both live in `BepInEx/config/NPC.Core/`:
 | `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | refreshed when `BundleVersion` changes. The embedded graph still loads if the cache cannot be written |
 | `nodegraph.json` | F6, `npc_node save`, 20 s autosave | stores player edits and migrations |
 
+The loader ignores player files with a missing version, a version below 4, or a missing or null `Graphs` list.
+
 A graph edited while it lived in YourBuddy (`BepInEx/config/YourBuddyRoutes/nodegraph.json`) is copied
 over once, while `NPC.Core/` has none; the old file is never written or deleted.
 

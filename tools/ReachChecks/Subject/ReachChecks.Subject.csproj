@@ -6,6 +6,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../../NPC.Core/Navigation/NavGraph.File.cs" Link="NavGraph.File.cs" />
     <InternalsVisibleTo Include="ReachChecks" />
     <Compile Include="../../../NPC.Core/Agents/NpcAgent.Reach.cs" Link="NpcAgent.Reach.cs" />
     <Compile Include="../../../NPC.Core/Agents/ReachTask.cs" Link="ReachTask.cs" />

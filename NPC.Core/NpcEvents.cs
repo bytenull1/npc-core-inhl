@@ -30,21 +30,22 @@ namespace NPC.Core
         /// </summary>
         public static event Action? WorldReset;
 
-        internal static void RaiseTick() => Raise(Tick, "Tick", handler => ((Action)handler)());
+        internal static void RaiseTick() => Raise(Tick, nameof(Tick), static handler => handler());
 
         internal static void RaiseGameStarting(bool newGame) =>
-            Raise(GameStarting, "GameStarting", handler => ((Action<bool>)handler)(newGame));
+            Raise(GameStarting, nameof(GameStarting), handler => handler(newGame));
 
         internal static void RaiseSaveLoaded(string saveName) =>
-            Raise(SaveLoaded, "SaveLoaded", handler => ((Action<string>)handler)(saveName));
+            Raise(SaveLoaded, nameof(SaveLoaded), handler => handler(saveName));
 
-        internal static void RaiseWorldReset() => Raise(WorldReset, "WorldReset", handler => ((Action)handler)());
+        internal static void RaiseWorldReset() => Raise(WorldReset, nameof(WorldReset), static handler => handler());
 
         /// <summary>
         /// Each handler on its own: one mod's exception must not starve the next mod's handler.
         /// docs/invariants.md#mod-code-never-throws-into-the-game
         /// </summary>
-        private static void Raise(Delegate? multicast, string name, Action<Delegate> invoke)
+        private static void Raise<THandler>(THandler? multicast, string name, Action<THandler> invoke)
+            where THandler : Delegate
         {
             if (multicast == null) return;
 
@@ -52,7 +53,7 @@ namespace NPC.Core
             {
                 try
                 {
-                    invoke(handler);
+                    invoke((THandler)handler);
                 }
                 catch (Exception ex)
                 {

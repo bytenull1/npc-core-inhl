@@ -1,10 +1,10 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
 using Space.Data;
-using System;
-using System.Collections.Generic;
-using System.Globalization;
 using UnityEngine;
 
 namespace NPC.Core.Agents
@@ -967,7 +967,8 @@ namespace NPC.Core.Agents
             if (player != null && health != null)
             {
                 Environment? playerEnv = player.CurrentEnvironment;
-                line += $" | player threat {playerThreat}, death {(playerCounter.HasValue ? playerCounter.Value.ToString(CultureInfo.InvariantCulture) : "?")}/{DeathCounterArmed}" +
+                string counter = playerCounter?.ToString(CultureInfo.InvariantCulture) ?? "?";
+                line += $" | player threat {playerThreat}, death {counter}/{DeathCounterArmed}" +
                         (playerEnv != null ? $" (O2 {playerEnv.Data.Oxygen / 100f:0.0}%, {playerEnv.Data.Temperature / 100f:0.0}C)" : " (no air)") +
                         (playerEnv == env ? ", same air" : ", OTHER air") + ", buffs:";
                 bool any = false;

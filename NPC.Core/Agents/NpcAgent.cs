@@ -164,9 +164,19 @@ namespace NPC.Core.Agents
         private static readonly List<NavGraph.ActiveNode> ReachNodeBuffer = [];
 
         // Room tracking / environment / safety
+        private enum SlowUpdatePhase
+        {
+            // These numbers are passed to INpcBrain.SlowPhase.
+            RoomAndEnvironment = 0,
+            SpaceState = 1,
+            Breathless = 2,
+            DoorCloseBehind = 3
+        }
+
+        private const int SlowPhaseCount = (int)SlowUpdatePhase.DoorCloseBehind + 1;
         private Room? forcedRoom = null;
         private float slowTimer = 0f;
-        private int slowPhase = 0;
+        private SlowUpdatePhase slowPhase;
 
         // Last confirmed floor plane. The NPC's own feet are not a good reference:
         // after hopping onto a counter every real floor looks "elevated". A new plane is
@@ -207,8 +217,8 @@ namespace NPC.Core.Agents
             brain = npcBrain;
             settings = agentSettings;
             // NPCs spawned together would otherwise run each slow phase and replan in the same frame.
-            int stagger = Number % 4;
-            slowPhase = stagger;
+            int stagger = Number % SlowPhaseCount;
+            slowPhase = (SlowUpdatePhase)stagger;
             slowTimer = stagger * 0.015f;
             navPathRecalcAt = Time.time + stagger * 0.055f;
             ragdollObject = body.Ragdoll;
@@ -502,11 +512,11 @@ namespace NPC.Core.Agents
             if (slowTimer < 0.06f) return;
 
             slowTimer = 0f;
-            slowPhase = (slowPhase + 1) % 4;
+            slowPhase = (SlowUpdatePhase)(((int)slowPhase + 1) % SlowPhaseCount);
 
             switch (slowPhase)
             {
-                case 0:
+                case SlowUpdatePhase.RoomAndEnvironment:
                     // docs/invariants.md#an-npc-rides-its-own-floor
                     if (!Floating)
                     {
@@ -516,17 +526,17 @@ namespace NPC.Core.Agents
                     UpdateRoomTracking();
                     UpdateEnvironment();
                     break;
-                case 1:
+                case SlowUpdatePhase.SpaceState:
                     UpdateSpaceState(player);
                     break;
-                case 2:
+                case SlowUpdatePhase.Breathless:
                     BreathlessCheck();
                     break;
-                case 3:
+                case SlowUpdatePhase.DoorCloseBehind:
                     UpdateDoorCloseBehind();
                     break;
             }
-            brain.SlowPhase(slowPhase, player);
+            brain.SlowPhase((int)slowPhase, player);
         }
 
         // ------------------------------------------------------------------

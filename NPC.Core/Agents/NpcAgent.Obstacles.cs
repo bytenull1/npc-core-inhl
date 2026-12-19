@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Text;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
@@ -721,18 +722,20 @@ namespace NPC.Core.Agents
                         parent = parent.parent;
                     }
 
-                    string components = "";
+                    var components = new StringBuilder();
                     foreach (Component component in blocker.GetComponents<Component>())
                     {
                         if (component == null) continue;
 
-                        components += (components.Length > 0 ? ", " : "") + component.GetType().Name;
+                        if (components.Length > 0) components.Append(", ");
+
+                        components.Append(component.GetType().Name);
                     }
 
                     NpcLog.Log.LogWarning(string.Format(CultureInfo.InvariantCulture,
                         "[ai] Blocked by '{0}' (layer '{1}') at path '{2}'; components: {3}; distance {4:0.00} {5}",
-                        blocker.gameObject.name, LayerMask.LayerToName(blocker.gameObject.layer), path, components, blockerDistance,
-                        DescribeSurface(blockerHit, dir)));
+                        blocker.gameObject.name, LayerMask.LayerToName(blocker.gameObject.layer), path, components.ToString(),
+                        blockerDistance, DescribeSurface(blockerHit, dir)));
                 }
                 else
                 {

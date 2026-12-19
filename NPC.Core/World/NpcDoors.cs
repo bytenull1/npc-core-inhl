@@ -205,7 +205,7 @@ namespace NPC.Core.World
             // Airlocks cycle themselves; opening one risks venting.
             if (IsAirlockGate(gate)) return false;
             // docs/invariants.md#keep-electricitypanelgate-excluded
-            if (gate.gameObject.name.IndexOf("ElectricityPanelGate", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (gate.gameObject.name.Contains("ElectricityPanelGate", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -601,9 +601,9 @@ namespace NPC.Core.World
         public static bool AnyKnownDoorMatches()
         {
             RefreshPasswordGates();
-            foreach (KeyValuePair<Gate, DoorPinCode> entry in PasswordGates)
+            foreach (DoorPinCode panel in PasswordGates.Values)
             {
-                if (entry.Value != null && CodeKnown(entry.Value.initialPinCode)) return true;
+                if (panel != null && CodeKnown(panel.initialPinCode)) return true;
             }
             return false;
         }
@@ -620,7 +620,7 @@ namespace NPC.Core.World
             return CodeSet;
         }
 
-        private static bool CodeKnown(int? code) => code.HasValue && Codes().Contains(code.Value);
+        private static bool CodeKnown(int? code) => code is int pin && Codes().Contains(pin);
 
         /// <summary>
         /// The NPC running now opens pin-code doors without the code (NpcAgent.KnowsEveryCode).

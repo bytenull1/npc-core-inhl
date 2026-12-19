@@ -42,12 +42,11 @@ namespace NPC.Core.Navigation
 
         private void DrawShipLinks(ref int lines, NpcAgent? agent)
         {
-            int closest = -1;
+            NavGraph.ShipLink? closest = null;
             float bestDistance = 3f * 3f;
             int drawn = 0;
-            for (int i = 0; i < shipLinks.Count; i++)
+            foreach (NavGraph.ShipLink link in shipLinks)
             {
-                NavGraph.ShipLink link = shipLinks[i];
                 if (!LinkNearby(link)) continue;
 
                 drawn++;
@@ -57,12 +56,11 @@ namespace NPC.Core.Navigation
                 if (distance >= bestDistance) continue;
 
                 bestDistance = distance;
-                closest = i;
+                closest = link;
             }
 
-            for (int i = 0; i < shipLinks.Count; i++)
+            foreach (NavGraph.ShipLink link in shipLinks)
             {
-                NavGraph.ShipLink link = shipLinks[i];
                 if (!LinkNearby(link)) continue;
 
                 Color color = link.Blocker == null ? UsableLinkColor : BlockedLinkColor;
@@ -70,11 +68,10 @@ namespace NPC.Core.Navigation
             }
 
             shipSummary += $"\nShip links: {drawn} nearby (green usable, red blocked)";
-            if (closest >= 0)
+            if (closest is { } selected)
             {
-                NavGraph.ShipLink link = shipLinks[closest];
-                shipSummary += $"\n{(link.Dock ? "Dock link" : "Selected link")}: {link.FromRoom} to {link.ToRoom}" +
-                               $"\n{link.Blocker ?? "Usable"}";
+                shipSummary += $"\n{(selected.Dock ? "Dock link" : "Selected link")}: {selected.FromRoom} to {selected.ToRoom}" +
+                               $"\n{selected.Blocker ?? "Usable"}";
             }
             if (agent == null) shipSummary += "\nUsing shared door knowledge. NPC permissions unavailable.";
         }

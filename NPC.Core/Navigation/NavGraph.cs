@@ -1869,11 +1869,11 @@ namespace NPC.Core.Navigation
             // next, so one that cannot beat a finish already found is never probed. docs/navigation.md#4-a-findpath
             // avoidEntry is barred from the whole search: docs/invariants.md#avoid-entry-bars-the-whole-search
             HashSet<int>? excluded = null;
-            if (avoidEntry.HasValue)
+            if (avoidEntry is { } entryToAvoid)
             {
-                foreach (int id in world.Keys)
+                foreach ((int id, Vector3 position) in world)
                 {
-                    if ((world[id] - avoidEntry.Value).sqrMagnitude < AvoidEntryRadius * AvoidEntryRadius)
+                    if ((position - entryToAvoid).sqrMagnitude < AvoidEntryRadius * AvoidEntryRadius)
                     {
                         if (excluded == null)
                         {
@@ -1887,15 +1887,15 @@ namespace NPC.Core.Navigation
 
             List<SeedCandidate> candidates = PathCandidates;
             candidates.Clear();
-            foreach (int id in world.Keys)
+            foreach ((int id, Vector3 position) in world)
             {
                 if (excluded != null && excluded.Contains(id)) continue;
 
-                float d = Vector3.Distance(start, world[id]);
+                float d = Vector3.Distance(start, position);
                 if (d > MaxSeedDist) continue;
 
-                float g = SeedCost(start, startFloorY, world[id], floors[id], cameFromPos);
-                candidates.Add(new SeedCandidate(id, d, g, g + Vector3.Distance(world[id], end)));
+                float g = SeedCost(start, startFloorY, position, floors[id], cameFromPos);
+                candidates.Add(new SeedCandidate(id, d, g, g + Vector3.Distance(position, end)));
             }
             candidates.Sort((x, y) => x.F.CompareTo(y.F));
             int nextCandidate = 0;
@@ -2048,14 +2048,14 @@ namespace NPC.Core.Navigation
 
                 foreach (Edge e in edges)
                 {
-                    if (closedSet.Contains(e.To) || !world.ContainsKey(e.To)) continue;
+                    if (closedSet.Contains(e.To) || !world.TryGetValue(e.To, out Vector3 destination)) continue;
 
                     if (excluded != null && excluded.Contains(e.To)) continue;
                     // Links are filtered too: their LOS exemption is about sight lines, and a
                     // locked door is not one. docs/invariants.md#locked-doors-block-edges
                     bool blocked = e.Gates != null
-                        ? RejectGeneratedLink(current, e, world[current], world[e.To])
-                        : DoorBlocks(world[current], world[e.To]);
+                        ? RejectGeneratedLink(current, e, world[current], destination)
+                        : DoorBlocks(world[current], destination);
                     if (blocked) continue;
                     // An Outdoor node is entered only by a walk allowed outside.
                     // docs/navigation.md#node-types
@@ -2066,7 +2066,7 @@ namespace NPC.Core.Navigation
 
                     cameFrom[e.To] = current;
                     gScore[e.To] = tentative;
-                    fScore[e.To] = tentative + Vector3.Distance(world[e.To], end);
+                    fScore[e.To] = tentative + Vector3.Distance(destination, end);
                     if (!openSet.Contains(e.To)) openSet.Add(e.To);
                 }
             }
@@ -2178,8 +2178,8 @@ namespace NPC.Core.Navigation
         {
             float cost = GoalCost(start, startFloorY, nodeWorld, nodeFloorY);
             // docs/invariants.md#fallback-respects-backtrack
-            if (cameFromPos.HasValue &&
-                (nodeWorld - cameFromPos.Value).sqrMagnitude < BacktrackRadius * BacktrackRadius)
+            if (cameFromPos is { } previousPosition &&
+                (nodeWorld - previousPosition).sqrMagnitude < BacktrackRadius * BacktrackRadius)
             {
                 cost += BacktrackPenalty;
             }

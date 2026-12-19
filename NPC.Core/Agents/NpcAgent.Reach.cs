@@ -1,3 +1,4 @@
+using System.Globalization;
 using NPC.Core.Navigation;
 using UnityEngine;
 using static NPC.Core.Agents.ReachTask;
@@ -113,7 +114,7 @@ namespace NPC.Core.Agents
                 if (NpcLog.Level >= 2 && Misses.Nodes <= ReachTraceNodes)
                 {
                     NearestMisses.Append(Misses.Nodes > 1 ? "; #" : "#").Append(active.Id).Append(' ')
-                        .Append(Mathf.Sqrt(flatSq).ToString("0.0")).Append("m:");
+                        .Append(Mathf.Sqrt(flatSq).ToString("0.0", CultureInfo.InvariantCulture)).Append("m:");
                 }
                 // An Outdoor node is not a stand point for a walk that may not go outside.
                 if (!task.MayGoOutside && active.Type == NodeType.Outdoor)

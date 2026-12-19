@@ -1,3 +1,4 @@
+using System.Globalization;
 using NPC.Core.World;
 using Space;
 using Space.Data;
@@ -147,7 +148,7 @@ namespace NPC.Core.Agents
             float distance = Vector3.Distance(BodyCentre, you);
             if (distance > FlightLeash && IsPlayerInSpace(player))
             {
-                RescueBehindPlayer(you, "more than " + FlightLeash.ToString("0") + " m from you");
+                RescueBehindPlayer(you, "more than " + FlightLeash.ToString("0", CultureInfo.InvariantCulture) + " m from you");
                 return Vector3.zero;
             }
 
@@ -492,7 +493,7 @@ namespace NPC.Core.Agents
             if (Time.time - flightStuckSince < FlightStuckSeconds) return;
 
             flightStuckSince = -1f;
-            string why = "stuck floating for " + FlightStuckSeconds.ToString("0") + " s";
+            string why = "stuck floating for " + FlightStuckSeconds.ToString("0", CultureInfo.InvariantCulture) + " s";
             if (flightFollowsPlayer && player != null && player.Controller != null && IsPlayerInSpace(player))
             {
                 RescueBehindPlayer(player.Controller.CachedTransform.position, why);
@@ -530,7 +531,7 @@ namespace NPC.Core.Agents
                 tries++;
                 if (!FreeAt(point) || !FlightClear(point, you)) continue;
 
-                MoveInFlight(point, why + " - moved to your trail " + along.ToString("0.0") + " m behind you");
+                MoveInFlight(point, why + " - moved to your trail " + along.ToString("0.0", CultureInfo.InvariantCulture) + " m behind you");
                 return;
             }
             NpcLog.Log.LogInfo("[ai] " + Name + " is " + why + ", and no point of your trail behind you is free - it keeps flying");

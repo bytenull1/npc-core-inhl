@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
@@ -692,8 +693,8 @@ namespace NPC.Core.Navigation
 
             NpcLog.Log.LogInfo(
                 "[probe] Gate-frame rule " + (graze ? "keeping" : "ignoring") + " a hit on '" + collider.gameObject.name + "' " +
-                across.ToString("0.00") + "m across gate '" + gate.gameObject.name +
-                "' (opening " + allowed.ToString("0.00") + "m)" + (graze
+                across.ToString("0.00", CultureInfo.InvariantCulture) + "m across gate '" + gate.gameObject.name +
+                "' (opening " + allowed.ToString("0.00", CultureInfo.InvariantCulture) + "m)" + (graze
                     ? ": the line only grazes the jamb and crosses the wall elsewhere."
                     : " - if that point is wall rather than doorway, this gate's opening is too wide."));
         }
@@ -744,11 +745,11 @@ namespace NPC.Core.Navigation
                 GateOpening o = OpeningOf(gate);
                 Vector3 p = gate.transform.position;
                 lines.Add("[probe] gate '" + ScenePath(gate.transform) + "' pos(" +
-                          p.x.ToString("0.00") + "," + p.y.ToString("0.00") + "," + p.z.ToString("0.00") +
-                          ") " + o.Anchors + " leaves " + o.LeafHeight.ToString("0.00") + "m tall -> " +
+                          p.x.ToString("0.00", CultureInfo.InvariantCulture) + "," + p.y.ToString("0.00", CultureInfo.InvariantCulture) + "," + p.z.ToString("0.00", CultureInfo.InvariantCulture) +
+                          ") " + o.Anchors + " leaves " + o.LeafHeight.ToString("0.00", CultureInfo.InvariantCulture) + "m tall -> " +
                           (o.IsPassage
-                              ? "opening " + o.HalfWidth.ToString("0.00") + "m " +
-                                (o.LocalAxes ? "slot depth " + GateOpeningHalfDepth.ToString("0.00") + "m" : "cylinder, axes unconfirmed")
+                              ? "opening " + o.HalfWidth.ToString("0.00", CultureInfo.InvariantCulture) + "m " +
+                                (o.LocalAxes ? "slot depth " + GateOpeningHalfDepth.ToString("0.00", CultureInfo.InvariantCulture) + "m" : "cylinder, axes unconfirmed")
                               : "no leaves, not a door - carves nothing"));
             }
         }

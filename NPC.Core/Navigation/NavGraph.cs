@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Newtonsoft.Json;
@@ -2110,11 +2111,11 @@ namespace NPC.Core.Navigation
                 NpcLog.Log.LogInfo(
                     finishesAtGoal
                         ? $"[nav] FindPath: total {bestTotal:0.0}m via {chain} -> goal, " +
-                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0") : "none")}" +
+                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none")}" +
                           $"{(avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : "")}"
                         : $"[nav] FindPath: no clear finish - approaching via {chain} " +
                           $"({GoalCost(world[goalId], floors[goalId], end, endFloorY):0.0}m of goal cost left), " +
-                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0") : "none")}" +
+                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none")}" +
                           $"{(avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : "")}");
             }
 

@@ -4,6 +4,7 @@ using Space;
 using Space.Data;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace NPC.Core.Agents
@@ -749,7 +750,7 @@ namespace NPC.Core.Agents
             if (value) SetForcedRoom(null);
             if (Floating != wasFloating) OnFloatingChanged();
             NpcLog.Log.LogInfo("[ai] " + Name + (value ? " is outside now - " : " is inside again - ") + why +
-                               (value ? " (gravity " + sideValue.ToString("0.##") + ")" : ""));
+                               (value ? " (gravity " + sideValue.ToString("0.##", CultureInfo.InvariantCulture) + ")" : ""));
         }
 
         /// <summary>
@@ -966,7 +967,7 @@ namespace NPC.Core.Agents
             if (player != null && health != null)
             {
                 Environment? playerEnv = player.CurrentEnvironment;
-                line += $" | player threat {playerThreat}, death {(playerCounter.HasValue ? playerCounter.Value.ToString() : "?")}/{DeathCounterArmed}" +
+                line += $" | player threat {playerThreat}, death {(playerCounter.HasValue ? playerCounter.Value.ToString(CultureInfo.InvariantCulture) : "?")}/{DeathCounterArmed}" +
                         (playerEnv != null ? $" (O2 {playerEnv.Data.Oxygen / 100f:0.0}%, {playerEnv.Data.Temperature / 100f:0.0}C)" : " (no air)") +
                         (playerEnv == env ? ", same air" : ", OTHER air") + ", buffs:";
                 bool any = false;

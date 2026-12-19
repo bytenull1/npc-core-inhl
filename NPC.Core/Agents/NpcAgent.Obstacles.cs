@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
@@ -279,8 +280,8 @@ namespace NPC.Core.Agents
 
                 bool shin = Physics.Raycast(GroundPos(0.25f), dir, out RaycastHit shinHit, 0.9f, ProbeLayers, QueryTriggerInteraction.Ignore);
                 bool head = Physics.Raycast(GroundPos(1.45f), dir, out RaycastHit headHit, 1.2f, ProbeLayers, QueryTriggerInteraction.Ignore);
-                report += $"\n  shinRay={(shin ? "BLOCKED by '" + shinHit.collider.gameObject.name + "' d=" + shinHit.distance.ToString("0.00") : "clear")}";
-                report += $" headRay={(head ? "BLOCKED by '" + headHit.collider.gameObject.name + "' d=" + headHit.distance.ToString("0.00") : "clear")}";
+                report += $"\n  shinRay={(shin ? "BLOCKED by '" + shinHit.collider.gameObject.name + "' d=" + shinHit.distance.ToString("0.00", CultureInfo.InvariantCulture) : "clear")}";
+                report += $" headRay={(head ? "BLOCKED by '" + headHit.collider.gameObject.name + "' d=" + headHit.distance.ToString("0.00", CultureInfo.InvariantCulture) : "clear")}";
                 report += $" jumpArmed={wantJump} grounded={cc != null && cc.isGrounded} stairLeg={walkingStairLeg}";
 
                 if (count > 0 || shin || head) NpcLog.Log.LogWarning(report);
@@ -728,7 +729,7 @@ namespace NPC.Core.Agents
                         components += (components.Length > 0 ? ", " : "") + component.GetType().Name;
                     }
 
-                    NpcLog.Log.LogWarning(string.Format(
+                    NpcLog.Log.LogWarning(string.Format(CultureInfo.InvariantCulture,
                         "[ai] Blocked by '{0}' (layer '{1}') at path '{2}'; components: {3}; distance {4:0.00} {5}",
                         blocker.gameObject.name, LayerMask.LayerToName(blocker.gameObject.layer), path, components, blockerDistance,
                         DescribeSurface(blockerHit, dir)));

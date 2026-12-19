@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using UnityEngine;
@@ -430,7 +431,7 @@ namespace NPC.Core.Agents
             followStepOffUntil = Time.time + 1.2f;
             navPlan = null;
             NpcLog.Log.LogWarning(
-                "[ai] Idle " + IdleNoRouteGiveUp.ToString("0.0") + "s above my own floor with no route - stepping off");
+                "[ai] Idle " + IdleNoRouteGiveUp.ToString("0.0", CultureInfo.InvariantCulture) + "s above my own floor with no route - stepping off");
         }
 
         /// <summary>

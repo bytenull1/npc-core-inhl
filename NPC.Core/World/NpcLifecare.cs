@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -253,7 +254,7 @@ namespace NPC.Core.World
                 {
                     NpcLog.Log.LogInfo(
                         "[lifecare] Lifecare scan finished: aboard=" + aboard +
-                        ", pos=" + npc.Transform.position.ToString("0.0") +
+                        ", pos=" + npc.Transform.position.ToString("0.0", CultureInfo.InvariantCulture) +
                         ", trackedRoom=" + lifeform.TrackedRoomName +
                         " -> icon " + (entry.LocalPos.HasValue ? "shown" : "hidden"));
                 }
@@ -286,7 +287,7 @@ namespace NPC.Core.World
                     "[lifecare] Lifecare icon state: enabled=" + icon.enabled +
                     ", activeInHierarchy=" + icon.gameObject.activeInHierarchy +
                     ", parent=" + (icon.transform.parent != null ? icon.transform.parent.name : "none") +
-                    ", localPos=" + icon.transform.localPosition.ToString("0.0") +
+                    ", localPos=" + icon.transform.localPosition.ToString("0.0", CultureInfo.InvariantCulture) +
                     ", playerIcon=" + (playerIcon != null && playerIcon.enabled) +
                     ", label=" + (label != null ? label.text : "<no label>"));
             }
@@ -361,7 +362,7 @@ namespace NPC.Core.World
             }
 
             // Assigning TMP text forces a mesh rebuild, and this runs on every poll.
-            string text = count.ToString();
+            string text = count.ToString(CultureInfo.CurrentCulture);
             if (label.text != text) label.text = text;
         }
 

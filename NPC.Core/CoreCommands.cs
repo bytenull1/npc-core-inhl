@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using BepInEx.Configuration;
 using NPC.Core.Navigation;
 using NPC.Core.World;
@@ -124,7 +125,7 @@ namespace NPC.Core
             {
                 List<Vector3> nodes = NavGraph.GetAllNodesWorld();
                 NpcConsole.Print("Nav nodes (" + nodes.Count + "):");
-                for (int i = 0; i < nodes.Count; i++) NpcConsole.Print("  #" + i + ": " + nodes[i].ToString("0.00"));
+                for (int i = 0; i < nodes.Count; i++) NpcConsole.Print("  #" + i + ": " + nodes[i].ToString("0.00", CultureInfo.InvariantCulture));
             }
             else if (sub == "remove" || sub == "delete")
             {

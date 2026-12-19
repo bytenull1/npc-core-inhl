@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using BepInEx.Configuration;
 using NPC.Core.World;
 using Space;
@@ -128,7 +129,7 @@ namespace NPC.Core.Navigation
                 NavGraph.RemoveNode(selectedNode);
                 cachedNodes = NavGraph.GetAllNodesWorld();
                 selectedNode = -1;
-                NpcLog.Log.LogInfo("[editor] Node removed at " + removed.ToString("0.00") +
+                NpcLog.Log.LogInfo("[editor] Node removed at " + removed.ToString("0.00", CultureInfo.InvariantCulture) +
                                             " owner '" + removedOwner +
                                             "' (total " + NavGraph.AuthoredNodeCount + ")");
             }
@@ -369,7 +370,7 @@ namespace NPC.Core.Navigation
                 float dist = player != null && player.Controller != null
                     ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selectedNode])
                     : 0f;
-                text += "\nNearest: #" + selectedNode + " (" + dist.ToString("0.0") + "m)" +
+                text += "\nNearest: #" + selectedNode + " (" + dist.ToString("0.0", CultureInfo.CurrentCulture) + "m)" +
                         " [" + NavGraph.GetNodeOwner(selectedNode) +
                         NodeTypeLabel(NavGraph.GetNodeType(selectedNode)) +
                         "]";

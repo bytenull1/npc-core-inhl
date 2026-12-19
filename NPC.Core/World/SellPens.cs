@@ -90,7 +90,7 @@ namespace NPC.Core.World
                 {
                     // By name: the fences are what make a station a pen rather than a counter,
                     // and nothing else about them tells them apart from the console's own mesh.
-                    if (collider == null || collider.isTrigger || !collider.gameObject.name.StartsWith("Fence")) continue;
+                    if (collider == null || collider.isTrigger || !collider.gameObject.name.StartsWith("Fence", System.StringComparison.Ordinal)) continue;
 
                     if (!fenced) pen = collider.bounds;
                     else pen.Encapsulate(collider.bounds);

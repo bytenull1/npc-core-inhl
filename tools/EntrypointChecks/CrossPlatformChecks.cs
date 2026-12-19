@@ -27,10 +27,10 @@ public sealed class CrossPlatformChecks
         using Checks.TempDirectory tempDir = new("in-discovery-check");
         // Windows PE pair
         string winDir = Path.Combine(tempDir, "win");
-        Directory.CreateDirectory(Path.Combine(winDir, "IsolatedInhale_Data", "Managed"));
-        WriteFakePe(Path.Combine(winDir, "IsolatedInhale.exe"));
-        File.WriteAllBytes(Path.Combine(winDir, "IsolatedInhale_Data", "Managed", "Assembly-CSharp.dll"), []);
-        AssertDiscovers(compatDll, winDir, "IsolatedInhale_Data");
+        Directory.CreateDirectory(Path.Combine(winDir, "Isolated Inhale_Data", "Managed"));
+        WriteFakePe(Path.Combine(winDir, "Isolated Inhale.exe"));
+        File.WriteAllBytes(Path.Combine(winDir, "Isolated Inhale_Data", "Managed", "Assembly-CSharp.dll"), []);
+        AssertDiscovers(compatDll, winDir, "Isolated Inhale_Data");
 
         // Linux ELF pair (0.9.0 renamed binary without space)
         string linDir = Path.Combine(tempDir, "linux");

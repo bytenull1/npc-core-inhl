@@ -69,10 +69,8 @@ give the answer and the evidence it rests on.
   A single simple guard such as `if (x) return;` can fit on one line within 120 columns.
 - Reuse preallocated buffers and use NonAlloc overloads for repeated physics queries.
 - For null-forgiving operators, document the guard the compiler cannot see. On `UnityEngine.Object`
-  subclasses (`MonoBehaviour`, `Component`, `GameObject`, `Transform`, `Texture`, `Material`, etc.),
-  NEVER use `is null`, `is not null`, `is { }`, `is not { }`, property patterns (`is T { ... }`),
-  `?.`, or `??`; always use `== null` / `!= null` so destroyed objects are handled correctly.
-  `Microsoft.Unity.Analyzers` `UNT0029` only flags `is null`/`is not null`, not `{ }` property patterns.
+  subclasses, always use `== null` / `!= null` so destroyed objects are handled correctly; never use
+  `?.`, `??`, `is null`, `is not null`, or `{ }` property patterns (which `UNT0029` misses).
   Resolve nullable warnings by establishing the actual guard or fallback.
 - Keep one-off tools local. Commit tools contributors will run again.
 - Prefer direct calls against the build-only publicized game assembly and typed HarmonyX injection.

@@ -14,7 +14,7 @@ copyright. Generate them locally; all of it is gitignored.
 
 The tool has no dependencies and searches upward from both the current directory and its
 own folder. On Windows and Linux, look for `<basename>_Data` beside the game executable.
-The Windows release pairs `IsolatedInhale.exe` with `IsolatedInhale_Data/`.
+The Windows release pairs `Isolated Inhale.exe` with `Isolated Inhale_Data/`.
 On macOS, look for `<game>.app/Contents/Resources/Data`. The data directory contains
 `level1` and `globalgamemanagers.assets`. For a relocated checkout or multiple installations,
 pass `--data "<game-data>"` before the subcommand.

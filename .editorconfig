@@ -55,6 +55,10 @@ dotnet_naming_style.interface_style.capitalization = pascal_case
 dotnet_diagnostic.CA2200.severity = warning
 dotnet_diagnostic.CA1854.severity = warning
 
+# Specify string comparison and formatting culture explicitly.
+dotnet_diagnostic.CA1310.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+
 # Unused usings, unused/unread private members, unused parameters, missing readonly.
 dotnet_diagnostic.IDE0005.severity = warning
 dotnet_diagnostic.IDE0044.severity = warning

@@ -49,18 +49,20 @@ public static class EntrypointPatcher
     {
         try
         {
-            ConfigFile? coreConfig = ReadCoreConfig();
-            if (coreConfig == null)
+            if (CoreConfigProperty?.GetValue(null) is not ConfigFile coreConfig)
             {
-                LogWarning("BepInEx CoreConfig was not found; skipped automatic entrypoint setup.");
+                LogMessage(LogLevel.Warning, "BepInEx CoreConfig was not found; skipped automatic entrypoint setup.");
                 return;
             }
 
-            ConfigureCoreConfig(coreConfig, LogInfo, LogWarning);
+            ConfigureCoreConfig(
+                coreConfig,
+                message => LogMessage(LogLevel.Info, message),
+                message => LogMessage(LogLevel.Warning, message));
         }
         catch (Exception ex)
         {
-            LogWarning($"Automatic entrypoint setup failed: {ex.Message}");
+            LogMessage(LogLevel.Warning, $"Automatic entrypoint setup failed: {ex.Message}");
         }
     }
 
@@ -85,7 +87,9 @@ public static class EntrypointPatcher
         string currentMethod = methodEntry.Value;
 
         if (IsTargetEntrypoint(currentAssembly, currentType, currentMethod))
+        {
             return EntrypointConfigResult.AlreadyConfigured;
+        }
 
         if (!IsDefaultEntrypoint(currentAssembly, currentType, currentMethod))
         {
@@ -133,28 +137,11 @@ public static class EntrypointPatcher
         return defaultAssembly && defaultType && defaultMethod;
     }
 
-    private static ConfigFile? ReadCoreConfig()
-    {
-        return CoreConfigProperty?.GetValue(null) as ConfigFile;
-    }
-
-    private static void LogInfo(string message)
+    private static void LogMessage(LogLevel level, string message)
     {
         try
         {
-            (_logSource ??= Logger.CreateLogSource("INHL.Entrypoint")).LogInfo(message);
-        }
-        catch
-        {
-            // Logging must never block preloader startup.
-        }
-    }
-
-    private static void LogWarning(string message)
-    {
-        try
-        {
-            (_logSource ??= Logger.CreateLogSource("INHL.Entrypoint")).LogWarning(message);
+            (_logSource ??= Logger.CreateLogSource("INHL.Entrypoint")).Log(level, message);
         }
         catch
         {

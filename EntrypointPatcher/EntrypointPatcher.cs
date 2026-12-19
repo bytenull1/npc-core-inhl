@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using Mono.Cecil;
@@ -30,12 +29,6 @@ public static class EntrypointPatcher
     internal const string TargetType = "SceneLoader";
     internal const string TargetMethod = "Awake";
 
-    private const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-
-    // ConfigFile.CoreConfig is internal, so bind its getter once instead of rediscovering it.
-    private static readonly PropertyInfo? CoreConfigProperty =
-        typeof(ConfigFile).GetProperty("CoreConfig", AnyStatic);
-
     private static ManualLogSource? _logSource;
 
     /// <summary>Requests no assembly rewrites because initialization configures the entrypoint.</summary>
@@ -49,7 +42,7 @@ public static class EntrypointPatcher
     {
         try
         {
-            if (CoreConfigProperty?.GetValue(null) is not ConfigFile coreConfig)
+            if (ConfigFile.CoreConfig is not ConfigFile coreConfig)
             {
                 LogMessage(LogLevel.Warning, "BepInEx CoreConfig was not found; skipped automatic entrypoint setup.");
                 return;

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -66,12 +65,8 @@ public sealed partial class Checks
             try
             {
                 // Redirect BepInEx's singleton before any config tests in this class run.
-                PropertyInfo? configPath = typeof(Paths).GetProperty(nameof(Paths.BepInExConfigPath));
-                Assert.NotNull(configPath);
-                configPath.SetValue(null, path);
-                PropertyInfo? coreConfig = typeof(ConfigFile).GetProperty("CoreConfig", BindingFlags.Static | BindingFlags.NonPublic);
-                Assert.NotNull(coreConfig);
-                config = Assert.IsType<ConfigFile>(coreConfig.GetValue(null));
+                Paths.BepInExConfigPath = path;
+                config = ConfigFile.CoreConfig;
                 Assert.Equal(path, config.ConfigFilePath);
             }
             catch

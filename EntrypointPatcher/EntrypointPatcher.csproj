@@ -23,7 +23,8 @@
     <!-- Compile-only: BepInEx 5 ships Mono.Cecil 0.10.4 in BepInEx/core/. -->
     <PackageReference Include="Mono.Cecil" Version="0.10.4" PrivateAssets="all" />
     <!-- Compile-only: the preloader runs inside BepInEx and resolves the installed BepInEx.dll. -->
-    <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" PrivateAssets="all" ExcludeAssets="runtime" Publicize="true" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" IncludeAssets="build;contentFiles" />
   </ItemGroup>
 
   <ItemGroup>

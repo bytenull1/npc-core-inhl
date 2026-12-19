@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Text;
 using NPC.Core.Navigation;
 using UnityEngine;
 using static NPC.Core.Agents.ReachTask;
@@ -35,7 +37,7 @@ namespace NPC.Core.Agents
                 hasApproach = true;
                 NavPath? found = NavGraph.FindPath(start, node, mayGoOutside: task.MayGoOutside);
                 blockedByDoor |= NavGraph.LastPathBlockedByDoor;
-                if (found is not { Count: > 0 } route || (route[route.Count - 1] - node).sqrMagnitude > .25f) return false;
+                if (found is not { Count: > 0 } route || (route[^1] - node).sqrMagnitude > .25f) return false;
                 chosen = route;
                 return true;
             });
@@ -71,7 +73,7 @@ namespace NPC.Core.Agents
         private static ReachMisses Misses;
         // Level 2: each of the nearest ReachTraceNodes nodes and its stand points' verdicts, e.g. "#286 0,8m: walk sight sight".
         private const int ReachTraceNodes = 3;
-        private static readonly System.Text.StringBuilder NearestMisses = new();
+        private static readonly StringBuilder NearestMisses = new();
 
         private static void TraceMiss(string verdict)
         {
@@ -86,7 +88,7 @@ namespace NPC.Core.Agents
             return blocker == null ? "sight" : $"sight({blocker.name} y{NavProbe.SightBlockY:0.00})";
         }
 
-        private static bool FindReachNode(ReachTask task, System.Func<Vector3, bool>? reachable)
+        private static bool FindReachNode(ReachTask task, Func<Vector3, bool>? reachable)
         {
             Misses = default;
             NearestMisses.Clear();
@@ -237,7 +239,7 @@ namespace NPC.Core.Agents
                 ? NavGraph.FindPath(FloorUnderNpc(), task.Node, mayGoOutside: task.MayGoOutside)
                 : null;
             task.Replans++;
-            if (plan is { Count: > 0 } route && (route[route.Count - 1] - task.Node).sqrMagnitude <= .25f)
+            if (plan is { Count: > 0 } route && (route[^1] - task.Node).sqrMagnitude <= .25f)
             {
                 NpcLog.Log.LogInfo($"[ai] Route to {task.Name} ended {toNode.magnitude:0.0}m short of node " +
                                    $"{task.Node:0.0} - planning again ({task.Replans} of {ReachMaxReplans})");

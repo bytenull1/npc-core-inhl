@@ -1,4 +1,3 @@
-using Space;
 using UnityEngine;
 
 namespace NPC.Core.World
@@ -89,21 +88,11 @@ namespace NPC.Core.World
                 return;
             }
             // Unity's == null, not a pattern: a destroyed camera transform must read as missing.
-            Transform? cam = PlayerCamera();
+            Transform? cam = NpcPlayer.Camera;
             if (cam != null && LookingAtCorpse(cam))
             {
                 Grab();
             }
-        }
-
-        private static Transform? PlayerCamera()
-        {
-            Player? player = NpcPlayer.Pilot;
-            if (player == null || player.Controller == null) return null;
-
-            return player.Controller.CameraAnimator != null
-                ? player.Controller.CameraAnimator.CachedTransform
-                : player.Controller.CachedTransform;
         }
 
         /// <summary>
@@ -169,7 +158,7 @@ namespace NPC.Core.World
         {
             if (!carried) return;
 
-            Transform? camera = PlayerCamera();
+            Transform? camera = NpcPlayer.Camera;
             if (body == null || camera == null)
             {
                 using NpcRegistry.ActingScope _ = NpcRegistry.Acting(owner);

@@ -31,11 +31,11 @@ namespace NPC.Core.World
         internal static Vector3 At(int index) => Points[index];
 
         /// <summary>
-        /// The index of the point nearest `position`, or -1 on an empty trail.
+        /// The index of the point nearest `position`, or null on an empty trail.
         /// </summary>
-        internal static int NearestIndex(Vector3 position)
+        internal static int? NearestIndex(Vector3 position)
         {
-            int best = -1;
+            int? best = null;
             float bestSqr = float.MaxValue;
             for (int i = 0; i < Points.Count; i++)
             {
@@ -65,7 +65,7 @@ namespace NPC.Core.World
             if (!outside) return;
 
             Vector3 here = pilot.Controller.CachedTransform.position;
-            if (Points.Count > 0 && (here - Points[Points.Count - 1]).sqrMagnitude < Spacing * Spacing) return;
+            if (Points.Count > 0 && (here - Points[^1]).sqrMagnitude < Spacing * Spacing) return;
 
             if (Points.Count >= Capacity) Thin();
             Points.Add(here);

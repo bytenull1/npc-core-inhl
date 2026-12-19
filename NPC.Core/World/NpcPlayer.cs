@@ -47,6 +47,22 @@ namespace NPC.Core.World
         }
 
         /// <summary>
+        /// The player's camera transform, falling back to the controller transform, or null outside a game scene.
+        /// </summary>
+        internal static Transform? Camera
+        {
+            get
+            {
+                Player? pilot = Pilot;
+                if (pilot == null || pilot.Controller == null) return null;
+
+                return pilot.Controller.CameraAnimator != null
+                    ? pilot.Controller.CameraAnimator.CachedTransform
+                    : pilot.Controller.CachedTransform;
+            }
+        }
+
+        /// <summary>
         /// The player's footstep events (0 ship floor, 1 station floor), for an NPC that should sound like
         /// the player: pass them as <see cref="Agents.NpcBody.FootstepEvents"/>. Null before there is a player.
         /// docs/game-model.md#footstep-sounds

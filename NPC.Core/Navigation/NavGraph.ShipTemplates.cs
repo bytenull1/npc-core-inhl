@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using NPC.Core.Agents;
 using NPC.Core.World;
 using UnityEngine;
+using UnityEngine.InputSystem.Utilities;
 
 namespace NPC.Core.Navigation
 {
     public static partial class NavGraph
     {
-        private readonly record struct TemplateCell(Vector3 Local, int PartIndex, Vector3 WalkOffset = default);
+        private readonly record struct TemplateCell(Vector3 Local, int? PartIndex = null, Vector3 WalkOffset = default);
         private readonly record struct InstalledCell(CustomRoom Room, RoomPart? Part, Node Node);
 
         private static readonly Dictionary<string, TemplateCell[]> RoomTemplates = new(StringComparer.Ordinal);
@@ -82,7 +83,7 @@ namespace NPC.Core.Navigation
             if (RoomTemplates.TryGetValue(name, out TemplateCell[]? cells)) return cells;
 
             List<TemplateCell> points = [];
-            var parts = room.RoomParts;
+            ReadOnlyArray<RoomPart> parts = room.RoomParts;
             bool hasHullSlots = name is "Corridor3x1_0" or "Corridor3x1_1";
             for (int i = 0; i < parts.Count; i++)
             {
@@ -101,8 +102,8 @@ namespace NPC.Core.Navigation
             // The bridge prefab has floor cells but no RoomPart components.
             if (name == "Bridge3x1_0" && points.Count == 0)
             {
-                points.Add(new TemplateCell(Vector3.zero, -1));
-                points.Add(new TemplateCell(new Vector3(0f, 0f, -3.75f), -1));
+                points.Add(new TemplateCell(Vector3.zero));
+                points.Add(new TemplateCell(new Vector3(0f, 0f, -3.75f)));
             }
 
             cells = points.ToArray();
@@ -167,7 +168,7 @@ namespace NPC.Core.Navigation
                         TemplateTransform = child,
                         LocalPos = local + Vector3.up * NodeHoverHeight
                     };
-                    RoomPart? part = cell.PartIndex >= 0 ? room.RoomParts[cell.PartIndex] : null;
+                    RoomPart? part = cell.PartIndex is { } partIndex ? room.RoomParts[partIndex] : null;
                     grid.Add(key, new InstalledCell(room, part, node));
                     TemplateNodes.Add(node);
                     NodesById.Add(node.Id, node);

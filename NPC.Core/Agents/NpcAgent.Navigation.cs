@@ -133,7 +133,7 @@ namespace NPC.Core.Agents
         /// <summary>
         /// A plan with waypoints still ahead.
         /// </summary>
-        public bool HasPlanLeft => navPlan != null && navPathIndex < navPlan.Value.Count;
+        public bool HasPlanLeft => navPlan is { } plan && navPathIndex < plan.Count;
 
         /// <summary>
         /// A waypoint of this plan was skipped rather than reached, so running out of it is not arriving:
@@ -200,11 +200,11 @@ namespace NPC.Core.Agents
                 // has to re-dereference a plan it cannot prove is still there.
                 Vector3? blockedEntry = null;
                 bool leftStairLeg = false;
-                if (navPlan == null)
+                if (navPlan is not { } currentPlan)
                 {
                     invalidReason = "no plan";
                 }
-                else if (navPathIndex >= navPlan.Value.Count)
+                else if (navPathIndex >= currentPlan.Count)
                 {
                     invalidReason = "plan exhausted";
                 }
@@ -221,7 +221,7 @@ namespace NPC.Core.Agents
                     if (NpcLog.Level >= 1)
                     {
                         NpcLog.Log.LogWarning(
-                            $"[ai] Left the stair leg to {navPlan.Value[navPathIndex]:0.0}: feet {GroundPos(0f).y:0.00} " +
+                            $"[ai] Left the stair leg to {currentPlan[navPathIndex]:0.0}: feet {GroundPos(0f).y:0.00} " +
                             $"(probe floor {start.y:0.00}) are outside {legLow:0.00}..{legHigh:0.00} - replanning from here");
                     }
                 }
@@ -231,12 +231,12 @@ namespace NPC.Core.Agents
                 }
                 // docs/invariants.md#one-entry-predicate; skipped per
                 // #commitment-skips-on-route and #links-have-no-los
-                else if (!navPlan.Value.IsForced(navPathIndex) &&
+                else if (!currentPlan.IsForced(navPathIndex) &&
                          !IsStandingOnRoute(start) &&
-                         !NavGraph.CanReachEntry(start, navPlan.Value[navPathIndex]))
+                         !NavGraph.CanReachEntry(start, currentPlan[navPathIndex]))
                 {
                     invalidReason = "entry stretch blocked";
-                    blockedEntry = navPlan.Value[navPathIndex];
+                    blockedEntry = currentPlan[navPathIndex];
                 }
                 // No "next stretch blocked" check: docs/invariants.md#links-have-no-los
                 else
@@ -250,24 +250,24 @@ namespace NPC.Core.Agents
                     // docs/invariants.md#backtrack-memory-outlives-the-plan
                     // Not after leaving a stair leg: its head is where the route resumes.
                     Vector3? cameFrom = leftStairLeg ? null
-                        : navPlan != null && navPathIndex >= 1 && navPathIndex < navPlan.Value.Count
-                            ? navPlan.Value[navPathIndex - 1]
+                        : navPlan is { } previousPlan && navPathIndex >= 1 && navPathIndex < previousPlan.Count
+                            ? previousPlan[navPathIndex - 1]
                             : hasLastDepartedWaypoint ? lastDepartedWaypoint : null;
 
                     // A blocked entry that keeps coming back gets barred, so the
                     // search must offer a different way out.
                     // docs/invariants.md#escalate-over-a-window
-                    bool entryBlocked = blockedEntry.HasValue;
+                    bool entryBlocked = false;
                     Vector3? avoidEntry = null;
                     if (Time.time - entryBlockedWindowStart > EntryBlockedWindow)
                     {
                         entryBlockedWindowStart = Time.time;
                         entryBlockedCount = 0;
                     }
-                    if (entryBlocked)
+                    if (blockedEntry is { } blocked)
                     {
-                        // entryBlocked is blockedEntry.HasValue.
-                        lastBlockedEntry = blockedEntry!.Value;
+                        entryBlocked = true;
+                        lastBlockedEntry = blocked;
                         entryBlockedCount++;
                         if (entryBlockedCount >= EntryBlockedAvoidAfter) avoidEntry = lastBlockedEntry;
                     }
@@ -286,12 +286,12 @@ namespace NPC.Core.Agents
                     if (NpcLog.Level >= 2 && Time.time >= replanLogAt)
                     {
                         replanLogAt = Time.time + 2f;
-                        string result = plan is not { Count: > 0 } ? "no path"
-                            : plan.Value.IsPartial ? $"partial, {plan.Value.Count} waypoints"
-                            : $"{plan.Value.Count} waypoints";
+                        string result = plan is not { Count: > 0 } found ? "no path"
+                            : found.IsPartial ? $"partial, {found.Count} waypoints"
+                            : $"{found.Count} waypoints";
                         NpcLog.Log.LogInfo($"[ai] Replanning ({invalidReason}): {start:0.0} to {goal:0.0}, {result}" +
                             (entryBlocked ? $", blocked entry x{entryBlockedCount} in {EntryBlockedWindow:0}s" : "") +
-                            (avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : ""));
+                            (avoidEntry is { } avoided ? $", avoiding {avoided:0.0}" : ""));
                     }
 
                     if (entryBlocked && entryBlockedCount >= EntryBlockedStepOffAfter)
@@ -381,14 +381,14 @@ namespace NPC.Core.Agents
             }
 
             // Follow path if available
-            if (navPlan != null && navPathIndex < navPlan.Value.Count)
+            if (navPlan is { } activePlan && navPathIndex < activePlan.Count)
             {
                 AdvancePlan();
 
-                if (navPathIndex < navPlan.Value.Count)
+                if (navPathIndex < activePlan.Count)
                 {
                     wantMove = true;
-                    currentMoveTarget = navPlan.Value[navPathIndex];
+                    currentMoveTarget = activePlan[navPathIndex];
                     hasMoveTarget = true;
                     return HeadingAlongPlan() * WalkSpeed;
                 }
@@ -500,20 +500,20 @@ namespace NPC.Core.Agents
         /// </summary>
         public void AdvancePlan()
         {
-            if (navPlan == null) return;
+            if (navPlan is not { } plan) return;
 
             float floorY = FloorUnderNpc().y;
             // The stair band reads the body, not the probe: docs/invariants.md#off-the-flight-is-off-the-plan
             float feetY = GroundPos(0f).y;
             Vector3 walker = GroundPos(WalkerOriginAboveFeet);
-            while (navPathIndex < navPlan.Value.Count)
+            while (navPathIndex < plan.Count)
             {
-                Vector3 wp = navPlan.Value[navPathIndex];
+                Vector3 wp = plan[navPathIndex];
                 float distXZ = new Vector2(transform.position.x - wp.x, transform.position.z - wp.z).magnitude;
                 float dist3DSquared = (walker - wp).sqrMagnitude;
                 // Deck to deck, with the deck the search measured: a fresh probe under a marker can
                 // miss and answer the marker's own Y. docs/invariants.md#floor-to-floor
-                bool sameLevel = Mathf.Abs(floorY - navPlan.Value.FloorY(navPathIndex)) <= WaypointAdvanceMaxDeltaY;
+                bool sameLevel = Mathf.Abs(floorY - plan.FloorY(navPathIndex)) <= WaypointAdvanceMaxDeltaY;
                 bool reached = (distXZ < WaypointReachedXZ && sameLevel) ||
                                dist3DSquared < WaypointReached3D * WaypointReached3D;
 
@@ -526,7 +526,7 @@ namespace NPC.Core.Agents
 
                     // ...but already walking it counts as reached, as after a mid-flight
                     // replan. docs/invariants.md#a-stair-leg-is-walked-not-improvised
-                    ProjectOntoLeg(wp, navPlan.Value[navPathIndex + 1], out _, out float length,
+                    ProjectOntoLeg(wp, plan[navPathIndex + 1], out _, out float length,
                         out float along, out float across);
                     reached |= along >= 0f && along <= length && across <= StairLegCorridor;
                 }
@@ -620,9 +620,9 @@ namespace NPC.Core.Agents
         /// </summary>
         private bool IsStandingOnRoute(Vector3 start)
         {
-            if (navPlan == null || navPathIndex < 1 || navPathIndex >= navPlan.Value.Count) return false;
+            if (navPlan is not { } plan || navPathIndex < 1 || navPathIndex >= plan.Count) return false;
 
-            return (start - navPlan.Value[navPathIndex - 1]).sqrMagnitude <=
+            return (start - plan[navPathIndex - 1]).sqrMagnitude <=
                    NavPathOnRouteRadius * NavPathOnRouteRadius;
         }
 
@@ -652,10 +652,10 @@ namespace NPC.Core.Agents
         private bool TryStairLegBand(int i, out float low, out float high)
         {
             low = high = 0f;
-            if (navPlan == null || i < 1 || i >= navPlan.Value.Count) return false;
+            if (navPlan is not { } plan || i < 1 || i >= plan.Count) return false;
 
-            float a = navPlan.Value.FloorY(i - 1);
-            float b = navPlan.Value.FloorY(i);
+            float a = plan.FloorY(i - 1);
+            float b = plan.FloorY(i);
             if (Mathf.Abs(a - b) <= WaypointAdvanceMaxDeltaY) return false;
 
             low = Mathf.Min(a, b) - WaypointAdvanceMaxDeltaY;
@@ -761,12 +761,12 @@ namespace NPC.Core.Agents
             }
 
             // Follow path to wander target
-            if (navPlan != null && navPathIndex < navPlan.Value.Count)
+            if (navPlan is { } wanderPlan && navPathIndex < wanderPlan.Count)
             {
                 // Advance past waypoints (same level-aware threshold as Pursue).
                 AdvancePlan();
 
-                if (navPathIndex >= navPlan.Value.Count)
+                if (navPathIndex >= wanderPlan.Count)
                 {
                     // Reached the end of the path: a short breath, not a long stare.
                     navPlan = null;
@@ -777,7 +777,7 @@ namespace NPC.Core.Agents
 
                 if (WaypointOverdue(out float budget))
                 {
-                    NpcLog.Log.LogInfo($"[ai] Wander waypoint {navPathIndex + 1}/{navPlan.Value.Count} not reached in " +
+                    NpcLog.Log.LogInfo($"[ai] Wander waypoint {navPathIndex + 1}/{wanderPlan.Count} not reached in " +
                                        $"{budget:0}s, picking a new target");
                     navPlan = null;
                     wanderIdleUntil = Time.time + WanderRetryDelay;
@@ -970,7 +970,7 @@ namespace NPC.Core.Agents
                 return;
             }
 
-            Vector3 goal = plan[plan.Count - 1];
+            Vector3 goal = plan[^1];
             Vector3? cameFrom = navPathIndex >= 1 ? plan[navPathIndex - 1] : null;
             NavPath? fresh = NavGraph.FindPath(start, goal, cameFrom, null, settings.MayGoOutside);
             if (fresh is not { Count: > 0 } replanned)

@@ -84,15 +84,20 @@ namespace NPC.Core.World
             // A drawn icon whose NPC stopped showing is cleared at the next scan's end.
             foreach (LifeIcon entry in Icons.Values)
             {
-                if (entry.LocalPos != null) return true;
+                if (entry.LocalPos is not null) return true;
             }
             return false;
         }
 
         private static bool Shows(INpc npc, [NotNullWhen(true)] out INpcLifeform? lifeform)
         {
-            lifeform = npc as INpcLifeform;
-            return lifeform != null && lifeform.ShowsOnLifecare;
+            if (npc is INpcLifeform { ShowsOnLifecare: true } candidate)
+            {
+                lifeform = candidate;
+                return true;
+            }
+            lifeform = null;
+            return false;
         }
 
         private static Transform? ShipTransform
@@ -253,10 +258,9 @@ namespace NPC.Core.World
                 if (NpcLog.Level >= 1)
                 {
                     NpcLog.Log.LogInfo(
-                        "[lifecare] Lifecare scan finished: aboard=" + aboard +
-                        ", pos=" + npc.Transform.position.ToString("0.0", CultureInfo.InvariantCulture) +
-                        ", trackedRoom=" + lifeform.TrackedRoomName +
-                        " -> icon " + (entry.LocalPos.HasValue ? "shown" : "hidden"));
+                        $"[lifecare] Lifecare scan finished: aboard={aboard}, " +
+                        $"pos={npc.Transform.position.ToString("0.0", CultureInfo.InvariantCulture)}, " +
+                        $"trackedRoom={lifeform.TrackedRoomName} -> icon {(entry.LocalPos is not null ? "shown" : "hidden")}");
                 }
             }
             else if (NpcLog.Level >= 1)
@@ -302,13 +306,13 @@ namespace NPC.Core.World
             {
                 if (entry.Icon == null) continue;
 
-                if (entry.LocalPos == null)
+                if (entry.LocalPos is not { } localPos)
                 {
                     if (entry.Icon.enabled) entry.Icon.enabled = false;
                     continue;
                 }
 
-                Vector3 wanted = -new Vector3(entry.LocalPos.Value.x * scale, entry.LocalPos.Value.z * scale, 0f);
+                Vector3 wanted = -new Vector3(localPos.x * scale, localPos.z * scale, 0f);
                 if (!entry.Icon.gameObject.activeSelf) entry.Icon.gameObject.SetActive(true);
 
                 entry.Icon.enabled = true;

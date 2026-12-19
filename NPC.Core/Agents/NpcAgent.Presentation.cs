@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using FMOD.Studio;
 using FMODUnity;
 using NPC.Core.World;
@@ -81,7 +82,7 @@ namespace NPC.Core.Agents
             try
             {
                 footstepInstances = new EventInstance[footstepEvents.Length];
-                string kinds = "";
+                StringBuilder kinds = new();
                 for (int i = 0; i < footstepEvents.Length; i++)
                 {
                     footstepInstances[i] = RuntimeManager.CreateInstance(footstepEvents[i]);
@@ -90,9 +91,10 @@ namespace NPC.Core.Agents
                     {
                         description.is3D(out is3D);
                     }
-                    kinds += (i > 0 ? ", " : "") + "#" + i + (is3D ? " 3D" : " 2D");
+                    if (i > 0) kinds.Append(", ");
+                    kinds.Append('#').Append(i).Append(is3D ? " 3D" : " 2D");
                 }
-                NpcLog.Log.LogInfo("[ai] Footstep events: " + kinds);
+                NpcLog.Log.LogInfo($"[ai] Footstep events: {kinds}");
             }
             catch (Exception ex)
             {
@@ -433,7 +435,11 @@ namespace NPC.Core.Agents
             points.Add(GroundPos(0.15f));
             if (hasMoveTarget) points.Add(currentMoveTarget + Vector3.up * 0.15f);
 
-            if (navPlan != null) for (int i = navPathIndex; i < navPlan.Value.Count && i < navPathIndex + 10; i++) points.Add(navPlan.Value[i] + Vector3.up * 0.15f);
+            if (navPlan is { } plan)
+            {
+                for (int i = navPathIndex; i < plan.Count && i < navPathIndex + 10; i++)
+                    points.Add(plan[i] + Vector3.up * 0.15f);
+            }
             SetLinePositions(pathLine, points);
 
             // Obstacle probe.

@@ -74,15 +74,15 @@ namespace NPC.Core.Agents
         private Vector3 flightAim;
         private Vector3 flightAimGoal;
         /// <summary>
-        /// The trail point it is flying to, or -1 when it flies straight at its goal.
+        /// The trail point it is flying to, or null when it flies straight at its goal.
         /// </summary>
-        private int flightAimIndex = -1;
+        private int? flightAimIndex;
         private float flightAimAt;
         /// <summary>
         /// The furthest trail point flown to on this way along the trail (`flightTrailStep` its
-        /// direction), for `flightTrailVersion` of the trail; -1 for none.
+        /// direction), for `flightTrailVersion` of the trail; null for none.
         /// </summary>
-        private int flightTrailProgress = -1;
+        private int? flightTrailProgress;
         private int flightTrailStep;
         private int flightTrailVersion;
         private bool flyFollowing;
@@ -252,9 +252,9 @@ namespace NPC.Core.Agents
         {
             flightVelocity = Vector3.zero;
             verticalVelocity = 0f;
-            flightAimIndex = -1;
+            flightAimIndex = null;
             flightAimAt = 0f;
-            flightTrailProgress = -1;
+            flightTrailProgress = null;
             flyFollowing = false;
             flightStuckSince = -1f;
             if (!Floating)
@@ -285,39 +285,37 @@ namespace NPC.Core.Agents
         private Vector3 FlightAimToward(Vector3 goal)
         {
             Vector3 centre = BodyCentre;
-            bool reachedTrailPoint = flightAimIndex >= 0 && (centre - flightAim).sqrMagnitude < TrailPointReached * TrailPointReached;
+            bool reachedTrailPoint = flightAimIndex.HasValue && (centre - flightAim).sqrMagnitude < TrailPointReached * TrailPointReached;
             if (Time.time < flightAimAt && !reachedTrailPoint && (flightAimGoal - goal).sqrMagnitude < 1f) return flightAim;
 
             flightAimAt = Time.time + FlightAimInterval;
             flightAimGoal = goal;
-            flightAimIndex = FlightClear(centre, goal) ? -1 : TrailIndexToward(centre, goal);
-            flightAim = flightAimIndex >= 0 ? NpcTrail.At(flightAimIndex) : goal;
+            flightAimIndex = FlightClear(centre, goal) ? null : TrailIndexToward(centre, goal);
+            flightAim = flightAimIndex is { } aimIndex ? NpcTrail.At(aimIndex) : goal;
             LogFlightAim();
             return flightAim;
         }
 
         /// <summary>
         /// Walking the trail from the point nearest the NPC toward the one nearest the goal: the last point
-        /// it can see before a run of misses, the nearest point when it sees none, -1 without a trail.
+        /// it can see before a run of misses, the nearest point when it sees none, null without a trail.
         /// Going the same way, it starts no further back than the point it already flew to: where the
         /// trail passes near itself, the nearest point can be on the other pass and turn it round.
         /// </summary>
-        private int TrailIndexToward(Vector3 centre, Vector3 goal)
+        private int? TrailIndexToward(Vector3 centre, Vector3 goal)
         {
-            if (NpcTrail.Count == 0) return -1;
+            if (NpcTrail.NearestIndex(centre) is not { } nearest || NpcTrail.NearestIndex(goal) is not { } to)
+                return null;
 
-            int nearest = NpcTrail.NearestIndex(centre);
-            int to = NpcTrail.NearestIndex(goal);
             int from = nearest;
             int step = to >= from ? 1 : -1;
-            bool onTheWay = flightTrailProgress >= 0 && flightTrailVersion == NpcTrail.Version &&
-                            (to - flightTrailProgress) * flightTrailStep >= 0;
-            if (onTheWay && (flightTrailProgress - from) * flightTrailStep > 0)
+            if (flightTrailProgress is { } progress && flightTrailVersion == NpcTrail.Version &&
+                (to - progress) * flightTrailStep >= 0 && (progress - from) * flightTrailStep > 0)
             {
-                from = flightTrailProgress;
+                from = progress;
                 step = flightTrailStep;
             }
-            int seen = -1;
+            int? seen = null;
             int misses = 0;
             int casts = 0;
             for (int i = from; ; i += step)
@@ -327,22 +325,22 @@ namespace NPC.Core.Agents
                     seen = i;
                     misses = 0;
                 }
-                else if (seen >= 0 && ++misses >= FlightAimMissRun)
+                else if (seen.HasValue && ++misses >= FlightAimMissRun)
                 {
                     break;
                 }
                 if (i == to || ++casts >= FlightAimMaxCasts) break;
             }
-            if (seen < 0)
+            if (seen is not { } lastSeen)
             {
                 // Nothing in sight: the nearest point, and the controller slides along whatever is in between.
-                flightTrailProgress = -1;
+                flightTrailProgress = null;
                 return nearest;
             }
-            flightTrailProgress = seen;
+            flightTrailProgress = lastSeen;
             flightTrailStep = step;
             flightTrailVersion = NpcTrail.Version;
-            return seen;
+            return lastSeen;
         }
 
         /// <summary>
@@ -499,9 +497,9 @@ namespace NPC.Core.Agents
                 RescueBehindPlayer(player.Controller.CachedTransform.position, why);
             }
             // Only a hop in sight: a point past a shut door is not on the way.
-            else if (flightAimIndex >= 0 && FreeAt(flightAim) && FlightClear(BodyCentre, flightAim))
+            else if (flightAimIndex is { } aimIndex && FreeAt(flightAim) && FlightClear(BodyCentre, flightAim))
             {
-                MoveInFlight(flightAim, why + " - moved on to point " + (flightAimIndex + 1) + " of your trail");
+                MoveInFlight(flightAim, $"{why} - moved on to point {aimIndex + 1} of your trail");
             }
             else if (Time.time - flightStuckLoggedAt >= 15f)
             {
@@ -549,15 +547,14 @@ namespace NPC.Core.Agents
         /// </summary>
         private void LogFlightAim()
         {
-            bool onTrail = flightAimIndex >= 0;
+            bool onTrail = flightAimIndex.HasValue;
             if (onTrail == flightAimLoggedTrail || NpcLog.Level < 1 || Time.time < flightAimLoggedAt) return;
 
             flightAimLoggedTrail = onTrail;
             flightAimLoggedAt = Time.time + 5f;
-            NpcLog.Log.LogInfo(onTrail
-                ? "[ai] " + Name + " cannot fly straight there - following your trail (point " + (flightAimIndex + 1) +
-                  " of " + NpcTrail.Count + ")"
-                : "[ai] " + Name + " flies straight at its goal again");
+            NpcLog.Log.LogInfo(flightAimIndex is { } aimIndex
+                ? $"[ai] {Name} cannot fly straight there - following your trail (point {aimIndex + 1} of {NpcTrail.Count})"
+                : $"[ai] {Name} flies straight at its goal again");
         }
     }
 }

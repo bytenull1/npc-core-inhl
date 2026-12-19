@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Globalization;
-using BepInEx.Configuration;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
@@ -21,14 +20,14 @@ namespace NPC.Core
         internal static void Register()
         {
             // What the doorway carve-out decided for every gate, and from what. docs/probes.md
-            NpcConsole.Register(Owner, "npc_gates", delegate
+            NpcConsole.Register(Owner, "npc_gates", _ =>
             {
                 foreach (string line in NavProbe.DescribeGates()) NpcConsole.Print(line);
             });
             NpcConsole.Register(Owner, "npc_node", Node, "<subcommand>",
                 ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork",
                     "migrate_fuelstation"]);
-            NpcConsole.Register(Owner, "node_editor", delegate
+            NpcConsole.Register(Owner, "node_editor", _ =>
             {
                 NodeEditor? editor = NpcCorePlugin.NodeEditor;
                 if (editor == null)
@@ -37,39 +36,43 @@ namespace NPC.Core
                     return;
                 }
                 editor.Active = !editor.Active;
-                NpcConsole.Print("Node editor: " + (editor.Active ? "ON" : "OFF") +
-                                 " - " + KeyName(NpcCorePlugin.ConfigEditorToggleKey) + "=toggle, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorPlaceKey) + "/Numpad0=place, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorDeleteKey) + "=remove, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorLinksKey) + "=connections, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorForceLinkKey) + "=link (2 presses), " +
-                                 KeyName(NpcCorePlugin.ConfigEditorClearLinksKey) + "=clear the node's links, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorTypeKey) + "=node type, " +
-                                 KeyName(NpcCorePlugin.ConfigEditorSaveKey) + "=save");
+                NpcConsole.Print($"Node editor: {(editor.Active ? "ON" : "OFF")} - " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorToggleKey)}=toggle, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorPlaceKey)}/Numpad0=place, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorDeleteKey)}=remove, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorLinksKey)}=connections, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorForceLinkKey)}=link (2 presses), " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorClearLinksKey)}=clear the node's links, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorTypeKey)}=node type, " +
+                                 $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorSaveKey)}=save");
             });
-            NpcConsole.Register(Owner, "debug_level", delegate (string[] args)
+            NpcConsole.Register(Owner, "debug_level", args =>
             {
                 if (args.Length < 1 || !int.TryParse(args[0], out int level))
                 {
-                    NpcConsole.Print("Usage: debug_level <0-3> (current: " + NpcLog.Level + ")");
+                    NpcConsole.Print($"Usage: debug_level <0-3> (current: {NpcLog.Level})");
                     return;
                 }
                 NpcLog.Level = Mathf.Clamp(level, 0, 3);
-                NpcConsole.Print("Debug level: " + NpcLog.Level +
-                                 (NpcLog.Level == 0 ? " (quiet)" :
-                                  NpcLog.Level == 1 ? " (normal)" :
-                                  NpcLog.Level == 2 ? " (thinking)" : " (obstacle)"));
+                string label = NpcLog.Level switch
+                {
+                    0 => " (quiet)",
+                    1 => " (normal)",
+                    2 => " (thinking)",
+                    _ => " (obstacle)",
+                };
+                NpcConsole.Print($"Debug level: {NpcLog.Level}{label}");
             }, "<0-3>", ["0", "1", "2", "3"]);
 
             // Debug only, and deliberately not persisted: docs/reference.md#2-console-commands
-            NpcConsole.Register(Owner, "ai_disable", delegate (string[] args)
+            NpcConsole.Register(Owner, "ai_disable", args =>
             {
                 string target = args.Length > 0 ? args[0].ToLowerInvariant() : "all";
                 // "buddy" is what YourBuddy's players typed before NPC.Core owned the command.
                 if (target == "buddy") target = "npc";
                 if (target != "npc" && target != "monster" && target != "all")
                 {
-                    NpcConsole.Print("Usage: ai_disable [npc|monster|all] [on|off] - now: " + NpcMonster.Describe());
+                    NpcConsole.Print($"Usage: ai_disable [npc|monster|all] [on|off] - now: {NpcMonster.Describe()}");
                     return;
                 }
 
@@ -83,147 +86,145 @@ namespace NPC.Core
                 if (target != "npc") NpcMonster.MonsterDisabled = on;
 
                 NpcMonster.Apply();
-                NpcConsole.Print("AI: " + NpcMonster.Describe());
+                NpcConsole.Print($"AI: {NpcMonster.Describe()}");
             }, "[npc|monster|all] [on|off]", ["npc", "monster", "all", "buddy"]);
-            NpcConsole.Register(Owner, "ai_notarget", delegate (string[] args)
+            NpcConsole.Register(Owner, "ai_notarget", args =>
             {
                 NpcMonster.NoTarget = NpcConsole.Toggle(args, 0, NpcMonster.NoTarget);
                 NpcMonster.Apply();
-                NpcConsole.Print("AI: " + NpcMonster.Describe());
+                NpcConsole.Print($"AI: {NpcMonster.Describe()}");
             }, "[on|off]", ["on", "off"]);
         }
 
         private static void Node(string[] args)
         {
             string sub = args.Length > 0 ? args[0].ToLowerInvariant() : "";
-            if (sub == "add")
+            switch (sub)
             {
-                Player? player = NpcPlayer.Pilot;
-                if (player == null || player.Controller == null)
-                {
-                    NpcConsole.Print("No player");
-                    return;
-                }
-                NpcConsole.Print(NavGraph.AddNode(player.Controller.CachedTransform.position));
+                case "add":
+                    {
+                        Player? player = NpcPlayer.Pilot;
+                        if (player == null || player.Controller == null)
+                        {
+                            NpcConsole.Print("No player");
+                            return;
+                        }
+                        NpcConsole.Print(NavGraph.AddNode(player.Controller.CachedTransform.position));
+                        break;
+                    }
+                case "count":
+                    NpcConsole.Print($"Nav nodes: {NavGraph.DescribeNodes()}");
+                    break;
+                case "clear":
+                    NavGraph.Clear();
+                    NavGraph.Save();
+                    NpcConsole.Print("Nav graph cleared");
+                    break;
+                case "save":
+                    NavGraph.Save();
+                    NpcConsole.Print($"Nav graph saved ({NavGraph.AuthoredNodeCount} nodes)");
+                    break;
+                case "list":
+                    {
+                        List<Vector3> nodes = NavGraph.GetAllNodesWorld();
+                        NpcConsole.Print($"Nav nodes ({nodes.Count}):");
+                        for (int i = 0; i < nodes.Count; i++)
+                            NpcConsole.Print($"  #{i}: {nodes[i].ToString("0.00", CultureInfo.InvariantCulture)}");
+                        break;
+                    }
+                case "remove":
+                case "delete":
+                    {
+                        if (args.Length < 2 || !int.TryParse(args[1], out int idx))
+                        {
+                            NpcConsole.Print("Usage: npc_node remove <index>");
+                            return;
+                        }
+                        NpcConsole.Print(NavGraph.RemoveNode(idx) ? $"Node #{idx} removed" : "Invalid node index");
+                        break;
+                    }
+                case "link":
+                    {
+                        if (args.Length < 3 || !int.TryParse(args[1], out int aIdx) || !int.TryParse(args[2], out int bIdx))
+                        {
+                            NpcConsole.Print("Usage: npc_node link <a> <b>");
+                            return;
+                        }
+                        if (aIdx < 0 || aIdx >= NavGraph.AuthoredNodeCount || bIdx < 0 || bIdx >= NavGraph.AuthoredNodeCount || aIdx == bIdx)
+                        {
+                            NpcConsole.Print("Invalid index");
+                            return;
+                        }
+                        NpcConsole.Print(NavGraph.ToggleLink(aIdx, bIdx)
+                            ? $"Link created: #{aIdx} <-> #{bIdx}"
+                            : $"Link removed: #{aIdx} <-> #{bIdx}");
+                        break;
+                    }
+                case "unlink":
+                    {
+                        if (args.Length < 2 || !int.TryParse(args[1], out int uIdx))
+                        {
+                            NpcConsole.Print("Usage: npc_node unlink <index> - remove every manual link of a node");
+                            return;
+                        }
+                        if (uIdx < 0 || uIdx >= NavGraph.AuthoredNodeCount)
+                        {
+                            NpcConsole.Print("Invalid index");
+                            return;
+                        }
+                        NpcConsole.Print($"Node #{uIdx}: {NavGraph.ClearLinks(uIdx)} link(s) removed");
+                        break;
+                    }
+                case "type":
+                    {
+                        if (args.Length < 3 || !int.TryParse(args[1], out int tIdx))
+                        {
+                            NpcConsole.Print("Usage: npc_node type <index> <ground|stair>");
+                            return;
+                        }
+                        NodeType? type = args[2].ToLowerInvariant() switch
+                        {
+                            "ground" => NodeType.Ground,
+                            "stair" or "stairs" => NodeType.Stair,
+                            _ => null
+                        };
+                        if (type is not { } nodeType)
+                        {
+                            NpcConsole.Print($"Unknown type '{args[2]}' (ground|stair)");
+                            return;
+                        }
+                        if (tIdx < 0 || tIdx >= NavGraph.AuthoredNodeCount)
+                        {
+                            NpcConsole.Print("Invalid index");
+                            return;
+                        }
+                        NavGraph.SetNodeType(tIdx, nodeType);
+                        NpcConsole.Print($"Node #{tIdx} is now {nodeType}");
+                        break;
+                    }
+                case "bundled":
+                    NpcConsole.Print($"Nav graph sources: {NavGraph.DescribeBundle()}");
+                    break;
+                case "migrate_fuelstation":
+                    NpcConsole.Print(NavGraph.MigrateFuelStation());
+                    break;
+                case "unfork":
+                    if (args.Length < 2)
+                    {
+                        NpcConsole.Print("Usage: npc_node unfork <owner> - drop your nodes for that ship or " +
+                                         "station and go back to the ones shipped with NPC.Core");
+                        return;
+                    }
+                    NpcConsole.Print(NavGraph.UnforkOwner(args[1])
+                        ? $"'{args[1]}' handed back to the bundled graph - restart to load it"
+                        : $"'{args[1]}' is not one of yours (see 'npc_node bundled')");
+                    break;
+                default:
+                    NpcConsole.Print("Usage: npc_node add | count | clear | save | list | remove <index> | " +
+                                     "link <a> <b> | unlink <index> | type <index> <ground|stair> | " +
+                                     "bundled | unfork <owner> | migrate_fuelstation");
+                    break;
             }
-            else if (sub == "count")
-            {
-                NpcConsole.Print("Nav nodes: " + NavGraph.DescribeNodes());
-            }
-            else if (sub == "clear")
-            {
-                NavGraph.Clear();
-                NavGraph.Save();
-                NpcConsole.Print("Nav graph cleared");
-            }
-            else if (sub == "save")
-            {
-                NavGraph.Save();
-                NpcConsole.Print("Nav graph saved (" + NavGraph.AuthoredNodeCount + " nodes)");
-            }
-            else if (sub == "list")
-            {
-                List<Vector3> nodes = NavGraph.GetAllNodesWorld();
-                NpcConsole.Print("Nav nodes (" + nodes.Count + "):");
-                for (int i = 0; i < nodes.Count; i++) NpcConsole.Print("  #" + i + ": " + nodes[i].ToString("0.00", CultureInfo.InvariantCulture));
-            }
-            else if (sub == "remove" || sub == "delete")
-            {
-                if (args.Length < 2 || !int.TryParse(args[1], out int idx))
-                {
-                    NpcConsole.Print("Usage: npc_node remove <index>");
-                    return;
-                }
-                NpcConsole.Print(NavGraph.RemoveNode(idx) ? "Node #" + idx + " removed" : "Invalid node index");
-            }
-            else if (sub == "link")
-            {
-                if (args.Length < 3 || !int.TryParse(args[1], out int aIdx) || !int.TryParse(args[2], out int bIdx))
-                {
-                    NpcConsole.Print("Usage: npc_node link <a> <b>");
-                    return;
-                }
-                if (aIdx < 0 || aIdx >= NavGraph.AuthoredNodeCount || bIdx < 0 || bIdx >= NavGraph.AuthoredNodeCount || aIdx == bIdx)
-                {
-                    NpcConsole.Print("Invalid index");
-                    return;
-                }
-                NpcConsole.Print(NavGraph.ToggleLink(aIdx, bIdx)
-                    ? "Link created: #" + aIdx + " <-> #" + bIdx
-                    : "Link removed: #" + aIdx + " <-> #" + bIdx);
-            }
-            else if (sub == "unlink")
-            {
-                if (args.Length < 2 || !int.TryParse(args[1], out int uIdx))
-                {
-                    NpcConsole.Print("Usage: npc_node unlink <index> - remove every manual link of a node");
-                    return;
-                }
-                if (uIdx < 0 || uIdx >= NavGraph.AuthoredNodeCount)
-                {
-                    NpcConsole.Print("Invalid index");
-                    return;
-                }
-                NpcConsole.Print("Node #" + uIdx + ": " + NavGraph.ClearLinks(uIdx) + " link(s) removed");
-            }
-            else if (sub == "type")
-            {
-                if (args.Length < 3 || !int.TryParse(args[1], out int tIdx))
-                {
-                    NpcConsole.Print("Usage: npc_node type <index> <ground|stair>");
-                    return;
-                }
-                NodeType type = args[2].ToLowerInvariant() switch
-                {
-                    "ground" => NodeType.Ground,
-                    "stair" or "stairs" => NodeType.Stair,
-                    _ => (NodeType)(-1)
-                };
-                if ((int)type < 0)
-                {
-                    NpcConsole.Print("Unknown type '" + args[2] + "' (ground|stair)");
-                    return;
-                }
-                if (tIdx < 0 || tIdx >= NavGraph.AuthoredNodeCount)
-                {
-                    NpcConsole.Print("Invalid index");
-                    return;
-                }
-                NavGraph.SetNodeType(tIdx, type);
-                NpcConsole.Print("Node #" + tIdx + " is now " + type);
-            }
-            else if (sub == "bundled")
-            {
-                NpcConsole.Print("Nav graph sources: " + NavGraph.DescribeBundle());
-            }
-            else if (sub == "migrate_fuelstation")
-            {
-                NpcConsole.Print(NavGraph.MigrateFuelStation());
-            }
-            else if (sub == "unfork")
-            {
-                if (args.Length < 2)
-                {
-                    NpcConsole.Print("Usage: npc_node unfork <owner> - drop your nodes for that ship or " +
-                                     "station and go back to the ones shipped with NPC.Core");
-                    return;
-                }
-                NpcConsole.Print(NavGraph.UnforkOwner(args[1])
-                    ? "'" + args[1] + "' handed back to the bundled graph - restart to load it"
-                    : "'" + args[1] + "' is not one of yours (see 'npc_node bundled')");
-            }
-            else
-            {
-                NpcConsole.Print("Usage: npc_node add | count | clear | save | list | remove <index> | " +
-                                 "link <a> <b> | unlink <index> | type <index> <ground|stair> | " +
-                                 "bundled | unfork <owner> | migrate_fuelstation");
-            }
-        }
-
-        private static string KeyName(ConfigEntry<KeyboardShortcut> entry)
-        {
-            KeyboardShortcut shortcut = entry.Value;
-            return shortcut.MainKey != KeyCode.None ? shortcut.MainKey.ToString() : "<unset>";
         }
     }
 }

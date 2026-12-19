@@ -15,7 +15,7 @@ namespace NPC.Core
         /// </summary>
         public static int Level
         {
-            get => NpcCorePlugin.ConfigDebugLevel != null ? NpcCorePlugin.ConfigDebugLevel.Value : 1;
+            get => NpcCorePlugin.ConfigDebugLevel?.Value ?? 1;
             set
             {
                 if (NpcCorePlugin.ConfigDebugLevel != null) NpcCorePlugin.ConfigDebugLevel.Value = value;

@@ -182,10 +182,11 @@ namespace NPC.Core.Agents
         public void ReachTo(Vector3? point, float speed = 0f)
         {
             reachTo = point;
-            reachSpeed = point.HasValue ? speed : 0f;
+            bool reaching = point is not null;
+            reachSpeed = reaching ? speed : 0f;
             foreach (Collider collider in colliders)
             {
-                if (collider != null) collider.enabled = point.HasValue;
+                if (collider != null) collider.enabled = reaching;
             }
         }
 

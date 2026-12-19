@@ -7,6 +7,7 @@ using System.IO;
 using System.Text;
 using Newtonsoft.Json;
 using UnityEngine;
+using UnityEngine.InputSystem.Utilities;
 
 namespace NPC.Core.Navigation
 {
@@ -68,7 +69,7 @@ namespace NPC.Core.Navigation
         // How far off-level a Stair node may still be entered from, at its foot or head.
         private const float MaxStairDeltaY = 2.0f;
 
-        private sealed class Node
+        internal sealed class Node
         {
             public int Id;
             public string Owner = null!; // always set by its object initializer
@@ -907,25 +908,17 @@ namespace NPC.Core.Navigation
         /// A live node as one query saw it: its position, its type, and its deck on demand,
         /// without a NodeAt scan per node.
         /// </summary>
-        internal readonly struct ActiveNode
+        internal readonly struct ActiveNode(Node node, Vector3 world)
         {
-            private readonly Node _node;
-            internal readonly Vector3 World;
+            internal readonly Vector3 World = world;
 
-            // object: Node is private to NavGraph and cannot appear in an internal signature.
-            internal ActiveNode(object node, Vector3 world)
-            {
-                _node = (Node)node;
-                World = world;
-            }
-
-            internal NodeType Type => _node.Type;
-            internal int Id => _node.Id;
+            internal NodeType Type => node.Type;
+            internal int Id => node.Id;
 
             /// <summary>
             /// The deck under it, as FloorAt(World) gives. docs/invariants.md#unprobeable-floors-keep-the-last-hover
             /// </summary>
-            internal float FloorY => NodeFloorY(_node, World);
+            internal float FloorY => NodeFloorY(node, World);
         }
 
         /// <summary>
@@ -1317,34 +1310,36 @@ namespace NPC.Core.Navigation
             if (gm == null || gm.PlayerShip == null || gm.PlayerShip.RoomsParent == null) return 0;
 
             Transform rooms = gm.PlayerShip.RoomsParent;
-            int signature = rooms.GetEntityId().GetHashCode();
+            HashCode signature = new();
+            signature.Add(rooms.GetEntityId());
             for (int i = 0; i < rooms.childCount; i++)
             {
                 Transform child = rooms.GetChild(i);
                 if (!child.TryGetComponent(out CustomRoom room) || !room.Enabled) continue;
 
-                signature = signature * 31 + room.GetEntityId().GetHashCode();
-                signature = signature * 31 + child.localPosition.GetHashCode();
-                signature = signature * 31 + child.localRotation.GetHashCode();
-                signature = signature * 31 + child.localScale.GetHashCode();
-                var parts = room.RoomParts;
+                signature.Add(room.GetEntityId());
+                signature.Add(child.localPosition);
+                signature.Add(child.localRotation);
+                signature.Add(child.localScale);
+                ReadOnlyArray<RoomPart> parts = room.RoomParts;
                 for (int partIndex = 0; partIndex < parts.Count; partIndex++)
                 {
                     RoomPart part = parts[partIndex];
                     if (part == null) continue;
 
-                    var walls = part.Walls;
+                    ReadOnlyArray<RoomWall> walls = part.Walls;
                     for (int wallIndex = 0; wallIndex < walls.Count; wallIndex++)
                     {
                         RoomWall wall = walls[wallIndex];
                         if (wall == null || wall.Data == null) continue;
 
-                        signature = signature * 31 + wall.CurrentID;
-                        signature = signature * 31 + (wall.Data.exposed ? 1 : 0);
+                        signature.Add(wall.CurrentID);
+                        signature.Add(wall.Data.exposed);
                     }
                 }
             }
-            return signature;
+            int hash = signature.ToHashCode();
+            return hash == 0 ? 1 : hash;
         }
 
         /// <summary>
@@ -1529,8 +1524,8 @@ namespace NPC.Core.Navigation
             // Saved station/world links. Generated ship edges are added below.
             foreach (ManualLink l in ManualLinks)
             {
-                Node? la = NodesById.GetValueOrDefault(l.A);
-                Node? lb = NodesById.GetValueOrDefault(l.B);
+                Node? la = NodeById(l.A);
+                Node? lb = NodeById(l.B);
                 if (la == null || lb == null) continue;
                 if (!_edges.TryGetValue(la.Id, out List<Edge> edgesA) || !_edges.TryGetValue(lb.Id, out List<Edge> edgesB)) continue;
 
@@ -1793,7 +1788,7 @@ namespace NPC.Core.Navigation
             try
             {
                 NavPath? plan = FindPathCore(start, end, cameFromPos, avoidEntry, mayGoOutside);
-                if (plan != null || !avoidEntry.HasValue) return plan;
+                if (plan != null || avoidEntry is not { } barred) return plan;
 
                 // No route around the barred waypoint: go through it rather than have no plan.
                 // docs/invariants.md#a-barred-waypoint-is-a-preference-not-a-wall
@@ -1801,7 +1796,7 @@ namespace NPC.Core.Navigation
                 if (plan != null && NpcLog.Level >= 2)
                 {
                     NpcLog.Log.LogInfo(
-                        $"[nav] FindPath: no route avoids {avoidEntry.Value:0.0} - going through it instead");
+                        $"[nav] FindPath: no route avoids {barred:0.0} - going through it instead");
                 }
                 return plan;
             }
@@ -1922,18 +1917,18 @@ namespace NPC.Core.Navigation
 
             // The search does not stop at the first node that can see the goal - that
             // let a backward node with a lucky view steal the route from the forward one.
-            int goalId = -1;
+            int? goalId = null;
             float bestTotal = float.MaxValue;
             // Best-effort finish: the expanded node that gets nearest the goal without
             // a clear walk to it. The route ends there and the NPC replans on arrival.
-            int approachId = -1;
+            int? approachId = null;
             float bestApproach = float.MaxValue;
             // An approach node must get the NPC meaningfully nearer, or an NPC
             // closing the last metres on its own is planned back onto the node behind it.
             float startGoalCost = GoalCost(start, startFloorY, end, endFloorY) - ApproachMinGain;
             while (true)
             {
-                int current = -1;
+                int? current = null;
                 float currentF = float.MaxValue;
                 foreach (int id in openSet)
                 {
@@ -1987,19 +1982,22 @@ namespace NPC.Core.Navigation
                     continue;
                 }
 
-                if (current < 0)
+                if (current is not { } currentId)
                 {
                     if (seeds > 0 || fellBack) break;
 
                     fellBack = true;
                     if (debug) LogSeeds();
-                    int fallback = FallbackEntry(owners, start, startFloorY, cameFromPos, excluded, world, floors, out float fallbackG);
-                    if (fallback < 0) break;
+                    if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, world, floors,
+                            out int fallback, out float fallbackG))
+                    {
+                        break;
+                    }
 
                     if (debug)
                     {
                         NpcLog.Log.LogInfo(
-                        "[nav] FindPath: no clear entry seed, falling back to nearest active node #" + fallback);
+                            $"[nav] FindPath: no clear entry seed, falling back to nearest active node #{fallback}");
                     }
                     openSet.Add(fallback);
                     gScore[fallback] = fallbackG;
@@ -2008,29 +2006,29 @@ namespace NPC.Core.Navigation
                 }
 
                 // Can we walk the last stretch directly from here? Probed and length capped.
-                if ((world[current] - end).sqrMagnitude <= MaxGoalFinishDist * MaxGoalFinishDist)
+                if ((world[currentId] - end).sqrMagnitude <= MaxGoalFinishDist * MaxGoalFinishDist)
                 {
                     // Cost first: the walkable-line probe is the expensive part, and only a better finish needs it.
-                    float total = gScore[current] + GoalCost(world[current], floors[current], end, endFloorY);
-                    if (total < bestTotal && !DoorBlocks(world[current], end) &&
-                        !AirlockBlocks(world[current], end, mayGoOutside) &&
-                        HasLineOfSight(world[current], end, SameLevelDeltaY))
+                    float total = gScore[currentId] + GoalCost(world[currentId], floors[currentId], end, endFloorY);
+                    if (total < bestTotal && !DoorBlocks(world[currentId], end) &&
+                        !AirlockBlocks(world[currentId], end, mayGoOutside) &&
+                        HasLineOfSight(world[currentId], end, SameLevelDeltaY))
                     {
                         bestTotal = total;
-                        goalId = current;
+                        goalId = currentId;
                     }
                 }
 
-                float currentGoalCost = GoalCost(world[current], floors[current], end, endFloorY);
-                float approach = currentGoalCost + gScore[current] * ApproachRouteWeight;
+                float currentGoalCost = GoalCost(world[currentId], floors[currentId], end, endFloorY);
+                float approach = currentGoalCost + gScore[currentId] * ApproachRouteWeight;
                 if (approach < bestApproach && currentGoalCost < startGoalCost)
                 {
                     bestApproach = approach;
-                    approachId = current;
+                    approachId = currentId;
                 }
 
-                openSet.Remove(current);
-                closedSet.Add(current);
+                openSet.Remove(currentId);
+                closedSet.Add(currentId);
 
                 // Optimal stop: f is a lower bound for any route through an unexpanded
                 // node or unprobed candidate, so once bestTotal is at or below every remaining f, nothing wins.
@@ -2044,7 +2042,7 @@ namespace NPC.Core.Navigation
                     if (minF >= bestTotal) break;
                 }
 
-                if (!_edges.TryGetValue(current, out List<Edge> edges)) continue;
+                if (!_edges.TryGetValue(currentId, out List<Edge> edges)) continue;
 
                 foreach (Edge e in edges)
                 {
@@ -2054,17 +2052,17 @@ namespace NPC.Core.Navigation
                     // Links are filtered too: their LOS exemption is about sight lines, and a
                     // locked door is not one. docs/invariants.md#locked-doors-block-edges
                     bool blocked = e.Gates != null
-                        ? RejectGeneratedLink(current, e, world[current], destination)
-                        : DoorBlocks(world[current], destination);
+                        ? RejectGeneratedLink(currentId, e, world[currentId], destination)
+                        : DoorBlocks(world[currentId], destination);
                     if (blocked) continue;
                     // An Outdoor node is entered only by a walk allowed outside.
                     // docs/navigation.md#node-types
                     if (!mayGoOutside && NodeById(e.To)?.Type == NodeType.Outdoor) continue;
 
-                    float tentative = gScore[current] + e.Cost;
+                    float tentative = gScore[currentId] + e.Cost;
                     if (gScore.TryGetValue(e.To, out float oldG) && tentative >= oldG) continue;
 
-                    cameFrom[e.To] = current;
+                    cameFrom[e.To] = currentId;
                     gScore[e.To] = tentative;
                     fScore[e.To] = tentative + Vector3.Distance(destination, end);
                     if (!openSet.Contains(e.To)) openSet.Add(e.To);
@@ -2074,15 +2072,13 @@ namespace NPC.Core.Navigation
 
             // Only a validated finish may append the goal as a waypoint; an approach
             // must not, or it recreates the beeline the finish cap exists to prevent.
-            bool finishesAtGoal = goalId >= 0;
-            if (!finishesAtGoal) goalId = approachId;
-
-            if (goalId < 0)
+            bool finishesAtGoal = goalId.HasValue;
+            if ((finishesAtGoal ? goalId : approachId) is not { } targetGoalId)
             {
                 if (debug)
                 {
                     NpcLog.Log.LogInfo(
-                    "[nav] FindPath failed: no node reachable from the start");
+                        "[nav] FindPath failed: no node reachable from the start");
                 }
 
                 return null; // no path found
@@ -2091,7 +2087,7 @@ namespace NPC.Core.Navigation
             // Reconstruct path as a node-id chain so we can look up edge kinds.
             List<int> nodeChain = PathChain;
             nodeChain.Clear();
-            int cur = goalId;
+            int cur = targetGoalId;
             nodeChain.Add(cur);
             while (cameFrom.TryGetValue(cur, out int prev))
             {
@@ -2110,15 +2106,16 @@ namespace NPC.Core.Navigation
                     chain.Append(chain.Length > 0 ? " -> " : "").Append('#').Append(id)
                         .Append(NodeById(id)?.Type == NodeType.Stair ? "(stair)" : "");
                 }
+                string cameFromText = cameFromPos is { } prevPos
+                    ? prevPos.ToString("0.0", CultureInfo.InvariantCulture)
+                    : "none";
+                string avoidText = avoidEntry is { } avoided ? $", avoiding {avoided:0.0}" : "";
                 NpcLog.Log.LogInfo(
                     finishesAtGoal
-                        ? $"[nav] FindPath: total {bestTotal:0.0}m via {chain} -> goal, " +
-                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none")}" +
-                          $"{(avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : "")}"
+                        ? $"[nav] FindPath: total {bestTotal:0.0}m via {chain} -> goal, cameFrom={cameFromText}{avoidText}"
                         : $"[nav] FindPath: no clear finish - approaching via {chain} " +
-                          $"({GoalCost(world[goalId], floors[goalId], end, endFloorY):0.0}m of goal cost left), " +
-                          $"cameFrom={(cameFromPos.HasValue ? cameFromPos.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none")}" +
-                          $"{(avoidEntry.HasValue ? $", avoiding {avoidEntry.Value:0.0}" : "")}");
+                          $"({GoalCost(world[targetGoalId], floors[targetGoalId], end, endFloorY):0.0}m of goal cost left), " +
+                          $"cameFrom={cameFromText}{avoidText}");
             }
 
             // Build waypoints and the parallel forced[] and deck arrays.
@@ -2151,7 +2148,7 @@ namespace NPC.Core.Navigation
                 forced.Add(isForced);
             }
 
-            if (finishesAtGoal && (end - world[goalId]).sqrMagnitude > 0.25f)
+            if (finishesAtGoal && (end - world[targetGoalId]).sqrMagnitude > 0.25f)
             {
                 waypoints.Add(end);
                 forced.Add(false);
@@ -2190,10 +2187,11 @@ namespace NPC.Core.Navigation
         /// No entry passed: the nearest active node so a goto and long-distance Follow still work.
         /// Ranked by GoalCost so the fallback cannot undo the level restriction seeding just applied.
         /// </summary>
-        private static int FallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
-            HashSet<int>? excluded, Dictionary<int, Vector3> world, Dictionary<int, float> floors, out float cost)
+        private static bool TryFallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
+            HashSet<int>? excluded, Dictionary<int, Vector3> world, Dictionary<int, float> floors, out int nearest, out float cost)
         {
-            int nearest = -1;
+            bool found = false;
+            nearest = 0;
             cost = float.MaxValue;
             foreach (KeyValuePair<int, Vector3> kv in world)
             {
@@ -2209,9 +2207,10 @@ namespace NPC.Core.Navigation
                 {
                     cost = c;
                     nearest = kv.Key;
+                    found = true;
                 }
             }
-            return nearest;
+            return found;
         }
 
         /// <summary>

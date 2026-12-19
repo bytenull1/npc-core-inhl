@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 using NPC.Core.Navigation;
@@ -150,9 +151,7 @@ namespace NPC.Core.Interaction
             Player? player = NpcPlayer.Pilot;
             if (player == null || player.Controller == null) return Reject(why, npc, "no player");
 
-            Transform cam = player.Controller.CameraAnimator != null
-                ? player.Controller.CameraAnimator.CachedTransform
-                : player.Controller.CachedTransform;
+            Transform? cam = NpcPlayer.Camera;
             if (cam == null) return Reject(why, npc, "no camera");
 
             Vector3 aim = NearestPointTo(npc, cam.position) - cam.position;
@@ -216,7 +215,7 @@ namespace NPC.Core.Interaction
 
                 return focused.Highlighted;
             }
-            catch (System.Exception)
+            catch (Exception)
             {
                 // Highlighted dereferences a serialized field NPC.Core does not own.
                 return false;

@@ -17,9 +17,9 @@ public sealed partial class Checks
     {
         ConfigFile config = core.Reset();
         const string section = "Preloader.Entrypoint";
-        var assembly = config.Bind(section, "Assembly", "UnityEngine.CoreModule.dll", "");
-        var type = config.Bind(section, "Type", "Application", "");
-        var method = config.Bind(section, "Method", ".cctor", "");
+        ConfigEntry<string> assembly = config.Bind(section, "Assembly", "UnityEngine.CoreModule.dll", "");
+        ConfigEntry<string> type = config.Bind(section, "Type", "Application", "");
+        ConfigEntry<string> method = config.Bind(section, "Method", ".cctor", "");
         using LogCapture log = new();
 
         EntrypointPatcher.Initialize();
@@ -93,7 +93,7 @@ public sealed partial class Checks
 
     private sealed class LogCapture : ILogListener
     {
-        internal readonly List<LogEventArgs> Events = new();
+        internal readonly List<LogEventArgs> Events = [];
 
         internal LogCapture() => Logger.Listeners.Add(this);
 

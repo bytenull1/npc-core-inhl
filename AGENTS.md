@@ -68,9 +68,11 @@ give the answer and the evidence it rests on.
 - Use braces for nested control flow and for all branches when any branch in the chain uses braces.
   A single simple guard such as `if (x) return;` can fit on one line within 120 columns.
 - Reuse preallocated buffers and use NonAlloc overloads for repeated physics queries.
-- For null-forgiving operators, document the guard the compiler cannot see. Use `== null` for
-  Unity objects so destroyed objects are handled correctly. `?.`, `??`, and `is null` bypass
-  Unity's null check.
+- For null-forgiving operators, document the guard the compiler cannot see. On `UnityEngine.Object`
+  subclasses (`MonoBehaviour`, `Component`, `GameObject`, `Transform`, `Texture`, `Material`, etc.),
+  NEVER use `is null`, `is not null`, `is { }`, `is not { }`, property patterns (`is T { ... }`),
+  `?.`, or `??`; always use `== null` / `!= null` so destroyed objects are handled correctly.
+  `Microsoft.Unity.Analyzers` `UNT0029` only flags `is null`/`is not null`, not `{ }` property patterns.
   Resolve nullable warnings by establishing the actual guard or fallback.
 - Keep one-off tools local. Commit tools contributors will run again.
 - Prefer direct calls against the build-only publicized game assembly and typed HarmonyX injection.
@@ -104,6 +106,8 @@ the user requests it. Limit the run to the relevant harnesses unless broader res
 - Run `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning changes.
 - Run `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for preloader patcher changes.
 - Run `python tools/bundle_nodegraph.py --check` for graph changes. Doccheck also verifies reference constants.
+- Never run `dotnet format` or other formatting/lint tools on `decompiled/`, `assetripper/`, or `dist/`.
+  Pass `--exclude decompiled assetripper dist` when running `dotnet format whitespace . --folder`.
 - Rebuild YourBuddy against changes to the public API.
 - After a game update, run [GameCompat](tools/GameCompat/README.md) first.
 

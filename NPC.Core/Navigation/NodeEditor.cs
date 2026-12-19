@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using BepInEx.Configuration;
 using NPC.Core.World;
 using Space;
@@ -14,9 +15,11 @@ namespace NPC.Core.Navigation
     /// </summary>
     internal sealed partial class NodeEditor : MonoBehaviour
     {
-        private int selectedNode = -1;
-        private int lastSelectedNode = -1;
-        private int markedNode = -1; // first node of a pending link
+        private int? selectedNode;
+        private int? lastSelectedNode;
+        private int? markedNode; // first node of a pending link
+        private readonly StringBuilder hudText = new();
+        private readonly GUIContent hudContent = new();
         private float lastPlaceTime = 0f;
         private float lastDeleteTime = 0f;
         private float visUpdateTimer = 0f;
@@ -53,7 +56,7 @@ namespace NPC.Core.Navigation
             return shortcut.MainKey != KeyCode.None && Input.GetKeyDown(shortcut.MainKey);
         }
 
-        private static string KeyName(ConfigEntry<KeyboardShortcut> entry)
+        internal static string KeyName(ConfigEntry<KeyboardShortcut> entry)
         {
             KeyboardShortcut shortcut = entry.Value;
             return shortcut.MainKey != KeyCode.None ? shortcut.MainKey.ToString() : "<unset>";
@@ -92,7 +95,7 @@ namespace NPC.Core.Navigation
                 // Nearest to the player on the same deck: without the height filter,
                 // nodes a floor away steal the selection and Delete removes the wrong
                 // one. docs/invariants.md#floor-to-floor
-                selectedNode = -1;
+                selectedNode = null;
                 float bestDistanceSquared = 3f * 3f;
                 for (int i = 0; i < cachedNodes.Count; i++)
                 {
@@ -120,18 +123,16 @@ namespace NPC.Core.Navigation
             }
 
             // Key: Delete (by default) removes the nearest node
-            if (KeyDown(NpcCorePlugin.ConfigEditorDeleteKey) && selectedNode >= 0 &&
+            if (KeyDown(NpcCorePlugin.ConfigEditorDeleteKey) && selectedNode is { } deleteIndex &&
                 Time.time - lastDeleteTime > 0.3f)
             {
                 lastDeleteTime = Time.time;
-                Vector3 removed = NavGraph.GetNodeWorld(selectedNode);
-                string? removedOwner = NavGraph.GetNodeOwner(selectedNode);
-                NavGraph.RemoveNode(selectedNode);
+                Vector3 removed = NavGraph.GetNodeWorld(deleteIndex);
+                string? removedOwner = NavGraph.GetNodeOwner(deleteIndex);
+                NavGraph.RemoveNode(deleteIndex);
                 cachedNodes = NavGraph.GetAllNodesWorld();
-                selectedNode = -1;
-                NpcLog.Log.LogInfo("[editor] Node removed at " + removed.ToString("0.00", CultureInfo.InvariantCulture) +
-                                            " owner '" + removedOwner +
-                                            "' (total " + NavGraph.AuthoredNodeCount + ")");
+                selectedNode = null;
+                NpcLog.Log.LogInfo($"[editor] Node removed at {removed.ToString("0.00", CultureInfo.InvariantCulture)} owner '{removedOwner}' (total {NavGraph.AuthoredNodeCount})");
             }
 
             // Key: L (by default) toggles connection line rendering
@@ -147,27 +148,27 @@ namespace NPC.Core.Navigation
             HandleLinkKey(NpcCorePlugin.ConfigEditorForceLinkKey);
 
             // Key: U (by default) removes every link of the selected node in one go.
-            if (KeyDown(NpcCorePlugin.ConfigEditorClearLinksKey) && selectedNode >= 0)
+            if (KeyDown(NpcCorePlugin.ConfigEditorClearLinksKey) && selectedNode is { } clearIndex)
             {
-                int cleared = NavGraph.ClearLinks(selectedNode);
+                int cleared = NavGraph.ClearLinks(clearIndex);
                 NpcLog.Log.LogInfo(cleared > 0
-                    ? "[editor] Node #" + selectedNode + ": " + cleared + " link(s) removed"
-                    : "[editor] Node #" + selectedNode + " has no links");
+                    ? $"[editor] Node #{clearIndex}: {cleared} link(s) removed"
+                    : $"[editor] Node #{clearIndex} has no links");
                 UpdateVisualization();
             }
 
             // Key: T (by default) cycles the selected node's type Ground <-> Stair <-> Outdoor.
-            if (KeyDown(NpcCorePlugin.ConfigEditorTypeKey) && selectedNode >= 0)
+            if (KeyDown(NpcCorePlugin.ConfigEditorTypeKey) && selectedNode is { } typeIndex)
             {
-                NodeType current = NavGraph.GetNodeType(selectedNode);
+                NodeType current = NavGraph.GetNodeType(typeIndex);
                 NodeType next = current switch
                 {
                     NodeType.Stair => NodeType.Outdoor,
                     NodeType.Outdoor => NodeType.Ground,
                     _ => NodeType.Stair,
                 };
-                NavGraph.SetNodeType(selectedNode, next);
-                NpcLog.Log.LogInfo("[editor] Node #" + selectedNode + " type: " + next);
+                NavGraph.SetNodeType(typeIndex, next);
+                NpcLog.Log.LogInfo($"[editor] Node #{typeIndex} type: {next}");
                 UpdateVisualization();
             }
 
@@ -195,34 +196,32 @@ namespace NPC.Core.Navigation
         {
             if (!KeyDown(entry)) return;
 
-            if (markedNode < 0)
+            if (markedNode is not { } marked)
             {
-                if (selectedNode < 0)
+                if (selectedNode is not { } toMark)
                 {
                     NpcLog.Log.LogWarning("[editor] No node selected - stand closer to one first");
                     return;
                 }
-                markedNode = selectedNode;
-                NpcLog.Log.LogInfo("[editor] Marked node #" + markedNode +
-                                            " - now stand at another node and press " + KeyName(entry) +
-                                            " to link (press on the same node to cancel)");
+                markedNode = toMark;
+                NpcLog.Log.LogInfo($"[editor] Marked node #{toMark} - now stand at another node and press {KeyName(entry)} to link (press on the same node to cancel)");
                 UpdateVisualization();
                 return;
             }
 
-            if (selectedNode < 0 || selectedNode == markedNode)
+            if (selectedNode is not { } selected || selected == marked)
             {
-                markedNode = -1;
+                markedNode = null;
                 NpcLog.Log.LogInfo("[editor] Link mark cancelled");
                 UpdateVisualization();
                 return;
             }
 
-            bool created = NavGraph.ToggleLink(markedNode, selectedNode);
+            bool created = NavGraph.ToggleLink(marked, selected);
             NpcLog.Log.LogInfo(!created
-                ? $"[editor] Link removed between #{markedNode} and #{selectedNode}"
-                : $"[editor] Link created: #{markedNode} <-> #{selectedNode}");
-            markedNode = -1;
+                ? $"[editor] Link removed between #{marked} and #{selected}"
+                : $"[editor] Link created: #{marked} <-> #{selected}");
+            markedNode = null;
             UpdateVisualization();
         }
 
@@ -289,9 +288,12 @@ namespace NPC.Core.Navigation
             if (index == markedNode) return new Color(1f, 0.4f, 1f); // magenta: marked for a link
             if (index == selectedNode) return Color.red;
             if (!NavGraph.IsNodeActive(index)) return new Color(0.45f, 0.45f, 0.45f); // inactive or unbuilt
-            if (NavGraph.GetNodeType(index) == NodeType.Stair) return new Color(1f, 0.55f, 0.1f);
-            if (NavGraph.GetNodeType(index) == NodeType.Outdoor) return Color.cyan;
-            return Color.green;
+            return NavGraph.GetNodeType(index) switch
+            {
+                NodeType.Stair => new Color(1f, 0.55f, 0.1f),
+                NodeType.Outdoor => Color.cyan,
+                _ => Color.green,
+            };
         }
 
         private void OnDestroy()
@@ -360,45 +362,48 @@ namespace NPC.Core.Navigation
             // Draw-only panel: docs/invariants.md#read-only-panels-build-on-repaint
             if (UnityEngine.Event.current.type != EventType.Repaint) return;
 
-            string text = "Saved nodes: " + NavGraph.DescribeNodes();
+            hudText.Clear();
+            hudText.Append("Saved nodes: ").Append(NavGraph.DescribeNodes());
 
-            if (markedNode >= 0) text += "\nMarked: #" + markedNode + " (magenta) - select another node, then K";
+            if (markedNode is { } marked)
+                hudText.Append("\nMarked: #").Append(marked).Append(" (magenta) - select another node, then K");
 
-            if (selectedNode >= 0 && cachedNodes != null && selectedNode < cachedNodes.Count)
+            if (selectedNode is { } selected && cachedNodes != null && selected < cachedNodes.Count)
             {
                 Player? player = NpcPlayer.Pilot;
                 float dist = player != null && player.Controller != null
-                    ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selectedNode])
+                    ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selected])
                     : 0f;
-                text += "\nNearest: #" + selectedNode + " (" + dist.ToString("0.0", CultureInfo.CurrentCulture) + "m)" +
-                        " [" + NavGraph.GetNodeOwner(selectedNode) +
-                        NodeTypeLabel(NavGraph.GetNodeType(selectedNode)) +
-                        "]";
+                hudText.Append("\nNearest: #").Append(selected)
+                    .Append(" (").Append(dist.ToString("0.0", CultureInfo.CurrentCulture)).Append("m) [")
+                    .Append(NavGraph.GetNodeOwner(selected))
+                    .Append(NodeTypeLabel(NavGraph.GetNodeType(selected)))
+                    .Append(']');
             }
             else
             {
-                text += "\nNearest: none (walk closer)";
+                hudText.Append("\nNearest: none (walk closer)");
             }
 
-            text += "\n\n" + shipSummary;
-            text += "\n";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorToggleKey) + ": Toggle editor";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorPlaceKey) + "/Numpad0: Place node";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorDeleteKey) + ": Remove nearest node";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorLinksKey) + ": Toggle connections " + (showConnections ? "[ON]" : "[OFF]");
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorForceLinkKey) + ": Link nodes (2 presses)";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorClearLinksKey) + ": Clear the node's links";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorTypeKey) + ": Node type ground/stair/outdoor";
-            text += "\n" + KeyName(NpcCorePlugin.ConfigEditorSaveKey) + ": Save nodes";
+            hudText.Append("\n\n").Append(shipSummary)
+                .Append('\n')
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorToggleKey)).Append(": Toggle editor")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPlaceKey)).Append("/Numpad0: Place node")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorDeleteKey)).Append(": Remove nearest node")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorLinksKey)).Append(": Toggle connections ").Append(showConnections ? "[ON]" : "[OFF]")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorForceLinkKey)).Append(": Link nodes (2 presses)")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorClearLinksKey)).Append(": Clear the node's links")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorTypeKey)).Append(": Node type ground/stair/outdoor")
+                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorSaveKey)).Append(": Save nodes");
 
             float boxW = Mathf.Min(490f, Screen.width - 20f);
             const float y = 10f;
             float x = Screen.width - boxW - 10f;
             hudStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
-            GUIContent content = new(text);
-            float textHeight = hudStyle.CalcHeight(content, boxW - 20f);
+            hudContent.text = hudText.ToString();
+            float textHeight = hudStyle.CalcHeight(hudContent, boxW - 20f);
             GUI.Box(new Rect(x, y, boxW, textHeight + 30f), "Node Editor");
-            GUI.Label(new Rect(x + 10f, y + 22f, boxW - 20f, textHeight), content, hudStyle);
+            GUI.Label(new Rect(x + 10f, y + 22f, boxW - 20f, textHeight), hudContent, hudStyle);
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 
@@ -215,12 +216,8 @@ namespace NPC.Core.Navigation
         /// <summary>
         /// "Cryo, Hallway, Library": room names for a reply.
         /// </summary>
-        public static string Join(IEnumerable<Entry> entries)
-        {
-            List<string> names = [];
-            foreach (Entry e in entries) names.Add(e.Name);
-            return string.Join(", ", names);
-        }
+        public static string Join(IEnumerable<Entry> entries) =>
+            string.Join(", ", entries.Select(static e => e.Name));
 
         /// <summary>
         /// Lower case letters and digits only, so "Conservatory LB", "conservatory_lb" and the
@@ -241,7 +238,7 @@ namespace NPC.Core.Navigation
             StringBuilder kept = new();
             foreach (string word in lower.Split(WordBreaks, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (FillerWords.Contains(word) || (moreFiller != null && IsIn(moreFiller, word))) continue;
+                if (FillerWords.Contains(word) || (moreFiller != null && moreFiller.Contains(word, StringComparer.Ordinal))) continue;
 
                 kept.Append(word).Append(' ');
             }
@@ -249,14 +246,5 @@ namespace NPC.Core.Navigation
         }
 
         private static readonly char[] WordBreaks = [' ', ',', '.', '!', '?', '\'', '_', '-'];
-
-        private static bool IsIn(IReadOnlyCollection<string> words, string word)
-        {
-            foreach (string w in words)
-            {
-                if (w == word) return true;
-            }
-            return false;
-        }
     }
 }

@@ -531,7 +531,7 @@ namespace NPC.Core.World
         /// <summary>
         /// Always false: a chamber is no room (docs/game-model.md#an-airlock-moves-only-the-player).
         /// </summary>
-        [System.Obsolete("A chamber is no room. Test a position with ChamberAt(point).")]
+        [Obsolete("A chamber is no room. Test a position with ChamberAt(point).")]
         public static bool RoomIsAirlockChamber(Room? room) => false;
 
         private static void RefreshAirlocks(float lead = 0f)

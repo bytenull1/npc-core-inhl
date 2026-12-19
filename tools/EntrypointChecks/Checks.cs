@@ -11,19 +11,33 @@ namespace EntrypointChecks;
 
 public sealed partial class Checks(Checks.CoreConfigFixture core) : IClassFixture<Checks.CoreConfigFixture>
 {
+    internal sealed class TempDirectory : IDisposable
+    {
+        internal readonly string Path;
+
+        internal TempDirectory(string prefix)
+        {
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{prefix}-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(Path);
+        }
+
+        public static implicit operator string(TempDirectory dir) => dir.Path;
+
+        public override string ToString() => Path;
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path))
+                Directory.Delete(Path, recursive: true);
+        }
+    }
+
     private static ConfigFile CreateTempConfig(string tempDir, string fileName, string? initialContent = null)
     {
         string path = Path.Combine(tempDir, fileName);
         if (initialContent != null)
             File.WriteAllText(path, initialContent);
         return new ConfigFile(path, saveOnInit: true);
-    }
-
-    private static string CreateTempDir()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), $"in-entrypoint-check-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        return dir;
     }
 
     [Fact]
@@ -73,142 +87,111 @@ public sealed partial class Checks(Checks.CoreConfigFixture core) : IClassFixtur
     [Fact]
     public void UpdatesStockDefaults()
     {
-        string tempDir = CreateTempDir();
-        try
+        using TempDirectory tempDir = new("in-entrypoint-check");
+        int index = 0;
+        string[] defaultAssemblies = ["UnityEngine.CoreModule.dll", "UnityEngine.dll"];
+        foreach (string defaultAsm in defaultAssemblies)
         {
-            int index = 0;
-            foreach (string defaultAsm in new[] { "UnityEngine.CoreModule.dll", "UnityEngine.dll" })
-            {
-                ConfigFile cfg = CreateTempConfig(tempDir, $"stock-{index++}.cfg");
-                ConfigEntry<string> asm = cfg.Bind("Preloader.Entrypoint", "Assembly", defaultAsm, "asm");
-                ConfigEntry<string> type = cfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
-                ConfigEntry<string> method = cfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
-                ConfigEntry<string> console = cfg.Bind("Logging.Console", "Enabled", "true", "console");
+            ConfigFile cfg = CreateTempConfig(tempDir, $"stock-{index++}.cfg");
+            ConfigEntry<string> asm = cfg.Bind("Preloader.Entrypoint", "Assembly", defaultAsm, "asm");
+            ConfigEntry<string> type = cfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
+            ConfigEntry<string> method = cfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
+            ConfigEntry<string> console = cfg.Bind("Logging.Console", "Enabled", "true", "console");
 
-                List<string> infos = new();
-                EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(cfg, infos.Add);
+            List<string> infos = [];
+            EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(cfg, infos.Add);
 
-                Assert.Equal(EntrypointConfigResult.Updated, result);
-                Assert.Equal("Assembly-CSharp.dll", asm.Value);
-                Assert.Equal("SceneLoader", type.Value);
-                Assert.Equal("Awake", method.Value);
-                Assert.Equal("true", console.Value);
-                Assert.True(cfg.SaveOnConfigSet);
-                Assert.Single(infos);
-            }
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
+            Assert.Equal(EntrypointConfigResult.Updated, result);
+            Assert.Equal("Assembly-CSharp.dll", asm.Value);
+            Assert.Equal("SceneLoader", type.Value);
+            Assert.Equal("Awake", method.Value);
+            Assert.Equal("true", console.Value);
+            Assert.True(cfg.SaveOnConfigSet);
+            Assert.Single(infos);
         }
     }
 
     [Fact]
     public void PreservesConfiguredAndCustom()
     {
-        string tempDir = CreateTempDir();
-        try
-        {
-            ConfigFile configured = CreateTempConfig(tempDir, "configured.cfg");
-            configured.Bind("Preloader.Entrypoint", "Assembly", "Assembly-CSharp.dll", "asm");
-            configured.Bind("Preloader.Entrypoint", "Type", "SceneLoader", "type");
-            configured.Bind("Preloader.Entrypoint", "Method", "Awake", "method");
+        using TempDirectory tempDir = new("in-entrypoint-check");
+        ConfigFile configured = CreateTempConfig(tempDir, "configured.cfg");
+        configured.Bind("Preloader.Entrypoint", "Assembly", "Assembly-CSharp.dll", "asm");
+        configured.Bind("Preloader.Entrypoint", "Type", "SceneLoader", "type");
+        configured.Bind("Preloader.Entrypoint", "Method", "Awake", "method");
 
-            Assert.Equal(EntrypointConfigResult.AlreadyConfigured, EntrypointPatcher.ConfigureCoreConfig(configured));
+        Assert.Equal(EntrypointConfigResult.AlreadyConfigured, EntrypointPatcher.ConfigureCoreConfig(configured));
 
-            ConfigFile custom = CreateTempConfig(tempDir, "custom.cfg");
-            ConfigEntry<string> asm = custom.Bind("Preloader.Entrypoint", "Assembly", "Custom.dll", "asm");
-            ConfigEntry<string> type = custom.Bind("Preloader.Entrypoint", "Type", "Bootstrap", "type");
-            ConfigEntry<string> method = custom.Bind("Preloader.Entrypoint", "Method", "Main", "method");
-            List<string> infos = new();
+        ConfigFile custom = CreateTempConfig(tempDir, "custom.cfg");
+        ConfigEntry<string> asm = custom.Bind("Preloader.Entrypoint", "Assembly", "Custom.dll", "asm");
+        ConfigEntry<string> type = custom.Bind("Preloader.Entrypoint", "Type", "Bootstrap", "type");
+        ConfigEntry<string> method = custom.Bind("Preloader.Entrypoint", "Method", "Main", "method");
+        List<string> infos = [];
 
-            Assert.Equal(EntrypointConfigResult.CustomPreserved, EntrypointPatcher.ConfigureCoreConfig(custom, infos.Add));
-            Assert.Equal("Custom.dll", asm.Value);
-            Assert.Equal("Bootstrap", type.Value);
-            Assert.Equal("Main", method.Value);
-            Assert.Single(infos);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
-        }
+        Assert.Equal(EntrypointConfigResult.CustomPreserved, EntrypointPatcher.ConfigureCoreConfig(custom, infos.Add));
+        Assert.Equal("Custom.dll", asm.Value);
+        Assert.Equal("Bootstrap", type.Value);
+        Assert.Equal("Main", method.Value);
+        Assert.Single(infos);
     }
 
     [Fact]
     public void MissingEntriesDegrade()
     {
-        string tempDir = CreateTempDir();
-        try
-        {
-            ConfigFile empty = CreateTempConfig(tempDir, "empty.cfg");
-            List<string> warnings = new();
-            EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(empty, null, warnings.Add);
+        using TempDirectory tempDir = new("in-entrypoint-check");
+        ConfigFile empty = CreateTempConfig(tempDir, "empty.cfg");
+        List<string> warnings = [];
+        EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(empty, null, warnings.Add);
 
-            Assert.Equal(EntrypointConfigResult.EntriesMissing, result);
-            Assert.Single(warnings);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
-        }
+        Assert.Equal(EntrypointConfigResult.EntriesMissing, result);
+        Assert.Single(warnings);
     }
 
     [Fact]
     public void RealConfigPreservesUpgrade()
     {
-        string tempDir = CreateTempDir();
-        try
-        {
-            string cfgPath = Path.Combine(tempDir, "BepInEx.cfg");
-            ConfigFile cfg = CreateTempConfig(tempDir, "BepInEx.cfg",
-                "[Logging.Console]\n\nEnabled = true\n\n" +
-                "[Logging.Disk]\n\nAppendLog = true\n\n" +
-                "[Preloader.Entrypoint]\n\n" +
-                "Assembly = UnityEngine.CoreModule.dll\n" +
-                "Type = Application\n" +
-                "Method = .cctor\n");
+        using TempDirectory tempDir = new("in-entrypoint-check");
+        string cfgPath = Path.Combine(tempDir, "BepInEx.cfg");
+        ConfigFile cfg = CreateTempConfig(tempDir, "BepInEx.cfg",
+            "[Logging.Console]\n\nEnabled = true\n\n" +
+            "[Logging.Disk]\n\nAppendLog = true\n\n" +
+            "[Preloader.Entrypoint]\n\n" +
+            "Assembly = UnityEngine.CoreModule.dll\n" +
+            "Type = Application\n" +
+            "Method = .cctor\n");
 
-            ConfigEntry<string> asmEntry = cfg.Bind("Preloader.Entrypoint", "Assembly", "UnityEngine.CoreModule.dll", "asm");
-            ConfigEntry<string> typeEntry = cfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
-            ConfigEntry<string> methodEntry = cfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
+        ConfigEntry<string> asmEntry = cfg.Bind("Preloader.Entrypoint", "Assembly", "UnityEngine.CoreModule.dll", "asm");
+        ConfigEntry<string> typeEntry = cfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
+        ConfigEntry<string> methodEntry = cfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
 
-            EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(cfg);
-            Assert.Equal(EntrypointConfigResult.Updated, result);
+        EntrypointConfigResult result = EntrypointPatcher.ConfigureCoreConfig(cfg);
+        Assert.Equal(EntrypointConfigResult.Updated, result);
 
-            // Live ConfigEntry<string>.Value must be updated immediately for Preloader's TargetDLLs lambda.
-            Assert.Equal("Assembly-CSharp.dll", asmEntry.Value);
-            Assert.Equal("SceneLoader", typeEntry.Value);
-            Assert.Equal("Awake", methodEntry.Value);
+        // Live ConfigEntry<string>.Value must be updated immediately for Preloader's TargetDLLs lambda.
+        Assert.Equal("Assembly-CSharp.dll", asmEntry.Value);
+        Assert.Equal("SceneLoader", typeEntry.Value);
+        Assert.Equal("Awake", methodEntry.Value);
 
-            string written = File.ReadAllText(cfgPath);
-            Assert.Contains("[Preloader.Entrypoint]", written);
-            Assert.Contains("Assembly = Assembly-CSharp.dll", written);
-            Assert.Contains("Type = SceneLoader", written);
-            Assert.Contains("Method = Awake", written);
-            // Existing user settings (including unbound sections) must survive the upgrade.
-            Assert.Contains("Enabled = true", written);
-            Assert.Contains("AppendLog = true", written);
+        string written = File.ReadAllText(cfgPath);
+        Assert.Contains("[Preloader.Entrypoint]", written);
+        Assert.Contains("Assembly = Assembly-CSharp.dll", written);
+        Assert.Contains("Type = SceneLoader", written);
+        Assert.Contains("Method = Awake", written);
+        // Existing user settings (including unbound sections) must survive the upgrade.
+        Assert.Contains("Enabled = true", written);
+        Assert.Contains("AppendLog = true", written);
 
-            // Fresh config (file absent before ConfigFile creates it).
-            string freshPath = Path.Combine(tempDir, "Fresh.cfg");
-            ConfigFile freshCfg = CreateTempConfig(tempDir, "Fresh.cfg");
-            freshCfg.Bind("Preloader.Entrypoint", "Assembly", "UnityEngine.CoreModule.dll", "asm");
-            freshCfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
-            freshCfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
+        // Fresh config (file absent before ConfigFile creates it).
+        string freshPath = Path.Combine(tempDir, "Fresh.cfg");
+        ConfigFile freshCfg = CreateTempConfig(tempDir, "Fresh.cfg");
+        freshCfg.Bind("Preloader.Entrypoint", "Assembly", "UnityEngine.CoreModule.dll", "asm");
+        freshCfg.Bind("Preloader.Entrypoint", "Type", "Application", "type");
+        freshCfg.Bind("Preloader.Entrypoint", "Method", ".cctor", "method");
 
-            Assert.Equal(EntrypointConfigResult.Updated, EntrypointPatcher.ConfigureCoreConfig(freshCfg));
-            string freshWritten = File.ReadAllText(freshPath);
-            Assert.Contains("Assembly = Assembly-CSharp.dll", freshWritten);
-            Assert.Contains("Type = SceneLoader", freshWritten);
-            Assert.Contains("Method = Awake", freshWritten);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
-        }
+        Assert.Equal(EntrypointConfigResult.Updated, EntrypointPatcher.ConfigureCoreConfig(freshCfg));
+        string freshWritten = File.ReadAllText(freshPath);
+        Assert.Contains("Assembly = Assembly-CSharp.dll", freshWritten);
+        Assert.Contains("Type = SceneLoader", freshWritten);
+        Assert.Contains("Method = Awake", freshWritten);
     }
 }

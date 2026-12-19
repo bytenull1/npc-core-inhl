@@ -1,7 +1,8 @@
 [*.cs]
 # Unity messages and serialized fields are exempted by the analyzer package's suppressors.
 # Microsoft.Unity.Analyzers. UNT0006/0015/0033 (message signatures) are warnings by default.
-# ?. ?? ??= and `is null` bypass Unity's == null, so a destroyed object reads as alive.
+# ?. ?? ??= `is null`, `is not null`, `is { }`, `is not { }`, and `is T { ... }` bypass Unity's == null.
+# UNT0029 only flags `is null`/`is not null`; always use == null / != null for UnityEngine.Object.
 dotnet_diagnostic.UNT0007.severity = warning
 dotnet_diagnostic.UNT0008.severity = warning
 dotnet_diagnostic.UNT0023.severity = warning

@@ -227,7 +227,7 @@ namespace NPC.Core.Agents
             itemBlocker = body.ItemBlocker;
             footstepEvents = body.FootstepEvents;
             MoveSpeed = settings.MoveSpeed;
-            Hands = new NpcHands(this, itemBlocker, GroundPos, () => ItemParentHere());
+            Hands = new NpcHands(this, itemBlocker, GroundPos, ItemParentHere);
         }
 
         /// <summary>

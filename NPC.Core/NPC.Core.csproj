@@ -31,48 +31,48 @@
       <HintPath>$(BepInExCoreDir)/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\Assembly-CSharp.dll" Private="false" Publicize="true" />
+    <Reference Include="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" Publicize="true" />
     <Reference Include="BepInEx">
       <HintPath>$(BepInExCoreDir)/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\Newtonsoft.Json.dll">
+    <Reference Include="$(GameManagedDir)/Newtonsoft.Json.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\FMODUnity.dll">
+    <Reference Include="$(GameManagedDir)/FMODUnity.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.AnimationModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.AnimationModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.CoreModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.CoreModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.MathematicsModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.MathematicsModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.PhysicsModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.PhysicsModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.IMGUIModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.IMGUIModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.TextRenderingModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.TextRenderingModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.InputLegacyModule.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.InputLegacyModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\Unity.InputSystem.dll">
+    <Reference Include="$(GameManagedDir)/Unity.InputSystem.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\UnityEngine.UI.dll">
+    <Reference Include="$(GameManagedDir)/UnityEngine.UI.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)\Unity.TextMeshPro.dll">
+    <Reference Include="$(GameManagedDir)/Unity.TextMeshPro.dll">
       <Private>false</Private>
     </Reference>
   </ItemGroup>

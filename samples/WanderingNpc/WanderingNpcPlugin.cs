@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
@@ -9,6 +10,8 @@ using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
+using Object = UnityEngine.Object;
+using Random = UnityEngine.Random;
 
 namespace WanderingNpc
 {
@@ -74,7 +77,7 @@ namespace WanderingNpc
             }
         }
 
-        private static void ForEach(System.Action<NpcAgent> act)
+        private static void ForEach(Action<NpcAgent> act)
         {
             Wanderers.RemoveAll(agent => agent == null);
             foreach (NpcAgent agent in Wanderers.ToArray())

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using NPC.Core;
 using NPC.Core.Agents;
@@ -69,17 +70,18 @@ namespace WanderingNpc
 
         public string Answer(string text)
         {
-            switch (text.Trim().ToLowerInvariant())
+            string trimmed = text.Trim();
+            if (trimmed.Equals("wait", StringComparison.OrdinalIgnoreCase))
             {
-                case "wait":
-                    waiting = true;
-                    return "I'll wait here.";
-                case "walk":
-                    waiting = false;
-                    return "Off I go.";
-                default:
-                    return "I only know: " + string.Join(", ", Orders) + ".";
+                waiting = true;
+                return "I'll wait here.";
             }
+            if (trimmed.Equals("walk", StringComparison.OrdinalIgnoreCase))
+            {
+                waiting = false;
+                return "Off I go.";
+            }
+            return $"I only know: {string.Join(", ", Orders)}.";
         }
 
         public void SetOpen(bool open) => talking = open;

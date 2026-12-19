@@ -41,9 +41,10 @@ namespace NPC.Core
                 NpcLog.Core.LogWarning($"[mod] Console command '{name}' already belongs to {existing.Owner} - {owner}'s is not registered");
                 return false;
             }
-            Commands[name] = new Command(owner, run, usage, firstArguments);
+            Command command = new(owner, run, usage, firstArguments);
+            Commands[name] = command;
             Order.Add(name);
-            if (_table != null) Install(name, Commands[name], _table);
+            if (_table != null) Install(name, command, _table);
 
             return true;
         }

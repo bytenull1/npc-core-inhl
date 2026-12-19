@@ -137,7 +137,7 @@ namespace NPC.Core.Agents
                 return probeMask;
             }
         }
-        private int probeMaskLayer = int.MinValue;
+        private int? probeMaskLayer;
         private int probeMask;
 
         private bool IsIgnorableCollider(Collider collider)
@@ -253,7 +253,8 @@ namespace NPC.Core.Agents
                 int hitCount = Physics.CapsuleCastNonAlloc(bottom, top, radius, dir, CastBuffer, 1.5f,
                     ProbeLayers, QueryTriggerInteraction.Ignore);
 
-                string report = $"[ai] Obstacles: pos={transform.position:0.00} dir={dir:0.0} mode={brain.ActivityName}:";
+                StringBuilder report = new();
+                report.Append($"[ai] Obstacles: pos={transform.position:0.00} dir={dir:0.0} mode={brain.ActivityName}:");
                 int count = 0;
                 for (int i = 0; i < hitCount; i++)
                 {
@@ -264,28 +265,20 @@ namespace NPC.Core.Agents
 
                     count++;
                     Collider c = t.collider;
-                    string path = c.gameObject.name;
-                    Transform parent = c.transform.parent;
-                    int depth = 0;
-                    while (parent != null && depth < 4)
-                    {
-                        path = parent.name + "/" + path;
-                        parent = parent.parent;
-                        depth++;
-                    }
+                    string path = NavProbe.ScenePath(c.transform, 4);
                     Gate hitGate = c.GetComponentInParent<Gate>();
-                    string gateInfo = hitGate != null ? " [gate opened=" + hitGate.Opened + " fully=" + hitGate.FullyOpened + " locked=" + hitGate.Locked + "]" : "";
-                    report += $"\n  hit '{c.gameObject.name}' layer={LayerMask.LayerToName(c.gameObject.layer)} " +
-                              $"dist={t.distance:0.00} {DescribeSurface(t, dir)} at {path}{gateInfo}";
+                    string gateInfo = hitGate != null ? $" [gate opened={hitGate.Opened} fully={hitGate.FullyOpened} locked={hitGate.Locked}]" : "";
+                    report.Append($"\n  hit '{c.gameObject.name}' layer={LayerMask.LayerToName(c.gameObject.layer)} ")
+                        .Append($"dist={t.distance:0.00} {DescribeSurface(t, dir)} at {path}{gateInfo}");
                 }
 
                 bool shin = Physics.Raycast(GroundPos(0.25f), dir, out RaycastHit shinHit, 0.9f, ProbeLayers, QueryTriggerInteraction.Ignore);
                 bool head = Physics.Raycast(GroundPos(1.45f), dir, out RaycastHit headHit, 1.2f, ProbeLayers, QueryTriggerInteraction.Ignore);
-                report += $"\n  shinRay={(shin ? "BLOCKED by '" + shinHit.collider.gameObject.name + "' d=" + shinHit.distance.ToString("0.00", CultureInfo.InvariantCulture) : "clear")}";
-                report += $" headRay={(head ? "BLOCKED by '" + headHit.collider.gameObject.name + "' d=" + headHit.distance.ToString("0.00", CultureInfo.InvariantCulture) : "clear")}";
-                report += $" jumpArmed={wantJump} grounded={cc != null && cc.isGrounded} stairLeg={walkingStairLeg}";
+                report.Append($"\n  shinRay={(shin ? $"BLOCKED by '{shinHit.collider.gameObject.name}' d={shinHit.distance.ToString("0.00", CultureInfo.InvariantCulture)}" : "clear")}")
+                    .Append($" headRay={(head ? $"BLOCKED by '{headHit.collider.gameObject.name}' d={headHit.distance.ToString("0.00", CultureInfo.InvariantCulture)}" : "clear")}")
+                    .Append($" jumpArmed={wantJump} grounded={cc != null && cc.isGrounded} stairLeg={walkingStairLeg}");
 
-                if (count > 0 || shin || head) NpcLog.Log.LogWarning(report);
+                if (count > 0 || shin || head) NpcLog.Log.LogWarning(report.ToString());
             }
             catch (Exception ex)
             {
@@ -311,7 +304,7 @@ namespace NPC.Core.Agents
         {
             for (int depth = 0; t != null && depth < 4; depth++, t = t.parent)
             {
-                if (t.name.StartsWith("Fence", System.StringComparison.OrdinalIgnoreCase)) return true;
+                if (t.name.StartsWith("Fence", StringComparison.OrdinalIgnoreCase)) return true;
             }
             return false;
         }
@@ -433,22 +426,24 @@ namespace NPC.Core.Agents
                 }
 
                 // Give up on unreachable goals after a while.
-                NpcRecovery recovery = brain.Activity.Recovery;
-                if (recovery == NpcRecovery.SkipWaypoint && stuckSeconds > 2.4f && navPlan != null)
+                if (stuckSeconds > 2.4f)
                 {
-                    SkipWaypoint("stuck against something");
-                    stuckSeconds = 0f;
-                }
-                else if (recovery == NpcRecovery.DropPlanAndPause && stuckSeconds > 2.4f)
-                {
-                    navPlan = null;
-                    wanderIdleUntil = Time.time + 1f;
-                    stuckSeconds = 0f;
-                }
-                else if (recovery == NpcRecovery.EndWalk && navPlan != null && stuckSeconds > 2.4f)
-                {
-                    brain.OnWalkAbandoned("stuck");
-                    stuckSeconds = 0f;
+                    switch (brain.Activity.Recovery)
+                    {
+                        case NpcRecovery.SkipWaypoint when navPlan != null:
+                            SkipWaypoint("stuck against something");
+                            stuckSeconds = 0f;
+                            break;
+                        case NpcRecovery.DropPlanAndPause:
+                            navPlan = null;
+                            wanderIdleUntil = Time.time + 1f;
+                            stuckSeconds = 0f;
+                            break;
+                        case NpcRecovery.EndWalk when navPlan != null:
+                            brain.OnWalkAbandoned("stuck");
+                            stuckSeconds = 0f;
+                            break;
+                    }
                 }
 
                 if (stuckSeconds > 5f && Time.time - lastStuckLogTime > 5f &&
@@ -547,81 +542,79 @@ namespace NPC.Core.Agents
                         return;
                     }
                 }
-                NpcRecovery recovery = brain.Activity.Recovery;
-                if (recovery == NpcRecovery.DropPlanAndPause)
+                switch (brain.Activity.Recovery)
                 {
-                    NpcLog.Log.LogInfo("[ai] No progress toward wander target, abandoning it");
-                    navPlan = null;
-                    wanderIdleUntil = Time.time + 1.5f;
-                    noProgressSeconds = 0f;
-                }
-                else if (recovery == NpcRecovery.SkipWaypoint && navPlan != null)
-                {
-                    SkipWaypoint("no progress toward it");
-                    noProgressSeconds = 0f;
-                }
-                else if (recovery == NpcRecovery.EndWalk)
-                {
-                    brain.OnWalkAbandoned("no progress toward it");
-                    noProgressSeconds = 0f;
-                }
-                else if (recovery == NpcRecovery.Pursuit)
-                {
-                    noProgressCycles++;
+                    case NpcRecovery.DropPlanAndPause:
+                        NpcLog.Log.LogInfo("[ai] No progress toward wander target, abandoning it");
+                        navPlan = null;
+                        wanderIdleUntil = Time.time + 1.5f;
+                        noProgressSeconds = 0f;
+                        break;
+                    case NpcRecovery.SkipWaypoint when navPlan != null:
+                        SkipWaypoint("no progress toward it");
+                        noProgressSeconds = 0f;
+                        break;
+                    case NpcRecovery.EndWalk:
+                        brain.OnWalkAbandoned("no progress toward it");
+                        noProgressSeconds = 0f;
+                        break;
+                    case NpcRecovery.Pursuit:
+                        noProgressCycles++;
 
-                    // Wedged under a low ceiling: the CC cannot walk there at all.
-                    if (noProgressCycles >= 3 && UnderLowCeiling())
-                    {
-                        if (EmergencyUnstick())
+                        // Wedged under a low ceiling: the CC cannot walk there at all.
+                        if (noProgressCycles >= 3 && UnderLowCeiling())
                         {
-                            noProgressCycles = 0;
+                            if (EmergencyUnstick())
+                            {
+                                noProgressCycles = 0;
+                                noProgressSeconds = 0f;
+                                return;
+                            }
+                        }
+
+                        // Moving for seconds without closing on this waypoint: bar it from
+                        // the next few plans. docs/invariants.md#avoid-entry-bars-the-whole-search
+                        if (hasMoveTarget)
+                        {
+                            unreachableWaypoint = currentMoveTarget;
+                            unreachableWaypointUntil = Time.time + UnreachableWaypointHold;
+                            if (NpcLog.Level >= 1)
+                            {
+                                NpcLog.Log.LogWarning(
+                                    $"[ai] Cannot reach waypoint {currentMoveTarget:0.0} - " +
+                                    $"excluding it from routing for {UnreachableWaypointHold:0}s");
+                            }
+                        }
+
+                        // Force NodeGraph path recalculation immediately
+                        navPathRecalcAt = 0f;
+                        navPlan = null;
+                        hasNavPathGoal = false;
+
+                        if (noProgressCycles >= 4)
+                        {
+                            // After multiple failures, do a step-off walk
+                            NpcLog.Log.LogInfo("[ai] Cannot reach the player right now, stepping off");
+                            Player? followPlayer = NpcPlayer.Pilot;
+                            if (followPlayer != null && followPlayer.Controller != null)
+                            {
+                                Vector3 toPlayer = followPlayer.Controller.CachedTransform.position - transform.position;
+                                toPlayer.y = 0f;
+                                if (toPlayer.sqrMagnitude < 0.001f) toPlayer = transform.forward;
+
+                                toPlayer.Normalize();
+                                toPlayer = Quaternion.Euler(0f, UnityEngine.Random.Range(-35f, 35f), 0f) * toPlayer;
+                                followStepOffTarget = transform.position + toPlayer * 1.8f;
+                                followStepOffUntil = Time.time + 2.5f;
+                            }
                             noProgressSeconds = 0f;
-                            return;
+                            noProgressCycles = 0;
                         }
-                    }
-
-                    // Moving for seconds without closing on this waypoint: bar it from
-                    // the next few plans. docs/invariants.md#avoid-entry-bars-the-whole-search
-                    if (hasMoveTarget)
-                    {
-                        unreachableWaypoint = currentMoveTarget;
-                        unreachableWaypointUntil = Time.time + UnreachableWaypointHold;
-                        if (NpcLog.Level >= 1)
+                        else
                         {
-                            NpcLog.Log.LogWarning(
-                                $"[ai] Cannot reach waypoint {currentMoveTarget:0.0} - " +
-                                $"excluding it from routing for {UnreachableWaypointHold:0}s");
+                            noProgressSeconds = 0f;
                         }
-                    }
-
-                    // Force NodeGraph path recalculation immediately
-                    navPathRecalcAt = 0f;
-                    navPlan = null;
-                    hasNavPathGoal = false;
-
-                    if (noProgressCycles >= 4)
-                    {
-                        // After multiple failures, do a step-off walk
-                        NpcLog.Log.LogInfo("[ai] Cannot reach the player right now, stepping off");
-                        Player? followPlayer = NpcPlayer.Pilot;
-                        if (followPlayer != null && followPlayer.Controller != null)
-                        {
-                            Vector3 toPlayer = followPlayer.Controller.CachedTransform.position - transform.position;
-                            toPlayer.y = 0f;
-                            if (toPlayer.sqrMagnitude < 0.001f) toPlayer = transform.forward;
-
-                            toPlayer.Normalize();
-                            toPlayer = Quaternion.Euler(0f, UnityEngine.Random.Range(-35f, 35f), 0f) * toPlayer;
-                            followStepOffTarget = transform.position + toPlayer * 1.8f;
-                            followStepOffUntil = Time.time + 2.5f;
-                        }
-                        noProgressSeconds = 0f;
-                        noProgressCycles = 0;
-                    }
-                    else
-                    {
-                        noProgressSeconds = 0f;
-                    }
+                        break;
                 }
             }
         }
@@ -714,15 +707,9 @@ namespace NPC.Core.Agents
                 if (blockerCollider != null)
                 {
                     Collider blocker = blockerCollider;
-                    string path = blocker.gameObject.name;
-                    Transform parent = blocker.transform.parent;
-                    while (parent != null)
-                    {
-                        path = parent.name + "/" + path;
-                        parent = parent.parent;
-                    }
+                    string path = NavProbe.ScenePath(blocker.transform, int.MaxValue);
 
-                    var components = new StringBuilder();
+                    StringBuilder components = new();
                     foreach (Component component in blocker.GetComponents<Component>())
                     {
                         if (component == null) continue;
@@ -812,7 +799,8 @@ namespace NPC.Core.Agents
             for (int attempt = 0; attempt < 12; attempt++)
             {
                 Vector3 tryDir = Quaternion.Euler(0f, 90f * (attempt % 4), 0f) * dir;
-                int group = attempt / 4; float distance = 1.2f + 1.3f * group;
+                int group = attempt / 4;
+                float distance = 1.2f + 1.3f * group;
                 Vector3 landing = transform.position + tryDir * distance;
                 landing.y = transform.position.y;
                 // Hopping the rail into the next bay of the same pen is not an escape.

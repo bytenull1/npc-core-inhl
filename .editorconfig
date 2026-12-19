@@ -72,3 +72,13 @@ dotnet_diagnostic.IDE0130.severity = none
 # BepInEx requires Patch(AssemblyDefinition) even when TargetDLLs is empty.
 [EntrypointPatcher/EntrypointPatcher.cs]
 dotnet_code_quality_unused_parameters = non_public
+
+# Local game exports and scratch trees must never be formatted or analyzed.
+[decompiled/**]
+generated_code = true
+
+[assetripper/**]
+generated_code = true
+
+[dist/**]
+generated_code = true

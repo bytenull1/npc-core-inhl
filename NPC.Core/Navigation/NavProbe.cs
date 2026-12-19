@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
@@ -14,8 +15,8 @@ namespace NPC.Core.Navigation
     /// </summary>
     public static class NavProbe
     {
-        private static int _placeRestrictionLayer = -1;
-        private static int _bodyLayer = -2;
+        private static int? _placeRestrictionLayer;
+        private static int? _bodyLayer;
         private static int _bodyMask;
         private static int _bodyMaskFrame = -1;
         private static bool _bodyLayerWarned;
@@ -50,14 +51,8 @@ namespace NPC.Core.Navigation
         /// Build-mode restriction volumes around doors. Only the fallback mask needs it
         /// by name now; the physics matrix excludes it from the body's own row.
         /// </summary>
-        private static int PlaceRestrictionLayer
-        {
-            get
-            {
-                if (_placeRestrictionLayer == -1) _placeRestrictionLayer = LayerMask.NameToLayer("PlaceRestriction");
-                return _placeRestrictionLayer;
-            }
-        }
+        private static int PlaceRestrictionLayer =>
+            _placeRestrictionLayer ??= LayerMask.NameToLayer("PlaceRestriction");
 
         /// <summary>
         /// Layer mask for every movement and edge probe: exactly the layers the walker's
@@ -104,14 +99,14 @@ namespace NPC.Core.Navigation
         {
             if (NpcLog.Level < 2 || !LoggedBodyLayers.Add(layer)) return;
 
-            System.Text.StringBuilder solid = new();
-            System.Text.StringBuilder through = new();
+            StringBuilder solid = new();
+            StringBuilder through = new();
             for (int other = 0; other < 32; other++)
             {
                 string name = LayerMask.LayerToName(other);
                 if (string.IsNullOrEmpty(name)) continue;
 
-                System.Text.StringBuilder target = (mask & (1 << other)) != 0 ? solid : through;
+                StringBuilder target = (mask & (1 << other)) != 0 ? solid : through;
                 if (target.Length > 0) target.Append(", ");
 
                 target.Append(name);
@@ -611,7 +606,11 @@ namespace NPC.Core.Navigation
                     {
                         local.Encapsulate(lp);
                     }
-                    else { local = new Bounds(lp, Vector3.zero); any = true; }
+                    else
+                    {
+                        local = new Bounds(lp, Vector3.zero);
+                        any = true;
+                    }
                 }
             }
             return any;
@@ -758,13 +757,13 @@ namespace NPC.Core.Navigation
         /// Depth-limited hierarchy path. Several gates share the name 'Door02', so the
         /// name alone cannot identify one in a log line.
         /// </summary>
-        internal static string ScenePath(Transform t)
+        internal static string ScenePath(Transform t, int maxDepth = 3)
         {
             string path = t.name;
             Transform parent = t.parent;
-            for (int depth = 0; parent != null && depth < 3; depth++)
+            for (int depth = 0; parent != null && depth < maxDepth; depth++)
             {
-                path = parent.name + "/" + path;
+                path = $"{parent.name}/{path}";
                 parent = parent.parent;
             }
             return path;

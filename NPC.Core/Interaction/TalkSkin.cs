@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 // ReSharper disable UseObjectOrCollectionInitializer
@@ -151,8 +152,7 @@ namespace NPC.Core.Interaction
             {
                 font = mono,
                 fontSize = 17,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(10, 10, 0, 0)
+                alignment = TextAnchor.MiddleLeft
             };
             // The ColorButton frame under it is the background.
             Field.normal.background = null;
@@ -163,7 +163,6 @@ namespace NPC.Core.Interaction
             Field.focused.textColor = Text;
 
             Placeholder = new GUIStyle(Field);
-            Placeholder.normal.background = null;
             Placeholder.normal.textColor = Dim;
 
             _buttonLabel = new GUIStyle(GUI.skin.label)
@@ -367,11 +366,11 @@ namespace NPC.Core.Interaction
             Texture2D tex = sprite.texture;
             Rect px = sprite.textureRect;
             Vector4 b = sprite.border;
-            float[] srcX = [px.xMin, px.xMin + b.x, px.xMax - b.z, px.xMax];
+            ReadOnlySpan<float> srcX = stackalloc float[] { px.xMin, px.xMin + b.x, px.xMax - b.z, px.xMax };
             // Texture space runs bottom-up, the screen top-down.
-            float[] srcY = [px.yMax, px.yMax - b.w, px.yMin + b.y, px.yMin];
-            float[] dstX = [r.xMin, r.xMin + b.x * scale, r.xMax - b.z * scale, r.xMax];
-            float[] dstY = [r.yMin, r.yMin + b.w * scale, r.yMax - b.y * scale, r.yMax];
+            ReadOnlySpan<float> srcY = stackalloc float[] { px.yMax, px.yMax - b.w, px.yMin + b.y, px.yMin };
+            ReadOnlySpan<float> dstX = stackalloc float[] { r.xMin, r.xMin + b.x * scale, r.xMax - b.z * scale, r.xMax };
+            ReadOnlySpan<float> dstY = stackalloc float[] { r.yMin, r.yMin + b.w * scale, r.yMax - b.y * scale, r.yMax };
             for (int row = 0; row < 3; row++)
             {
                 for (int col = 0; col < 3; col++)

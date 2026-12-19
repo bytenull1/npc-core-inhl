@@ -18,9 +18,10 @@ for (int i = 0; i < args.Length; i++)
 string? managed;
 if (gameRoot == null)
 {
-    var matches = new HashSet<string>(PathComparer());
-    var visited = new HashSet<string>(PathComparer());
-    foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+    HashSet<string> matches = new(PathComparer());
+    HashSet<string> visited = new(PathComparer());
+    string[] starts = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
+    foreach (string start in starts)
     {
         for (DirectoryInfo? dir = new(start); dir != null && visited.Add(dir.FullName); dir = dir.Parent)
         {
@@ -337,13 +338,13 @@ static bool TypeAccessible(TypeDefinition type, HashSet<string> bases, string ca
     return (type.Attributes & Mono.Cecil.TypeAttributes.VisibilityMask) == Mono.Cecil.TypeAttributes.Public || friend;
 }
 
-static bool MemberAccessible(int visibility, bool derived, bool friend) => visibility switch
+static bool MemberAccessible(int visibility, bool derived, bool friend) => (MethodAttributes)visibility switch
 {
-    6 => true,
-    4 => derived,
-    3 => friend,
-    5 => derived || friend,
-    2 => derived && friend,
+    MethodAttributes.Public => true,
+    MethodAttributes.Family => derived,
+    MethodAttributes.Assembly => friend,
+    MethodAttributes.FamORAssem => derived || friend,
+    MethodAttributes.FamANDAssem => derived && friend,
     _ => false,
 };
 
@@ -505,9 +506,18 @@ static PatchTarget Target(IEnumerable<CustomAttribute> attributes, PatchTarget i
     {
         foreach (CustomAttributeArgument argument in attribute.ConstructorArguments)
         {
-            if (argument.Value is TypeReference type) target.Type = type;
-            else if (argument.Value is string name) target.Name = name;
-            else if (argument.Value is CustomAttributeArgument[] types) target.Parameters = types.Select(t => (TypeReference)t.Value).ToArray();
+            switch (argument.Value)
+            {
+                case TypeReference type:
+                    target.Type = type;
+                    break;
+                case string name:
+                    target.Name = name;
+                    break;
+                case CustomAttributeArgument[] types:
+                    target.Parameters = types.Select(t => (TypeReference)t.Value).ToArray();
+                    break;
+            }
         }
     }
     return target;

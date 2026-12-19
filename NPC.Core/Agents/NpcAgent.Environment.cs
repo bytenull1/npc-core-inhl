@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using NPC.Core.Navigation;
 using NPC.Core.World;
 using Space;
@@ -285,23 +287,27 @@ namespace NPC.Core.Agents
                 else if (ItemParentAt(transform.position) is { } content)
                     room = content.GetComponentInParent<Room>();
             }
-            string text = "Room: " + (chamber ?? (room != null ? room.gameObject.name : "unknown"));
+            StringBuilder text = new();
+            text.Append("Room: ").Append(chamber ?? (room != null ? room.gameObject.name : "unknown"));
             Environment? air = Air;
             if (air != null)
             {
-                text += "\nEnv: " + air.gameObject.name +
-                        " (O2 " + air.Data.Oxygen +
-                        ", temp " + air.Data.Temperature + ")";
+                text.Append("\nEnv: ").Append(air.gameObject.name)
+                    .Append(" (O2 ").Append(air.Data.Oxygen)
+                    .Append(", temp ").Append(air.Data.Temperature).Append(')');
             }
             else
             {
-                text += "\nEnv: none" + (currentlyInSpace ? " [EXPOSED TO SPACE]" : "");
+                text.Append("\nEnv: none");
+                if (currentlyInSpace) text.Append(" [EXPOSED TO SPACE]");
             }
             if (lifeThreatLevel > 0 || deathCounter > 0 || lifeThreat)
             {
-                text += "\nLife threat: " + lifeThreatLevel + "/10, death " + deathCounter + "/5" + (lifeThreat ? " [!]" : "");
+                text.Append("\nLife threat: ").Append(lifeThreatLevel).Append("/10, death ")
+                    .Append(deathCounter).Append("/5");
+                if (lifeThreat) text.Append(" [!]");
             }
-            return text;
+            return text.ToString();
         }
 
         /// <summary>
@@ -321,8 +327,7 @@ namespace NPC.Core.Agents
         {
             if (room == null || !room.gameObject.activeInHierarchy) return;
 
-            CustomRoom? customRoom = room as CustomRoom;
-            if (customRoom != null && !customRoom.Enabled) return;
+            if (room is CustomRoom customRoom && !customRoom.Enabled) return;
 
             if (room.ContentEnabled) return;
 
@@ -961,16 +966,18 @@ namespace NPC.Core.Agents
             if (lifeThreatLevel == 0 && deathCounter == 0 && playerThreat == 0 && playerCounter.GetValueOrDefault() == 0) return;
 
             Environment? env = currentlyInSpace ? null : currentEnvironmentRef;
-            string line = $"[ai] Air tick: NPC threat {lifeThreatLevel}, death {deathCounter}/{DeathCounterArmed}" +
-                          (settings.Suited ? ", suited" : "") +
-                          (env != null ? $" (O2 {env.Data.Oxygen / 100f:0.0}%, {env.Data.Temperature / 100f:0.0}C)" : " (space)");
+            StringBuilder line = new();
+            line.Append($"[ai] Air tick: NPC threat {lifeThreatLevel}, death {deathCounter}/{DeathCounterArmed}");
+            if (settings.Suited) line.Append(", suited");
+            line.Append(env != null ? $" (O2 {env.Data.Oxygen / 100f:0.0}%, {env.Data.Temperature / 100f:0.0}C)" : " (space)");
             if (player != null && health != null)
             {
                 Environment? playerEnv = player.CurrentEnvironment;
                 string counter = playerCounter?.ToString(CultureInfo.InvariantCulture) ?? "?";
-                line += $" | player threat {playerThreat}, death {counter}/{DeathCounterArmed}" +
-                        (playerEnv != null ? $" (O2 {playerEnv.Data.Oxygen / 100f:0.0}%, {playerEnv.Data.Temperature / 100f:0.0}C)" : " (no air)") +
-                        (playerEnv == env ? ", same air" : ", OTHER air") + ", buffs:";
+                line.Append($" | player threat {playerThreat}, death {counter}/{DeathCounterArmed}")
+                    .Append(playerEnv != null ? $" (O2 {playerEnv.Data.Oxygen / 100f:0.0}%, {playerEnv.Data.Temperature / 100f:0.0}C)" : " (no air)")
+                    .Append(playerEnv == env ? ", same air" : ", OTHER air")
+                    .Append(", buffs:");
                 bool any = false;
                 if (player.BuffSystem != null && player.BuffSystem.Data != null)
                 {
@@ -978,15 +985,17 @@ namespace NPC.Core.Agents
                     {
                         if (buff.time == 0) continue;
 
-                        line += " " + (buff.id < BuffNames.Length ? BuffNames[buff.id] : "#" + buff.id) + buff.Strength;
+                        line.Append(' ')
+                            .Append(buff.id < BuffNames.Length ? BuffNames[buff.id] : $"#{buff.id}")
+                            .Append(buff.Strength);
                         any = true;
                     }
                 }
-                if (!any) line += " none";
+                if (!any) line.Append(" none");
                 Suit? suit = player.EquipmentSystem != null ? player.EquipmentSystem.CachedSuitItem : null;
-                if (suit != null) line += $", suit {(suit.Isolated ? "isolated" : "resist " + suit.TemperatureResistance)}";
+                if (suit != null) line.Append($", suit {(suit.Isolated ? "isolated" : $"resist {suit.TemperatureResistance}")}");
             }
-            NpcLog.Log.LogInfo(line);
+            NpcLog.Log.LogInfo(line.ToString());
         }
 
         /// <summary>
@@ -1008,20 +1017,26 @@ namespace NPC.Core.Agents
 
             int oxygen = env.Data.Oxygen;
             int temperature = FeltTemperature(env);
-            int threat = 0;
+            int oxygenThreat = oxygen switch
+            {
+                < 600 => 3 * 7,
+                < 1950 => 7,
+                > 5000 => 2 * 3,
+                >= 3200 => 3,
+                _ => 0,
+            };
 
-            if (oxygen < 600) threat += 3 * 7;
-            else if (oxygen < 1950) threat += 7;
-            else if (oxygen > 5000) threat += 2 * 3;
-            else if (oxygen >= 3200) threat += 3;
+            int temperatureThreat = temperature switch
+            {
+                < -2000 => 3 * 6,
+                < 0 => 2 * 6,
+                < 1400 => 6,
+                > 4000 => 2 * 8,
+                > 3200 => 8,
+                _ => 0,
+            };
 
-            if (temperature < -2000) threat += 3 * 6;
-            else if (temperature < 0) threat += 2 * 6;
-            else if (temperature < 1400) threat += 6;
-            else if (temperature > 4000) threat += 2 * 8;
-            else if (temperature > 3200) threat += 8;
-
-            return threat;
+            return oxygenThreat + temperatureThreat;
         }
 
         /// <summary>
@@ -1050,7 +1065,7 @@ namespace NPC.Core.Agents
             }
         }
 
-        private System.Collections.IEnumerator CatchRoutine(Breathless breathless)
+        private IEnumerator CatchRoutine(Breathless breathless)
         {
             catchInProgress = true;
             NpcMonster.BeginCatch(this);

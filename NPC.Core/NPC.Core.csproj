@@ -100,4 +100,8 @@
   </ItemGroup>
 
   <Import Project="../BepInExDeployment.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../tools/Custom.Analyzers/Custom.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

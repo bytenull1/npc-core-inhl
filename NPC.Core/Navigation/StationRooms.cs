@@ -40,7 +40,8 @@ public static class StationRooms
     {
         bool docked = NavGraph.TryDockedStation(out string owner, out Room[]? rooms);
         int nodeCount = NavGraph.AuthoredNodeCount;
-        float ttl = NpcCorePlugin.NodeEditor is { Active: true } ? EditorCacheSeconds : CacheSeconds;
+        var editor = NpcCorePlugin.NodeEditor;
+        float ttl = editor != null && editor.Active ? EditorCacheSeconds : CacheSeconds;
         if (!ReferenceEquals(rooms, _builtFor) || nodeCount != _builtNodeCount ||
             Time.unscaledTime >= _builtAt + ttl)
         {

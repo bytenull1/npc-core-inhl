@@ -10,6 +10,13 @@ trim_trailing_whitespace = true
 trim_trailing_whitespace = false
 
 [*.cs]
+# Unity objects can outlive their native counterpart.
+dotnet_diagnostic.UNT0007.severity = warning
+dotnet_diagnostic.UNT0008.severity = warning
+dotnet_diagnostic.UNT0023.severity = warning
+dotnet_diagnostic.UNT0029.severity = warning
+dotnet_diagnostic.CUST003.severity = warning
+
 indent_style = space
 indent_size = 4
 

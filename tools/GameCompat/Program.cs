@@ -446,7 +446,7 @@ static bool SameParameters(MethodDefinition method, IReadOnlyList<TypeReference>
     method.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(types.Select(t => t.FullName));
 
 // Harmony resolves [HarmonyPatch(typeof(X), "Name")] to X's one declared method of that name, and binds each
-// patch parameter not starting with "__" to the original's parameter of the same name.
+// ordinary parameter by name unless HarmonyArgument selects a different name or position.
 static int CheckPatches(ModuleDefinition module, ISet<string> misses)
 {
     int count = 0;
@@ -481,7 +481,15 @@ static int CheckPatches(ModuleDefinition module, ISet<string> misses)
             }
             foreach (ParameterDefinition parameter in patch.Parameters)
             {
-                string name = parameter.Name;
+                var mapping = parameter.CustomAttributes.FirstOrDefault(a => a.AttributeType.FullName == "HarmonyLib.HarmonyArgument");
+                object? selector = mapping?.ConstructorArguments.FirstOrDefault().Value;
+                if (selector is int index)
+                {
+                    if (index < 0 || index >= originals[0].Parameters.Count)
+                        misses.Add($"parameter index {index} of {owner.FullName}.{target.Name} ({label})");
+                    continue;
+                }
+                string name = selector as string ?? parameter.Name;
                 if (name.StartsWith("___", StringComparison.Ordinal))
                 {
                     if (Chain(owner).All(c => c.Type.Fields.All(f => f.Name != name[3..])))

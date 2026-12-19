@@ -625,7 +625,7 @@ public static class NpcDoors
     /// <summary>
     /// The NPC running now opens pin-code doors without the code (NpcAgent.KnowsEveryCode).
     /// </summary>
-    private static bool ActingKnowsEveryCode => NpcRegistry.ActingNpc is NpcAgent { KnowsEveryCode: true };
+    private static bool ActingKnowsEveryCode => NpcRegistry.ActingNpc is NpcAgent agent && agent != null && agent.KnowsEveryCode;
 
     // ------------------------------------------------------------------
     // Closes an NPC issued: docs/invariants.md#npc-closes-must-not-move-the-player

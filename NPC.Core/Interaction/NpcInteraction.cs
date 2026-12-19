@@ -169,7 +169,8 @@ public static class NpcInteraction
         if (PlayerIsBusy(player.Controller)) return Reject(why, npc, "the player aims at or holds an Interactable");
 
         Vector3 toNpc = ChestOf(npc) - cam.position;
-        if (SightBlocked(cam.position, toNpc, toNpc.magnitude, npc, player.transform) is { } wall)
+        Collider? wall = SightBlocked(cam.position, toNpc, toNpc.magnitude, npc, player.transform);
+        if (wall != null)
         {
             return Reject(why, npc, $"sight blocked by '{wall.name}'");
         }

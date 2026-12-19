@@ -275,16 +275,16 @@ public sealed partial class NpcAgent
         Room? room = currentRoomRef;
         string? chamber = null;
         if (CurrentOwner == NavGraph.ShipOwner && GameManager.Instance != null &&
-            GameManager.Instance.PlayerShip is { } ship)
+            GameManager.Instance.PlayerShip is SpaceShip ship && ship != null)
         {
             Airlock? airlock = ship.Airlock;
             if (airlock != null && NpcDoors.ChamberAt(transform.position, withShip: true) == airlock)
                 chamber = airlock.gameObject.name;
             else if (NavProbe.TryFloorCollider(transform.position, out Collider? floor) &&
-                floor.GetComponentInParent<Room>() is { } floorRoom &&
+                floor != null && floor.GetComponentInParent<Room>() is Room floorRoom && floorRoom != null &&
                 NpcVessels.OwnerOfTransform(floorRoom.transform) == NavGraph.ShipOwner)
                 room = floorRoom;
-            else if (ItemParentAt(transform.position) is { } content)
+            else if (ItemParentAt(transform.position) is Transform content && content != null)
                 room = content.GetComponentInParent<Room>();
         }
         StringBuilder text = new();
@@ -645,7 +645,8 @@ public sealed partial class NpcAgent
     /// </summary>
     private void EnterThrough(Airlock airlock)
     {
-        if (airlock.insideRoom is not { } inside) return;
+        var inside = airlock.insideRoom;
+        if (inside == null) return;
 
         currentRoomRef = inside;
         hasKnownRoom = true;
@@ -1079,8 +1080,7 @@ public sealed partial class NpcAgent
         // Stop the monster from homing in on the player while it is busy grabbing the NPC.
         BreathlessAggressor aggressor = breathless.Aggressor;
         bool aggressorWasEnabled = aggressor != null && aggressor.enabled;
-        // aggressorWasEnabled implies aggressor != null.
-        if (aggressorWasEnabled) aggressor!.enabled = false;
+        if (aggressorWasEnabled && aggressor != null) aggressor.enabled = false;
 
         bool killed = false;
         void OnContact()

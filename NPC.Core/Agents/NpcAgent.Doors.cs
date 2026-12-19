@@ -209,7 +209,8 @@ public sealed partial class NpcAgent
     {
         if (IsDead || !settings.CanOpenDoors) return 0;
 
-        if (DoorStoodIn() is { } stoodIn && !pendingDoorCloses.Exists(p => p.Gate == stoodIn)) ArmDoorClose(stoodIn);
+        Gate? stoodIn = DoorStoodIn();
+        if (stoodIn != null && !pendingDoorCloses.Exists(p => p.Gate == stoodIn)) ArmDoorClose(stoodIn);
 
         foreach (PendingDoorClose pending in pendingDoorCloses)
         {
@@ -229,7 +230,9 @@ public sealed partial class NpcAgent
     {
         foreach (EntryDetector detector in NpcDoors.Detectors)
         {
-            if (detector == null || NpcDoors.DoorOf(detector) is not { Opened: true, Locked: false } gate) continue;
+            if (detector == null) continue;
+            Gate? gate = NpcDoors.DoorOf(detector);
+            if (gate == null || !gate.Opened || gate.Locked) continue;
 
             if ((transform.position - gate.transform.position).sqrMagnitude >= DoorwaySelfRadius * DoorwaySelfRadius) continue;
 

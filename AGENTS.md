@@ -65,7 +65,7 @@ give the answer and the evidence it rests on.
   of C++, Java, or Python idioms.
 - Keep comments short. Link to the owning topic when the reason needs context. Use plain
   capitalization in comments and documentation.
-- Use braces for nested control flow and for all branches when any branch in the chain uses braces.
+- Use Allman braces, required for nested control flow and all branches when any branch uses braces.
   A single simple guard such as `if (x) return;` can fit on one line within 120 columns.
 - Reuse preallocated buffers and use NonAlloc overloads for repeated physics queries.
 - For null-forgiving operators, document the guard the compiler cannot see. On `UnityEngine.Object`

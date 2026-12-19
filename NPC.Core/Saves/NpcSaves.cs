@@ -3,174 +3,173 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 
-namespace NPC.Core.Saves
+namespace NPC.Core.Saves;
+
+/// <summary>
+/// Sidecar files beside the game's saves, one per mod: "&lt;save name&gt;.&lt;extension&gt;". NPC.Core
+/// writes, deletes and prunes them with their save; each mod owns its own format. The game never reads
+/// them, so uninstalling a mod leaves every save intact. docs/invariants.md#mod-state-never-enters-the-vanilla-save
+/// </summary>
+public static class NpcSaves
 {
-    /// <summary>
-    /// Sidecar files beside the game's saves, one per mod: "&lt;save name&gt;.&lt;extension&gt;". NPC.Core
-    /// writes, deletes and prunes them with their save; each mod owns its own format. The game never reads
-    /// them, so uninstalling a mod leaves every save intact. docs/invariants.md#mod-state-never-enters-the-vanilla-save
-    /// </summary>
-    public static class NpcSaves
+    private sealed class Sidecar(string owner, string extension, Func<string, string?> write)
     {
-        private sealed class Sidecar(string owner, string extension, Func<string, string?> write)
+        public readonly string Owner = owner;
+        public readonly string Extension = extension;
+        public readonly Func<string, string?> Write = write;
+    }
+
+    private static readonly List<Sidecar> Sidecars = [];
+    private static readonly Regex ValidExtension = new("^[a-z0-9]+$");
+
+    /// <summary>
+    /// Adds a sidecar for `owner` (a mod name, for the log). `write` gets the save's name and returns
+    /// the file's contents, or null for none, which deletes an old one: a stale sidecar next to a save it
+    /// no longer describes brings back state that save does not have. False when the extension is taken,
+    /// or is the game's own "json".
+    /// </summary>
+    public static bool RegisterSidecar(string owner, string extension, Func<string, string?> write)
+    {
+        string ext = extension.TrimStart('.').ToLowerInvariant();
+        if (!ValidExtension.IsMatch(ext) || ext == "json")
         {
-            public readonly string Owner = owner;
-            public readonly string Extension = extension;
-            public readonly Func<string, string?> Write = write;
+            NpcLog.Core.LogWarning($"[save] {owner}'s sidecar extension '{extension}' is not allowed - not registered");
+            return false;
         }
-
-        private static readonly List<Sidecar> Sidecars = [];
-        private static readonly Regex ValidExtension = new("^[a-z0-9]+$");
-
-        /// <summary>
-        /// Adds a sidecar for `owner` (a mod name, for the log). `write` gets the save's name and returns
-        /// the file's contents, or null for none, which deletes an old one: a stale sidecar next to a save it
-        /// no longer describes brings back state that save does not have. False when the extension is taken,
-        /// or is the game's own "json".
-        /// </summary>
-        public static bool RegisterSidecar(string owner, string extension, Func<string, string?> write)
+        foreach (Sidecar existing in Sidecars)
         {
-            string ext = extension.TrimStart('.').ToLowerInvariant();
-            if (!ValidExtension.IsMatch(ext) || ext == "json")
-            {
-                NpcLog.Core.LogWarning($"[save] {owner}'s sidecar extension '{extension}' is not allowed - not registered");
-                return false;
-            }
-            foreach (Sidecar existing in Sidecars)
-            {
-                if (existing.Extension != ext) continue;
+            if (existing.Extension != ext) continue;
 
-                NpcLog.Core.LogWarning($"[save] Sidecar '.{ext}' already belongs to {existing.Owner} - {owner}'s is not registered");
-                return false;
-            }
-            Sidecars.Add(new Sidecar(owner, ext, write));
-            return true;
+            NpcLog.Core.LogWarning($"[save] Sidecar '.{ext}' already belongs to {existing.Owner} - {owner}'s is not registered");
+            return false;
         }
+        Sidecars.Add(new Sidecar(owner, ext, write));
+        return true;
+    }
 
-        /// <summary>
-        /// Where the sidecar with this extension of this save lives.
-        /// </summary>
-        public static string PathOf(string saveName, string extension) =>
-            Path.Combine(SaveParser.SaveFilesPath, saveName + "." + extension.TrimStart('.'));
+    /// <summary>
+    /// Where the sidecar with this extension of this save lives.
+    /// </summary>
+    public static string PathOf(string saveName, string extension) =>
+        Path.Combine(SaveParser.SaveFilesPath, saveName + "." + extension.TrimStart('.'));
 
-        /// <summary>
-        /// A sidecar's contents; null when there is none or it cannot be read (that is logged).
-        /// </summary>
-        public static string? Read(string saveName, string extension)
+    /// <summary>
+    /// A sidecar's contents; null when there is none or it cannot be read (that is logged).
+    /// </summary>
+    public static string? Read(string saveName, string extension)
+    {
+        string path = PathOf(saveName, extension);
+        try
         {
-            string path = PathOf(saveName, extension);
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (Exception ex)
+        {
+            NpcLog.Core.LogWarning($"[save] Failed to read sidecar '{path}': {ex.Message}");
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // The lifecycle, from the SaveParser patches
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Every sidecar, every time the game writes a save.
+    /// </summary>
+    internal static void WriteAll(string saveName)
+    {
+        if (string.IsNullOrEmpty(saveName)) return;
+
+        foreach (Sidecar sidecar in Sidecars)
+        {
+            string path = PathOf(saveName, sidecar.Extension);
             try
             {
-                return File.Exists(path) ? File.ReadAllText(path) : null;
+                string? contents = sidecar.Write(saveName);
+                if (contents == null)
+                {
+                    TryDelete(path);
+                    continue;
+                }
+                WriteAtomically(path, contents);
+                NpcLog.Core.LogInfo($"[save] {sidecar.Owner} sidecar written: {path}");
             }
             catch (Exception ex)
             {
-                NpcLog.Core.LogWarning($"[save] Failed to read sidecar '{path}': {ex.Message}");
-                return null;
+                NpcLog.Core.LogError($"[save] Failed to write {sidecar.Owner}'s sidecar '{path}': {ex.Message}");
             }
         }
+    }
 
-        // ------------------------------------------------------------------
-        // The lifecycle, from the SaveParser patches
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// Every sidecar, every time the game writes a save.
-        /// </summary>
-        internal static void WriteAll(string saveName)
+    /// <summary>
+    /// Writes beside the target and swaps it in, so a crash mid-write leaves the old sidecar rather
+    /// than a truncated one.
+    /// </summary>
+    private static void WriteAtomically(string path, string contents)
+    {
+        string temp = path + ".tmp";
+        try
         {
-            if (string.IsNullOrEmpty(saveName)) return;
+            File.WriteAllText(temp, contents);
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    /// <summary>
+    /// Delete sidecars only once the base save is gone, including orphans left by an earlier deletion.
+    /// </summary>
+    internal static void DeleteAll(string saveName)
+    {
+        if (string.IsNullOrEmpty(saveName) || SaveParser.SaveFileExists(saveName)) return;
+
+        foreach (Sidecar sidecar in Sidecars) TryDelete(PathOf(saveName, sidecar.Extension));
+    }
+
+    /// <summary>
+    /// Sidecars whose save is gone - deleted outside the game, or by a path not patched. Cheap enough
+    /// to run wherever the game re-reads its save list.
+    /// </summary>
+    internal static void PruneOrphans()
+    {
+        try
+        {
+            if (!Directory.Exists(SaveParser.SaveFilesPath)) return;
 
             foreach (Sidecar sidecar in Sidecars)
             {
-                string path = PathOf(saveName, sidecar.Extension);
-                try
+                foreach (string path in Directory.GetFiles(SaveParser.SaveFilesPath, "*." + sidecar.Extension))
                 {
-                    string? contents = sidecar.Write(saveName);
-                    if (contents == null)
-                    {
-                        TryDelete(path);
-                        continue;
-                    }
-                    WriteAtomically(path, contents);
-                    NpcLog.Core.LogInfo($"[save] {sidecar.Owner} sidecar written: {path}");
-                }
-                catch (Exception ex)
-                {
-                    NpcLog.Core.LogError($"[save] Failed to write {sidecar.Owner}'s sidecar '{path}': {ex.Message}");
+                    // The game's own existence test, so a changed save format never orphans every sidecar.
+                    if (SaveParser.SaveFileExists(Path.GetFileNameWithoutExtension(path))) continue;
+
+                    TryDelete(path);
                 }
             }
         }
-
-        /// <summary>
-        /// Writes beside the target and swaps it in, so a crash mid-write leaves the old sidecar rather
-        /// than a truncated one.
-        /// </summary>
-        private static void WriteAtomically(string path, string contents)
+        catch (Exception ex)
         {
-            string temp = path + ".tmp";
-            try
-            {
-                File.WriteAllText(temp, contents);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
-            }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            NpcLog.Core.LogWarning($"[save] Failed to prune sidecars: {ex.Message}");
         }
+    }
 
-        /// <summary>
-        /// Delete sidecars only once the base save is gone, including orphans left by an earlier deletion.
-        /// </summary>
-        internal static void DeleteAll(string saveName)
+    private static void TryDelete(string path)
+    {
+        try
         {
-            if (string.IsNullOrEmpty(saveName) || SaveParser.SaveFileExists(saveName)) return;
+            if (!File.Exists(path)) return;
 
-            foreach (Sidecar sidecar in Sidecars) TryDelete(PathOf(saveName, sidecar.Extension));
+            File.Delete(path);
+            NpcLog.Core.LogInfo($"[save] Sidecar deleted: {path}");
         }
-
-        /// <summary>
-        /// Sidecars whose save is gone - deleted outside the game, or by a path not patched. Cheap enough
-        /// to run wherever the game re-reads its save list.
-        /// </summary>
-        internal static void PruneOrphans()
+        catch (Exception ex)
         {
-            try
-            {
-                if (!Directory.Exists(SaveParser.SaveFilesPath)) return;
-
-                foreach (Sidecar sidecar in Sidecars)
-                {
-                    foreach (string path in Directory.GetFiles(SaveParser.SaveFilesPath, "*." + sidecar.Extension))
-                    {
-                        // The game's own existence test, so a changed save format never orphans every sidecar.
-                        if (SaveParser.SaveFileExists(Path.GetFileNameWithoutExtension(path))) continue;
-
-                        TryDelete(path);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                NpcLog.Core.LogWarning($"[save] Failed to prune sidecars: {ex.Message}");
-            }
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                if (!File.Exists(path)) return;
-
-                File.Delete(path);
-                NpcLog.Core.LogInfo($"[save] Sidecar deleted: {path}");
-            }
-            catch (Exception ex)
-            {
-                NpcLog.Core.LogWarning($"[save] Failed to delete sidecar '{path}': {ex.Message}");
-            }
+            NpcLog.Core.LogWarning($"[save] Failed to delete sidecar '{path}': {ex.Message}");
         }
     }
 }

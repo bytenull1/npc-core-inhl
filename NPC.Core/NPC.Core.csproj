@@ -11,6 +11,8 @@
     <!-- Keep the assembly version stable across compatible releases; BepInEx checks the plugin version. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Deterministic>true</Deterministic>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>10.0-default</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <!-- Shipped next to the DLL, so a mod built against it gets the API docs in its IDE. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

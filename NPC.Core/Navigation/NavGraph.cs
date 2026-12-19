@@ -572,7 +572,9 @@ namespace NPC.Core.Navigation
                     }
                     list.Add(new NodeFile
                     {
-                        Id = n.Id, P = [n.LocalPos.x, n.LocalPos.y, n.LocalPos.z], T = (int)n.Type
+                        Id = n.Id,
+                        P = [n.LocalPos.x, n.LocalPos.y, n.LocalPos.z],
+                        T = (int)n.Type
                     });
                 }
                 foreach (string owner in order)

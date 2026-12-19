@@ -61,7 +61,7 @@ namespace NPC.Core.Interaction
 
         // Built by Ensure(), which NpcTalkWindow.OnGUI calls before it draws anything. Not `= null!`:
         // this class has a static constructor, and the initializers would be emitted into it.
-        #pragma warning disable CS8618
+#pragma warning disable CS8618
         private static Texture2D _fill;
         private static Texture2D _border;
         private static Texture2D _accept;
@@ -85,7 +85,7 @@ namespace NPC.Core.Interaction
         internal static GUIStyle Field { get; private set; }
         internal static GUIStyle Placeholder { get; private set; }
         private static GUIStyle _buttonLabel;
-        #pragma warning restore CS8618
+#pragma warning restore CS8618
 
         internal static void Ensure()
         {

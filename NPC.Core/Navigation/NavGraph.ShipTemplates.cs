@@ -162,7 +162,9 @@ namespace NPC.Core.Navigation
                     while (NodesById.ContainsKey(nextId)) nextId--;
                     Node node = new()
                     {
-                        Id = nextId--, Owner = ShipOwner, TemplateTransform = child,
+                        Id = nextId--,
+                        Owner = ShipOwner,
+                        TemplateTransform = child,
                         LocalPos = local + Vector3.up * NodeHoverHeight
                     };
                     RoomPart? part = cell.PartIndex >= 0 ? room.RoomParts[cell.PartIndex] : null;

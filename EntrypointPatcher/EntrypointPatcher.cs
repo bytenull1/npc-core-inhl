@@ -38,11 +38,13 @@ public static class EntrypointPatcher
 
     private static ManualLogSource? _logSource;
 
+    /// <summary>Requests no assembly rewrites because initialization configures the entrypoint.</summary>
     public static IEnumerable<string> TargetDLLs { get; } = Array.Empty<string>();
 
+    /// <summary>Provides the callback required by BepInEx even with an empty target list.</summary>
     public static void Patch(AssemblyDefinition assembly) { }
 
-    // Runs in AssemblyPatcher.InitializePatchers() before BepInEx reads TargetDLLs() or PatchEntrypoint().
+    /// <summary>Configures the entrypoint before BepInEx selects its target assembly.</summary>
     public static void Initialize()
     {
         try

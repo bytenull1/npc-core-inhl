@@ -60,6 +60,9 @@ give the answer and the evidence it rests on.
 
 ## 3. Code conventions
 
+- Write idiomatic C# using language features and .NET APIs supported by the
+  target project. Prefer established C# patterns over direct translations
+  of C++, Java, or Python idioms.
 - Keep comments short. Link to the owning topic when the reason needs context. Use plain
   capitalization in comments and documentation.
 - Use braces for nested control flow and for all branches when any branch in the chain uses braces.

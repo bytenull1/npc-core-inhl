@@ -136,6 +136,7 @@ public static partial class NavGraph
     // Node id -> node, rebuilt with the edge cache. A duplicated id resolves to the first
     // node, as the linear scan this replaced did.
     private static readonly Dictionary<int, Node> NodesById = [];
+    private static readonly List<(string Owner, int Start, int End)> AuthoredNodeRuns = [];
     private static bool _edgesDirty = true;
     private static readonly List<EntityId> DockedStations = [];
     private static readonly List<EntityId> EdgeDocks = [];
@@ -1228,6 +1229,15 @@ public static partial class NavGraph
             return ownerIsActive;
         }
 
+        public bool TryGetActiveAuthoredTransform(string owner, out Transform? transform)
+        {
+            transform = null;
+            if (owner == ShipOwner || !IsActive(owner)) return false;
+
+            transform = TransformOf(owner);
+            return true;
+        }
+
         /// <summary>
         /// Walkable now: a live template floor or a live station/world owner.
         /// docs/invariants.md#a-ship-node-rides-its-room
@@ -1484,7 +1494,20 @@ public static partial class NavGraph
         _edges = [];
 
         NodesById.Clear();
-        foreach (Node n in Nodes) NodesById.TryAdd(n.Id, n);
+        AuthoredNodeRuns.Clear();
+        int start = 0;
+        while (start < Nodes.Count)
+        {
+            string owner = Nodes[start].Owner;
+            int end = start;
+            do
+            {
+                Node node = Nodes[end++];
+                NodesById.TryAdd(node.Id, node);
+            } while (end < Nodes.Count && Nodes[end].Owner == owner);
+            AuthoredNodeRuns.Add((owner, start, end));
+            start = end;
+        }
 
         // Every live node gets an adjacency list, even an empty one: FindPath treats
         // _edges.Keys as the set of nodes it may seed from or route through.
@@ -1588,8 +1611,7 @@ public static partial class NavGraph
 
     // FindPathCore's working sets, cleared per call: a plan used to allocate ~50 KB in the frame it
     // was made. Main thread only, and FindPath never calls itself (_inFindPath).
-    private static readonly Dictionary<int, Vector3> PathWorld = [];
-    private static readonly Dictionary<int, float> PathFloors = [];
+    private static readonly Dictionary<int, (Vector3 Position, float FloorY)> PathNodes = [];
     private static readonly HashSet<int> PathExcluded = [];
     private static readonly List<SeedCandidate> PathCandidates = [];
     private static readonly List<int> PathOpen = [];
@@ -1713,21 +1735,38 @@ public static partial class NavGraph
     {
         Node? best = null;
         float bestDistanceSquared = 0.25f;
-        int authored = Nodes.Count;
-        int count = authored + TemplateNodes.Count;
-        for (int i = 0; i < count; i++)
-        {
-            Node n = i < authored ? Nodes[i] : TemplateNodes[i - authored];
-            if (!owners.IsLive(n)) continue;
 
-            float distanceSquared = (owners.WorldOf(n) - worldPos).sqrMagnitude;
-            if (distanceSquared < bestDistanceSquared)
+        // Skip inactive owners as a group without changing the tie break in authored order.
+        foreach ((string owner, int start, int end) in AuthoredNodeRuns)
+        {
+            if (!owners.TryGetActiveAuthoredTransform(owner, out Transform? ownerTransform)) continue;
+
+            for (int i = start; i < end; i++)
             {
-                bestDistanceSquared = distanceSquared;
-                best = n;
+                Node node = Nodes[i];
+                Consider(node, ToWorld(node.LocalPos, ownerTransform));
+            }
+        }
+
+        foreach (Node node in TemplateNodes)
+        {
+            Transform? room = node.TemplateTransform;
+            if (room != null && room.gameObject.activeInHierarchy)
+            {
+                Consider(node, room.TransformPoint(node.LocalPos));
             }
         }
         return best;
+
+        void Consider(Node node, Vector3 position)
+        {
+            float distanceSquared = (position - worldPos).sqrMagnitude;
+            if (distanceSquared < bestDistanceSquared)
+            {
+                bestDistanceSquared = distanceSquared;
+                best = node;
+            }
+        }
     }
 
     /// <summary>
@@ -1807,18 +1846,15 @@ public static partial class NavGraph
         // node stands on - every height test below is made between floors.
         OwnerSnapshot owners = PathOwners;
         owners.Clear();
-        Dictionary<int, Vector3> world = PathWorld;
-        Dictionary<int, float> floors = PathFloors;
-        world.Clear();
-        floors.Clear();
+        var pathNodes = PathNodes;
+        pathNodes.Clear();
         foreach (int id in _edges.Keys)
         {
             Node? n = NodeById(id);
             if (n == null || !owners.IsLive(n)) continue;
 
             Vector3 w = owners.WorldOf(n);
-            world[id] = w;
-            floors[id] = NodeFloorY(n, w);
+            pathNodes[id] = (w, NodeFloorY(n, w));
         }
 
         // `start` is already a floor point; never re-probe it.
@@ -1853,9 +1889,9 @@ public static partial class NavGraph
         HashSet<int>? excluded = null;
         if (avoidEntry is { } entryToAvoid)
         {
-            foreach ((int id, Vector3 position) in world)
+            foreach ((int id, var node) in pathNodes)
             {
-                if ((position - entryToAvoid).sqrMagnitude < AvoidEntryRadius * AvoidEntryRadius)
+                if ((node.Position - entryToAvoid).sqrMagnitude < AvoidEntryRadius * AvoidEntryRadius)
                 {
                     if (excluded == null)
                     {
@@ -1869,14 +1905,14 @@ public static partial class NavGraph
 
         List<SeedCandidate> candidates = PathCandidates;
         candidates.Clear();
-        foreach ((int id, Vector3 position) in world)
+        foreach ((int id, (Vector3 position, float floorY)) in pathNodes)
         {
             if (excluded != null && excluded.Contains(id)) continue;
 
             float d = Vector3.Distance(start, position);
             if (d > MaxSeedDist) continue;
 
-            float g = SeedCost(start, startFloorY, position, floors[id], cameFromPos);
+            float g = SeedCost(start, startFloorY, position, floorY, cameFromPos);
             candidates.Add(new SeedCandidate(id, d, g, g + Vector3.Distance(position, end)));
         }
         candidates.Sort((x, y) => x.F.CompareTo(y.F));
@@ -1934,8 +1970,7 @@ public static partial class NavGraph
                 if (closedSet.Contains(c.Id) || (gScore.TryGetValue(c.Id, out float known) && known <= c.G)) continue;
 
                 probed++;
-                Vector3 candidateWorld = world[c.Id];
-                float candidateFloorY = floors[c.Id];
+                (Vector3 candidateWorld, float candidateFloorY) = pathNodes[c.Id];
                 string? reject = null;
                 if (DoorBlocks(start, candidateWorld))
                 {
@@ -1975,7 +2010,7 @@ public static partial class NavGraph
 
                 fellBack = true;
                 if (debug) LogSeeds();
-                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, world, floors,
+                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, pathNodes,
                         out int fallback, out float fallbackG))
                 {
                     break;
@@ -1988,26 +2023,28 @@ public static partial class NavGraph
                 }
                 openSet.Add(fallback);
                 gScore[fallback] = fallbackG;
-                fScore[fallback] = fallbackG + Vector3.Distance(world[fallback], end);
+                fScore[fallback] = fallbackG + Vector3.Distance(pathNodes[fallback].Position, end);
                 continue;
             }
 
             // Can we walk the last stretch directly from here? Probed and length capped.
-            if ((world[currentId] - end).sqrMagnitude <= MaxGoalFinishDist * MaxGoalFinishDist)
+            (Vector3 currentPosition, float currentFloorY) = pathNodes[currentId];
+            float currentG = gScore[currentId];
+            float currentGoalCost = GoalCost(currentPosition, currentFloorY, end, endFloorY);
+            if ((currentPosition - end).sqrMagnitude <= MaxGoalFinishDist * MaxGoalFinishDist)
             {
                 // Cost first: the walkable-line probe is the expensive part, and only a better finish needs it.
-                float total = gScore[currentId] + GoalCost(world[currentId], floors[currentId], end, endFloorY);
-                if (total < bestTotal && !DoorBlocks(world[currentId], end) &&
-                    !AirlockBlocks(world[currentId], end, mayGoOutside) &&
-                    HasLineOfSight(world[currentId], end, SameLevelDeltaY))
+                float total = currentG + currentGoalCost;
+                if (total < bestTotal && !DoorBlocks(currentPosition, end) &&
+                    !AirlockBlocks(currentPosition, end, mayGoOutside) &&
+                    HasLineOfSight(currentPosition, end, SameLevelDeltaY))
                 {
                     bestTotal = total;
                     goalId = currentId;
                 }
             }
 
-            float currentGoalCost = GoalCost(world[currentId], floors[currentId], end, endFloorY);
-            float approach = currentGoalCost + gScore[currentId] * ApproachRouteWeight;
+            float approach = currentGoalCost + currentG * ApproachRouteWeight;
             if (approach < bestApproach && currentGoalCost < startGoalCost)
             {
                 bestApproach = approach;
@@ -2033,25 +2070,25 @@ public static partial class NavGraph
 
             foreach (Edge e in edges)
             {
-                if (closedSet.Contains(e.To) || !world.TryGetValue(e.To, out Vector3 destination)) continue;
+                if (closedSet.Contains(e.To) || !pathNodes.TryGetValue(e.To, out var destination)) continue;
 
                 if (excluded != null && excluded.Contains(e.To)) continue;
                 // Links are filtered too: their LOS exemption is about sight lines, and a
                 // locked door is not one. docs/invariants.md#locked-doors-block-edges
                 bool blocked = e.Gates != null
-                    ? RejectGeneratedLink(currentId, e, world[currentId], destination)
-                    : DoorBlocks(world[currentId], destination);
+                    ? RejectGeneratedLink(currentId, e, currentPosition, destination.Position)
+                    : DoorBlocks(currentPosition, destination.Position);
                 if (blocked) continue;
                 // An Outdoor node is entered only by a walk allowed outside.
                 // docs/navigation.md#node-types
                 if (!mayGoOutside && NodeById(e.To)?.Type == NodeType.Outdoor) continue;
 
-                float tentative = gScore[currentId] + e.Cost;
+                float tentative = currentG + e.Cost;
                 if (gScore.TryGetValue(e.To, out float oldG) && tentative >= oldG) continue;
 
                 cameFrom[e.To] = currentId;
                 gScore[e.To] = tentative;
-                fScore[e.To] = tentative + Vector3.Distance(destination, end);
+                fScore[e.To] = tentative + Vector3.Distance(destination.Position, end);
                 if (!openSet.Contains(e.To)) openSet.Add(e.To);
             }
         }
@@ -2101,15 +2138,15 @@ public static partial class NavGraph
                 finishesAtGoal
                     ? $"[nav] FindPath: total {bestTotal:0.0}m via {chain} -> goal, cameFrom={cameFromText}{avoidText}"
                     : $"[nav] FindPath: no clear finish - approaching via {chain} " +
-                      $"({GoalCost(world[targetGoalId], floors[targetGoalId], end, endFloorY):0.0}m of goal cost left), " +
+                      $"({GoalCost(pathNodes[targetGoalId].Position, pathNodes[targetGoalId].FloorY, end, endFloorY):0.0}m of goal cost left), " +
                       $"cameFrom={cameFromText}{avoidText}");
         }
 
         // Build waypoints and the parallel forced[] and deck arrays.
         // forced[i] = true when the edge arriving at waypoint i is a graph link.
         // Own the result's storage so later searches cannot change a plan the caller kept.
-        bool includeStart = (start - world[nodeChain[0]]).sqrMagnitude > 0.25f;
-        bool includeFinish = finishesAtGoal && (end - world[targetGoalId]).sqrMagnitude > 0.25f;
+        bool includeStart = (start - pathNodes[nodeChain[0]].Position).sqrMagnitude > 0.25f;
+        bool includeFinish = finishesAtGoal && (end - pathNodes[targetGoalId].Position).sqrMagnitude > 0.25f;
         int count = nodeChain.Count + (includeStart ? 1 : 0) + (includeFinish ? 1 : 0);
         List<Vector3> waypoints = new NavPath.SearchWaypoints(count, !finishesAtGoal);
         bool[] forced = new bool[count];
@@ -2126,8 +2163,8 @@ public static partial class NavGraph
         {
             int nodeId = nodeChain[ni];
             int index = waypoints.Count;
-            float deck = floors[nodeId];
-            waypoints.Add(world[nodeId]);
+            (Vector3 position, float deck) = pathNodes[nodeId];
+            waypoints.Add(position);
             decks[index] = deck;
 
             // Forced: a link arrives here (every graph edge is one), or this is an
@@ -2177,25 +2214,25 @@ public static partial class NavGraph
     /// Ranked by GoalCost so the fallback cannot undo the level restriction seeding just applied.
     /// </summary>
     private static bool TryFallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
-        HashSet<int>? excluded, Dictionary<int, Vector3> world, Dictionary<int, float> floors, out int nearest, out float cost)
+        HashSet<int>? excluded, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes, out int nearest, out float cost)
     {
         bool found = false;
         nearest = 0;
         cost = float.MaxValue;
-        foreach (KeyValuePair<int, Vector3> kv in world)
+        foreach ((int id, (Vector3 position, float floorY)) in pathNodes)
         {
-            Node? n = NodeById(kv.Key);
+            Node? n = NodeById(id);
             if (n == null || n.TemplateTransform != null || !owners.IsLive(n)) continue;
 
-            if (excluded != null && excluded.Contains(kv.Key)) continue;
+            if (excluded != null && excluded.Contains(id)) continue;
 
-            if (DoorBlocks(start, kv.Value)) continue;
+            if (DoorBlocks(start, position)) continue;
 
-            float c = SeedCost(start, startFloorY, kv.Value, floors[kv.Key], cameFromPos);
+            float c = SeedCost(start, startFloorY, position, floorY, cameFromPos);
             if (c < cost)
             {
                 cost = c;
-                nearest = kv.Key;
+                nearest = id;
                 found = true;
             }
         }

@@ -69,7 +69,7 @@ an agent's `INpcBrain`. Nothing in NPC.Core knows any mod.
 | Gate list | `NavProbe.CachedGates` | 5 s TTL, refreshed early by `Prefetch` if read since the last fill; `InvalidateGates()` on a save load |
 | Gate placement per frame | `NavProbe.FrameGates` | every frame ([probes.md](probes.md#caches)) |
 | Gate openings | `NavProbe.GateOpenings` | `InvalidateGates()` only |
-| Node edges, id index | `NavGraph._edges`, `NodesById` | `_edgesDirty`, dock change, ship layout change |
+| Node edges and lookup indexes | `NavGraph._edges`, `NodesById`, `AuthoredNodeRuns` | `_edgesDirty`, dock change, ship layout change |
 | Owner transforms and active owners during a search | `NavGraph.PathOwners` | cleared after the search, including a failed search |
 | Node hover | `NavGraph.NodeHover` | per node after 3 s, 16 re-probes a frame; cleared on edge rebuild |
 | Space objects | `NavGraph.SpaceObjects` | 5 s TTL, or at once when one is destroyed |

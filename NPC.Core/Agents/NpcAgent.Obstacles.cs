@@ -67,8 +67,13 @@ public sealed partial class NpcAgent
     public bool BodyBlocked(Vector3 dir, float distance)
     {
         BodyCastCapsule(out Vector3 bottom, out Vector3 top, out float radius);
+        return BodyBlocked(dir, distance, bottom, top, radius, ProbeLayers);
+    }
+
+    private bool BodyBlocked(Vector3 dir, float distance, Vector3 bottom, Vector3 top, float radius, int layers)
+    {
         int count = Physics.CapsuleCastNonAlloc(bottom, top, radius, dir, CastBuffer, distance,
-            ProbeLayers, QueryTriggerInteraction.Ignore);
+            layers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < count; i++)
         {
             RaycastHit hit = CastBuffer[i];
@@ -112,10 +117,16 @@ public sealed partial class NpcAgent
     /// </summary>
     private void BodyCastCapsule(out Vector3 bottom, out Vector3 top, out float radius)
     {
-        radius = cc != null ? cc.radius * 0.85f : 0.3f;
-        float topCentre = cc != null ? cc.height + cc.skinWidth - radius : 1.5f;
-        bottom = GroundPos(0.25f + radius);
-        top = GroundPos(Mathf.Max(topCentre, 0.25f + radius));
+        radius = 0.3f;
+        float topCentre = 1.5f;
+        if (cc != null)
+        {
+            radius = cc.radius * 0.85f;
+            topCentre = cc.height + cc.skinWidth - radius;
+        }
+        Vector3 position = transform.position;
+        bottom = position + Vector3.up * (originToFeet + (0.25f + radius));
+        top = position + Vector3.up * (originToFeet + Mathf.Max(topCentre, 0.25f + radius));
     }
 
     /// <summary>
@@ -146,14 +157,15 @@ public sealed partial class NpcAgent
         // Capsule casts report colliders the cast starts inside (distance 0), and the
         // whisker probes originate inside the NPC's own ItemBlocker capsule - ignore
         // everything parented under the NPC itself.
-        if (collider.transform.IsChildOf(transform)) return true;
+        Transform hitTransform = collider.transform;
+        if (hitTransform.IsChildOf(transform)) return true;
 
         CharacterController? playerCc = NpcPlayer.Controller;
-        if (playerCc != null && collider.transform.IsChildOf(playerCc.transform)) return true;
+        if (playerCc != null && hitTransform.IsChildOf(playerCc.transform)) return true;
 
         // Another NPC is walked through, never hopped or steered around:
         // docs/invariants.md#npcs-never-block-each-other
-        return NpcRegistry.IsNpcBody(collider.transform);
+        return NpcRegistry.IsNpcBody(hitTransform);
     }
 
     /// <summary>
@@ -205,14 +217,17 @@ public sealed partial class NpcAgent
                                new Vector3(transform.position.x, 0f, transform.position.z))
             : 10f;
         float probe = Mathf.Clamp(targetDist * 0.5f, 0.45f, 0.95f);
+        BodyCastCapsule(out Vector3 bottom, out Vector3 top, out float radius);
+        int layers = ProbeLayers;
 
-        if (Time.time < avoidMemoryUntil && !BodyBlocked(lastAvoidDirection, probe + 0.2f) &&
+        if (Time.time < avoidMemoryUntil &&
+            !BodyBlocked(lastAvoidDirection, probe + 0.2f, bottom, top, radius, layers) &&
             !StepsOffALedge(lastAvoidDirection, probe + 0.2f))
         {
             return lastAvoidDirection * magnitude;
         }
 
-        if (!BodyBlocked(dirFlat, probe))
+        if (!BodyBlocked(dirFlat, probe, bottom, top, radius, layers))
         {
             lastAvoidDirection = dirFlat;
             avoidMemoryUntil = Time.time + 0.25f;
@@ -224,7 +239,8 @@ public sealed partial class NpcAgent
             Vector3 candidate = Quaternion.Euler(0f, t, 0f) * dirFlat;
             // A detour is a convenience; walking off a landing to take one is not.
             // docs/invariants.md#a-detour-may-not-step-off-a-ledge
-            if (!BodyBlocked(candidate, probe + 0.2f) && !StepsOffALedge(candidate, probe + 0.2f))
+            if (!BodyBlocked(candidate, probe + 0.2f, bottom, top, radius, layers) &&
+                !StepsOffALedge(candidate, probe + 0.2f))
             {
                 lastAvoidDirection = candidate;
                 avoidMemoryUntil = Time.time + 0.3f;
@@ -748,16 +764,16 @@ public sealed partial class NpcAgent
             return;
         }
         // The gravity of its side, as PlayerController.Gravity: docs/agent.md#8-floating
-        float gravity = sideGravity * GravityMultiplier;
-
-        if (wantJump && cc.isGrounded) verticalVelocity = JumpVelocity;
-        else if (!cc.isGrounded) verticalVelocity -= gravity * Time.deltaTime;
+        bool grounded = cc.isGrounded;
+        float deltaTime = Time.deltaTime;
+        if (wantJump && grounded) verticalVelocity = JumpVelocity;
+        else if (!grounded) verticalVelocity -= sideGravity * GravityMultiplier * deltaTime;
         else verticalVelocity = -1f;
         wantJump = false;
 
         Vector3 moveDir = wantMove ? desired : Vector3.zero;
         moveDir.y = verticalVelocity;
-        cc.Move(moveDir * Time.deltaTime);
+        cc.Move(moveDir * deltaTime);
     }
 
 

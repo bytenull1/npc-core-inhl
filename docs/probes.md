@@ -252,6 +252,9 @@ Every query uses `*NonAlloc` on shared 64-hit buffers. A full buffer drops hits 
 was not enough in the docking corridor. `WarnIfTruncated` logs a full buffer
 ([probe-buffers-must-not-truncate](invariants.md#probe-buffers-must-not-truncate)).
 
+The whiskers for one steering decision share the body's capsule and layer mask. Each direction
+still casts independently against the current physics scene.
+
 ---
 
 ## Caches

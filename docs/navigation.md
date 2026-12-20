@@ -142,6 +142,9 @@ live node gets an entry, even an empty one, since `FindPath` treats `_edges.Keys
 nodes it may seed from or route through. It rebuilds when the graph is dirty or the dock or ship
 layout changes, and clears the node hover cache.
 
+Nearest-node queries use the same rebuild to group consecutive authored nodes by owner. The
+query can skip inactive owners without changing the order used to settle equal distances.
+
 Between rebuilds a node's hover is probed again once it is older than `NodeHoverTtl`, at most
 `HoverReprobesPerFrame` nodes a frame; the rest keep their hover a frame longer. A node with no
 hover yet always probes. A shared expiry made the next `FindPath` re-probe every live node at once.
@@ -161,8 +164,9 @@ FindPath(start, end, cameFromPos?, avoidEntry?, mayGoOutside?)
 
 `start.y` is never re-probed ([the-start-point-is-already-a-floor](invariants.md#the-start-point-is-already-a-floor)).
 
-The returned `NavPath` owns its waypoints, forced-edge flags and deck heights. A later search can
-reuse its workspace while the agent continues to follow its plan. Following code reads
+Each search samples live node positions and keeps each position with its deck height in the
+search workspace. The returned `NavPath` owns its waypoints, forced-edge flags and deck heights.
+A later search can reuse the workspace while the agent continues to follow its plan. Following code reads
 `WaypointFloorY` from the plan to recognize [stair legs](#6a-stair-legs).
 
 **Every candidate is eligible.** Every active node within `MaxSeedDist` is an entry candidate;

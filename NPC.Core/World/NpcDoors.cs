@@ -347,30 +347,42 @@ public static class NpcDoors
 
         // The cache is everyone's: a code only the acting NPC knows is let through here, not there.
         bool everyCode = ActingKnowsEveryCode;
+        FlatSegment segment = new(a, b);
         foreach (Gate gate in ImpassableGates)
         {
             if (gate == null) continue;
 
             if (everyCode && !gate.Locked && IsPasswordGate(gate)) continue;
 
-            if (FlatDistanceToSegment(gate.transform.position, a, b) > DoorBroadPhaseRadius) continue;
+            if (segment.IsOutsideDoorRadius(gate.transform.position)) continue;
 
             if (NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding)) return gate;
         }
         return null;
     }
 
-    private static float FlatDistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+    private readonly struct FlatSegment
     {
-        Vector2 pf = new(p.x, p.z);
-        Vector2 af = new(a.x, a.z);
-        Vector2 bf = new(b.x, b.z);
-        Vector2 ab = bf - af;
-        float lenSq = ab.sqrMagnitude;
-        if (lenSq < 0.0001f) return (pf - af).magnitude;
+        private readonly Vector2 start;
+        private readonly Vector2 delta;
+        private readonly float lengthSquared;
 
-        float t = Mathf.Clamp01(Vector2.Dot(pf - af, ab) / lenSq);
-        return (pf - (af + ab * t)).magnitude;
+        internal FlatSegment(Vector3 a, Vector3 b)
+        {
+            start = new Vector2(a.x, a.z);
+            delta = new Vector2(b.x, b.z) - start;
+            lengthSquared = delta.sqrMagnitude;
+        }
+
+        internal bool IsOutsideDoorRadius(Vector3 position)
+        {
+            Vector2 point = new(position.x, position.z);
+            Vector2 offset = point - start;
+            if (lengthSquared < 0.0001f) return offset.magnitude > DoorBroadPhaseRadius;
+
+            float t = Mathf.Clamp01(Vector2.Dot(offset, delta) / lengthSquared);
+            return (point - (start + delta * t)).magnitude > DoorBroadPhaseRadius;
+        }
     }
 
     /// <summary>
@@ -383,6 +395,7 @@ public static class NpcDoors
         RefreshAirlocks();
         if (_airlocks == null) return false;
 
+        FlatSegment segment = new(a, b);
         foreach (Airlock airlock in _airlocks)
         {
             if (airlock == null) continue;
@@ -391,15 +404,16 @@ public static class NpcDoors
             Gate? inner = airlock.InnerDoor;
             Gate? hatch = airlock.hatch;
 
-            if (Crosses(a, b, outer) || Crosses(a, b, inner) || Crosses(a, b, hatch)) return true;
+            if (Crosses(a, b, segment, outer) || Crosses(a, b, segment, inner) ||
+                Crosses(a, b, segment, hatch)) return true;
         }
         return false;
     }
 
-    private static bool Crosses(Vector3 a, Vector3 b, Gate? gate)
+    private static bool Crosses(Vector3 a, Vector3 b, FlatSegment segment, Gate? gate)
     {
         if (gate == null) return false;
-        if (FlatDistanceToSegment(gate.transform.position, a, b) > DoorBroadPhaseRadius) return false;
+        if (segment.IsOutsideDoorRadius(gate.transform.position)) return false;
 
         return NavProbe.SegmentCrossesGate(gate, a, b, DoorBlockPadding);
     }

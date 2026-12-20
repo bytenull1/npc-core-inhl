@@ -57,7 +57,7 @@ public sealed partial class NpcAgent
     private FootstepDetector[] footstepDetectors = [];
     private float footstepDetectorsAt = float.NegativeInfinity;
     // Which side of each detector the feet were on last frame, as its local z.
-    private readonly Dictionary<FootstepDetector, float> footstepDoorSide = [];
+    private readonly Dictionary<FootstepDetector, bool> footstepDoorSide = [];
     private bool footstepListenerWarned;
     private float moveDelta = 0f;
     private bool stepPlayed = false;
@@ -213,9 +213,12 @@ public sealed partial class NpcAgent
             if (detector == null) continue;
 
             Vector3 local = detector.transform.InverseTransformPoint(feet);
-            bool seen = footstepDoorSide.TryGetValue(detector, out float lastZ);
-            footstepDoorSide[detector] = local.z;
-            if (!seen || (local.z > 0f) == (lastZ > 0f)) continue;
+            bool positiveSide = local.z > 0f;
+            bool seen = footstepDoorSide.TryGetValue(detector, out bool wasPositive);
+            if (seen && positiveSide == wasPositive) continue;
+
+            footstepDoorSide[detector] = positiveSide;
+            if (!seen) continue;
 
             if (Mathf.Abs(local.x) > FootstepDoorHalfWidth || local.y < -0.5f || local.y > FootstepDoorHeight) continue;
 

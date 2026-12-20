@@ -55,7 +55,7 @@ public sealed partial class NpcAgent
 
     private float baseFloorMismatchTimer = 0f;
 
-    private List<Environment>? cachedEnvironments = null;
+    private Environment[]? cachedEnvironments = null;
     private float environmentsRefreshAt = 0f;
 
     // One load line per room this often, whatever keeps switching it on.
@@ -78,8 +78,6 @@ public sealed partial class NpcAgent
         // Outside, a station doorway a wall away is not one the NPC walked through.
         if (outside) return;
 
-        IReadOnlyList<EntryDetector> detectors = NpcDoors.Detectors;
-
         EntryDetector? best = null;
         // Until a room has ever been resolved (spawn, save restore), the nearest detector
         // at any range; after that, within DoorwaySideRadius. docs/doors.md#which-rooms-an-npc-loads
@@ -87,17 +85,14 @@ public sealed partial class NpcAgent
         float bestDistanceSquared = bootstrap ? float.MaxValue : DoorwaySideRadius * DoorwaySideRadius;
         Vector3 pos = transform.position;
 
-        foreach (EntryDetector detector in detectors)
+        foreach (EntryDetector detector in NpcDoors.ActiveDetectors)
         {
             if (detector == null || !detector.gameObject.activeInHierarchy) continue;
-            // Docked doorway sensors can overlap floors belonging to the other vessel.
-            if (CurrentOwner != null &&
-                NpcVessels.OwnerOfTransform(detector.transform) != CurrentOwner)
-            {
-                continue;
-            }
+
             float distanceSquared = (detector.transform.position - pos).sqrMagnitude;
-            if (distanceSquared < bestDistanceSquared)
+            // Docked doorway sensors can overlap floors belonging to the other vessel.
+            if (distanceSquared < bestDistanceSquared &&
+                (CurrentOwner == null || NpcVessels.OwnerOfTransform(detector.transform) == CurrentOwner))
             {
                 bestDistanceSquared = distanceSquared;
                 best = detector;
@@ -1224,7 +1219,7 @@ public sealed partial class NpcAgent
         if (cachedEnvironments != null && Time.time < environmentsRefreshAt) return;
         if (!SceneScan.MayRescan(cachedEnvironments == null)) return;
 
-        cachedEnvironments = [.. FindObjectsByType<Environment>()];
+        cachedEnvironments = FindObjectsByType<Environment>();
         environmentsRefreshAt = Time.time + 5f;
     }
 }

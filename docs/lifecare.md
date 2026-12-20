@@ -28,9 +28,9 @@ icon a raw world position (a game inconsistency).
 
 ## 2. What NPC.Core adds
 
-- `TryHook` clones the breathless icon as an `NpcLifeIcon <name>` for each registered lifeform shown,
-  and re-creates a destroyed one, keeping its last snapshot. An NPC that unregisters takes its clone
-  with it.
+- `TryHook` looks up the terminal in the ship's room and content order on each poll. It clones the
+  breathless icon as an `NpcLifeIcon <name>` for each registered lifeform shown, and re-creates a
+  destroyed one, keeping its last snapshot. An NPC that unregisters takes its clone with it.
 - `UpdateIcons` polls at 10 Hz (`PollSeconds`) while any lifeform is loaded. When a scan ends it
   snapshots every NPC's ship-local position, like `EndScan`, then re-asserts each icon's state,
   position and the count on every poll.

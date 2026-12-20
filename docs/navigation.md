@@ -161,9 +161,9 @@ FindPath(start, end, cameFromPos?, avoidEntry?, mayGoOutside?)
 
 `start.y` is never re-probed ([the-start-point-is-already-a-floor](invariants.md#the-start-point-is-already-a-floor)).
 
-The returned `NavPath` stores, per waypoint, whether the arriving edge is forced and the deck under
-it (`WaypointFloorY`). Following code reads decks from there instead of re-probing - that is how it
-finds [stair legs](#6a-stair-legs).
+The returned `NavPath` owns its waypoints, forced-edge flags and deck heights. A later search can
+reuse its workspace while the agent continues to follow its plan. Following code reads
+`WaypointFloorY` from the plan to recognize [stair legs](#6a-stair-legs).
 
 **Every candidate is eligible.** Every active node within `MaxSeedDist` is an entry candidate;
 all that pass `CanReachEntry` are start nodes. Testing only the nearest few trapped the NPC when

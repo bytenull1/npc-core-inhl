@@ -77,7 +77,7 @@ internal static class NpcLifecare
 
     private static bool AnyActive()
     {
-        foreach (INpc npc in NpcRegistry.All)
+        foreach (INpc npc in NpcRegistry.Npcs)
         {
             if (Shows(npc, out _) && !NpcRegistry.IsGone(npc) && npc.IsActive) return true;
         }
@@ -114,9 +114,10 @@ internal static class NpcLifecare
     private static void TryHook()
     {
         GameManager gm = GameManager.Instance;
-        if (gm == null || gm.PlayerShip == null ||
-            !gm.PlayerShip.TryGetComponentInRooms(out LifecareController controller) || controller == null) return;
+        if (gm == null || gm.PlayerShip == null) return;
 
+        LifecareController? controller = FindController(gm.PlayerShip.RoomsParent);
+        if (controller == null) return;
         LifecareDisplay display = controller.Display;
         if (display == null) return;
 
@@ -143,10 +144,11 @@ internal static class NpcLifecare
             if (NpcRegistry.IsGone(npc)) Gone.Add(npc);
         }
         foreach (INpc npc in Gone) Remove(npc);
+        Gone.Clear();
 
         // Re-hook when our clone went missing: the game may rebuild the terminal UI while the display
         // object itself survives. docs/lifecare.md
-        foreach (INpc npc in NpcRegistry.All)
+        foreach (INpc npc in NpcRegistry.Npcs)
         {
             if (!Shows(npc, out _) || NpcRegistry.IsGone(npc)) continue;
 
@@ -176,6 +178,23 @@ internal static class NpcLifecare
             entry.Icon.enabled = false;
             entry.Created = true;
         }
+    }
+
+    private static LifecareController? FindController(Transform rooms)
+    {
+        // Same room and content order as SpaceShip.TryGetComponentInRooms, without its room array
+        // and Transform enumerators. Children of inactive rooms still count.
+        for (int i = 0; i < rooms.childCount; i++)
+        {
+            if (!rooms.GetChild(i).TryGetComponent(out CustomRoom room)) continue;
+
+            Transform content = room.ContentParent;
+            for (int j = 0; j < content.childCount; j++)
+            {
+                if (content.GetChild(j).TryGetComponent(out LifecareController controller)) return controller;
+            }
+        }
+        return null;
     }
 
     /// <summary>

@@ -9,10 +9,32 @@ namespace NPC.Core;
 /// </summary>
 public static class NpcEvents
 {
+    private static readonly object TickLock = new();
+    private static Action? _tick;
+    private static volatile Delegate[] _tickHandlers = [];
+
     /// <summary>
     /// Every GameManager.FixedUpdate, after NPC.Core's own upkeep: exactly while a game scene is loaded.
     /// </summary>
-    public static event Action? Tick;
+    public static event Action? Tick
+    {
+        add
+        {
+            lock (TickLock)
+            {
+                _tick += value;
+                _tickHandlers = _tick?.GetInvocationList() ?? [];
+            }
+        }
+        remove
+        {
+            lock (TickLock)
+            {
+                _tick -= value;
+                _tickHandlers = _tick?.GetInvocationList() ?? [];
+            }
+        }
+    }
 
     /// <summary>
     /// GameManager.Start, before the game wakes the player: true on a new game (worldTime 0), which is
@@ -30,7 +52,8 @@ public static class NpcEvents
     /// </summary>
     public static event Action? WorldReset;
 
-    internal static void RaiseTick() => Raise(Tick, nameof(Tick), static handler => handler());
+    // The snapshot keeps order and lets a subscriber change the next tick without disturbing this one.
+    internal static void RaiseTick() => Raise<Action>(_tickHandlers, nameof(Tick), static handler => handler());
 
     internal static void RaiseGameStarting(bool newGame) =>
         Raise(GameStarting, nameof(GameStarting), handler => handler(newGame));
@@ -48,8 +71,13 @@ public static class NpcEvents
         where THandler : Delegate
     {
         if (multicast == null) return;
+        Raise(multicast.GetInvocationList(), name, invoke);
+    }
 
-        foreach (Delegate handler in multicast.GetInvocationList())
+    private static void Raise<THandler>(Delegate[] handlers, string name, Action<THandler> invoke)
+        where THandler : Delegate
+    {
+        foreach (Delegate handler in handlers)
         {
             try
             {

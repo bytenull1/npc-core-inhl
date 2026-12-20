@@ -131,7 +131,7 @@ public sealed partial class NpcAgent
             if (rise < -task.ReachBelow || rise > ReachHeight)
             {
                 Misses.OffDeck++;
-                TraceMiss($"rise {rise:0.00}");
+                if (NpcLog.Level >= 2 && Misses.Nodes <= ReachTraceNodes) TraceMiss($"rise {rise:0.00}");
                 continue;
             }
 

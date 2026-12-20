@@ -566,7 +566,7 @@ public sealed partial class NpcAgent
                $"{MotionAngleToTarget()} off the target, closed {lastGoalClosed:0.00}m in the last check" +
                (lastGoalTargetChanged ? " (the target changed)" : "") +
                (Time.time < sidestepUntil ? ", sidestepping" : "") +
-               $", door ray {Time.time - lastDoorRayTime:0.0}s ago: {lastDoorRay}";
+               $", door ray {Time.time - lastDoorRayTime:0.0}s ago: {DescribeDoorRay()}";
     }
 
     private string MotionAngleToTarget()
@@ -900,7 +900,7 @@ public sealed partial class NpcAgent
         if (Time.time < spaceOutAt || Time.time < followStepOffUntil) return;
         if (!brain.Activity.SpaceOut) return;
 
-        foreach (INpc npc in NpcRegistry.All)
+        foreach (INpc npc in NpcRegistry.Npcs)
         {
             if (NpcRegistry.IsGone(npc) || npc is not NpcAgent other || other == this || other.IsDead ||
                 !other.RanksBefore(this) || !other.isActiveAndEnabled)

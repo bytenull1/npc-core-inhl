@@ -137,7 +137,9 @@ public static partial class NavGraph
     // node, as the linear scan this replaced did.
     private static readonly Dictionary<int, Node> NodesById = [];
     private static bool _edgesDirty = true;
-    private static string? _lastDockSig = null;
+    private static readonly List<EntityId> DockedStations = [];
+    private static readonly List<EntityId> EdgeDocks = [];
+    private static bool _edgesHadShip;
 
     // Node id -> how far the marker floats above the floor underneath it, and when that was taken.
     // See NodeFloorY for why the hover is cached rather than the floor height.
@@ -1295,27 +1297,42 @@ public static partial class NavGraph
     }
 
     /// <summary>
-    /// Signature of "which stations are we docked to" - when it changes, the edge
-    /// cache must be rebuilt because the active node set changed.
+    /// Reads the live dock membership in scene order. Only the value IDs survive the query.
     /// </summary>
-    private static string DockSignature()
+    private static bool DockMembershipChanged(SpaceShip? ship)
     {
-        GameManager gm = GameManager.Instance;
-        if (gm == null || gm.PlayerShip == null) return "nogame";
+        DockedStations.Clear();
+        if (ship == null) return _edgesHadShip;
 
         RefreshSpaceObjects();
-        List<string>? docked = null;
+        bool changed = !_edgesHadShip;
         foreach (SpaceObject so in SpaceObjects)
         {
-            if (so == null) continue;
+            if (so is not SpaceStation station || station == null || station.Docker == null ||
+                station.Docker.DockedShip != ship) continue;
 
-            if (so is SpaceStation station && station.Docker != null &&
-                station.Docker.DockedShip == gm.PlayerShip)
-            {
-                (docked ??= []).Add(station.gameObject.name);
-            }
+            EntityId id = station.GetEntityId();
+            int index = DockedStations.Count;
+            changed |= index >= EdgeDocks.Count || !EdgeDocks[index].Equals(id);
+            DockedStations.Add(id);
         }
-        return docked == null ? "none" : string.Join("|", docked);
+        return changed || DockedStations.Count != EdgeDocks.Count;
+    }
+
+    private static string DescribeDocks(SpaceShip? ship)
+    {
+        if (ship == null) return "nogame";
+
+        StringBuilder names = new();
+        foreach (SpaceObject so in SpaceObjects)
+        {
+            if (so is not SpaceStation station || station == null || station.Docker == null ||
+                station.Docker.DockedShip != ship) continue;
+
+            if (names.Length > 0) names.Append('|');
+            names.Append(station.gameObject.name);
+        }
+        return names.Length == 0 ? "none" : names.ToString();
     }
 
     // ----------------------------------------------------------------
@@ -1433,9 +1450,11 @@ public static partial class NavGraph
     private static void EnsureEdgesFresh()
     {
         EnsureLoaded();
-        string sig = DockSignature();
+        GameManager gm = GameManager.Instance;
+        SpaceShip? ship = gm != null ? gm.PlayerShip : null;
+        bool dockChanged = DockMembershipChanged(ship);
         int layoutSig = ShipLayoutSignature();
-        if (_edgesDirty || sig != _lastDockSig || layoutSig != _lastShipLayoutSig)
+        if (_edgesDirty || dockChanged || layoutSig != _lastShipLayoutSig)
         {
             // The dock context or the ship's rooms changed, so the scene's gate set may
             // have too - CanReachEntry probes geometry against it right after this rebuild
@@ -1443,19 +1462,21 @@ public static partial class NavGraph
             NavProbe.InvalidateGates();
             bool edited = _edgesDirty;
             bool layoutChanged = layoutSig != _lastShipLayoutSig;
-            bool dockChanged = sig != _lastDockSig;
-            RebuildEdges(sig);
+            RebuildEdges();
+            EdgeDocks.Clear();
+            EdgeDocks.AddRange(DockedStations);
+            _edgesHadShip = ship != null;
             _lastShipLayoutSig = layoutSig;
             if (NpcLog.Level >= 1)
             {
                 NpcLog.Core.LogInfo($"[nav] Ship graph rebuilt: {TemplateNodes.Count} waypoints, {_templateLinkCount} links, " +
                     $"{RejectedBorders.Count} blocked borders (layout changed={layoutChanged}, dock changed={dockChanged}, " +
-                    $"graph dirty={edited}, dock={sig})");
+                    $"graph dirty={edited}, dock={DescribeDocks(ship)})");
             }
         }
     }
 
-    private static void RebuildEdges(string dockSig)
+    private static void RebuildEdges()
     {
         // The deck each node stands on may have changed (a station appearing, a ship
         // module unfolding).
@@ -1488,7 +1509,6 @@ public static partial class NavGraph
 
         BuildShipTemplates(owners, _edges);
         _edgesDirty = false;
-        _lastDockSig = dockSig;
     }
 
     /// <summary>
@@ -1585,6 +1605,7 @@ public static partial class NavGraph
     private static int _searchFrame = -1;
     private static bool _reentryWarned;
     private static readonly OwnerSnapshot NodeAtOwners = new();
+    private static readonly OwnerSnapshot PathOwners = new();
 
     /// <summary>
     /// "How near is this node to the goal", for the finish and the approach.
@@ -1677,14 +1698,26 @@ public static partial class NavGraph
     /// </summary>
     private static Node? NodeAt(Vector3 worldPos)
     {
-        // Called per waypoint check, so one snapshot is reused, cleared per call. NodeAt never nests.
         EnsureEdgesFresh();
-        OwnerSnapshot owners = NodeAtOwners;
-        owners.Clear();
+        try
+        {
+            return NodeAt(worldPos, NodeAtOwners);
+        }
+        finally
+        {
+            NodeAtOwners.Clear();
+        }
+    }
+
+    private static Node? NodeAt(Vector3 worldPos, OwnerSnapshot owners)
+    {
         Node? best = null;
         float bestDistanceSquared = 0.25f;
-        foreach (Node n in RoutingNodes())
+        int authored = Nodes.Count;
+        int count = authored + TemplateNodes.Count;
+        for (int i = 0; i < count; i++)
         {
+            Node n = i < authored ? Nodes[i] : TemplateNodes[i - authored];
             if (!owners.IsLive(n)) continue;
 
             float distanceSquared = (owners.WorldOf(n) - worldPos).sqrMagnitude;
@@ -1754,6 +1787,7 @@ public static partial class NavGraph
         }
         finally
         {
+            PathOwners.Clear();
             _inFindPath = false;
         }
     }
@@ -1771,7 +1805,8 @@ public static partial class NavGraph
         // Fresh world positions each call
         // (docs/invariants.md#never-cache-node-world-positions), plus the deck each
         // node stands on - every height test below is made between floors.
-        OwnerSnapshot owners = new();
+        OwnerSnapshot owners = PathOwners;
+        owners.Clear();
         Dictionary<int, Vector3> world = PathWorld;
         Dictionary<int, float> floors = PathFloors;
         world.Clear();
@@ -1791,7 +1826,7 @@ public static partial class NavGraph
         float startFloorY = start.y;
         // `end` is a body point - the player, or a node, whose deck is its hover's, since a probe
         // under a marker can miss. docs/invariants.md#unprobeable-floors-keep-the-last-hover
-        float endFloorY = FloorYOf(NodeAt(end), end);
+        float endFloorY = FloorYOf(NodeAt(end, owners), end);
 
         // A short, validated walk: take it. The finish leg's own predicate, anchored
         // at the NPC. docs/invariants.md#a-clear-short-goal-beats-the-graph. Not across
@@ -2072,39 +2107,41 @@ public static partial class NavGraph
 
         // Build waypoints and the parallel forced[] and deck arrays.
         // forced[i] = true when the edge arriving at waypoint i is a graph link.
-        // Fresh lists: the caller keeps the plan.
-        List<Vector3> waypoints = new NavPath.SearchWaypoints(nodeChain.Count + 2, !finishesAtGoal);
-        List<bool> forced = new(nodeChain.Count + 2);
-        List<float> decks = new(nodeChain.Count + 2);
+        // Own the result's storage so later searches cannot change a plan the caller kept.
+        bool includeStart = (start - world[nodeChain[0]]).sqrMagnitude > 0.25f;
+        bool includeFinish = finishesAtGoal && (end - world[targetGoalId]).sqrMagnitude > 0.25f;
+        int count = nodeChain.Count + (includeStart ? 1 : 0) + (includeFinish ? 1 : 0);
+        List<Vector3> waypoints = new NavPath.SearchWaypoints(count, !finishesAtGoal);
+        bool[] forced = new bool[count];
+        float[] decks = new float[count];
 
         // Insert the actual start if it is not at the first node.
-        if ((start - world[nodeChain[0]]).sqrMagnitude > 0.25f)
+        if (includeStart)
         {
             waypoints.Add(start);
-            forced.Add(false);
-            decks.Add(startFloorY);
+            decks[0] = startFloorY;
         }
 
         for (int ni = 0; ni < nodeChain.Count; ni++)
         {
             int nodeId = nodeChain[ni];
+            int index = waypoints.Count;
+            float deck = floors[nodeId];
             waypoints.Add(world[nodeId]);
-            decks.Add(floors[nodeId]);
+            decks[index] = deck;
 
             // Forced: a link arrives here (every graph edge is one), or this is an
             // off-level Stair entry the seeder already accepted.
             // docs/invariants.md#a-stair-entry-is-committed-once-taken
-            bool isForced = ni > 0 ||
+            forced[index] = ni > 0 ||
                             (NodeById(nodeId)?.Type == NodeType.Stair &&
-                             Mathf.Abs(floors[nodeId] - startFloorY) > SameLevelDeltaY);
-            forced.Add(isForced);
+                             Mathf.Abs(deck - startFloorY) > SameLevelDeltaY);
         }
 
-        if (finishesAtGoal && (end - world[targetGoalId]).sqrMagnitude > 0.25f)
+        if (includeFinish)
         {
             waypoints.Add(end);
-            forced.Add(false);
-            decks.Add(endFloorY);
+            decks[^1] = endFloorY;
         }
 
         return new NavPath(waypoints, forced, decks);

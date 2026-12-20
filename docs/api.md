@@ -85,6 +85,9 @@ skipped; the other mods' handlers still run.
 | `SaveLoaded(saveName)` | Before `GameManager.Start` wakes the player, after the loader has assigned the accepted save. Read your sidecar here and apply it once the scene is ready |
 | `WorldReset` | a new scene is coming, before either of the two above: drop your scene caches |
 
+`Tick` takes the subscriber order at the start of dispatch. Adding or removing a handler during
+dispatch takes effect on the next tick.
+
 ---
 
 ## 3. Navigation - `NPC.Core.Navigation`

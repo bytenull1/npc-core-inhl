@@ -12,8 +12,9 @@ public sealed partial class NpcAgent
 {
     private float waitingGateSince = 0f;
     private float lastDoorRayTime = 0f;
-    // What the last door ray hit, for the stall line.
-    private string lastDoorRay = "not cast yet";
+    // Sample the hit and gate state now. The stall line formats it only when written.
+    private readonly record struct DoorRay(string? HitName, float Distance, string? GateName, bool Open, bool Locked);
+    private DoorRay? lastDoorRay;
     private float closedToPlayerLogAt = 0f;
     /// <summary>
     /// Fallback radius around a gate's transform searched for bodies before issuing
@@ -78,12 +79,13 @@ public sealed partial class NpcAgent
             {
                 dir.Normalize();
                 Vector3 origin = GroundPos(0.9f);
-                lastDoorRay = "nothing within 1.2m";
+                lastDoorRay = default(DoorRay);
                 if (Physics.Raycast(origin, dir, out RaycastHit hit, 1.2f, ProbeLayers, QueryTriggerInteraction.Ignore))
                 {
                     Gate gate = hit.collider.GetComponentInParent<Gate>();
-                    lastDoorRay = $"'{hit.collider.name}' at {hit.distance:0.00}m, " + (gate == null ? "not a gate"
-                        : $"gate '{gate.name}' {(gate.Opened ? "open" : "shut")}{(gate.Locked ? ", locked" : "")}");
+                    lastDoorRay = gate == null
+                        ? new DoorRay(hit.collider.name, hit.distance, null, false, false)
+                        : new DoorRay(hit.collider.name, hit.distance, gate.name, gate.Opened, gate.Locked);
                     if (gate == null && TryOpenSwingingGate(hit.collider))
                     {
                         wantMove = false;
@@ -118,6 +120,14 @@ public sealed partial class NpcAgent
         return desired;
     }
 
+    private string DescribeDoorRay()
+    {
+        if (lastDoorRay is not { } ray) return "not cast yet";
+        if (ray.HitName == null) return "nothing within 1.2m";
+
+        return $"'{ray.HitName}' at {ray.Distance:0.00}m, " + (ray.GateName == null ? "not a gate"
+            : $"gate '{ray.GateName}' {(ray.Open ? "open" : "shut")}{(ray.Locked ? ", locked" : "")}");
+    }
 
     private float swingingGateUntil = 0f;
     /// <summary>

@@ -120,8 +120,20 @@ public sealed partial class NpcAgent
     {
         get
         {
-            GameSettingsData? settingsData = SceneLoader.Instance != null ? SceneLoader.Instance.GameData?.Settings : null;
-            return settingsData?.gravityMultiplier ?? 1f;
+            SceneLoader loader = SceneLoader.Instance;
+            if (loader == null || loader.SaveData?.Players is not { } players) return 1f;
+
+            // SaveData.PlayerData uses a capturing LINQ predicate. Read the same local record
+            // directly so the setting stays live without allocating on each movement step.
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerData data = players[i];
+                if (data != null && data.playerID == 0)
+                {
+                    return loader.GlobalData.GetGameData(data.nickname)?.Settings?.gravityMultiplier ?? 1f;
+                }
+            }
+            return 1f;
         }
     }
 

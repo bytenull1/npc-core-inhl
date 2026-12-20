@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BepInEx.Logging;
+using NPC.Core.Agents;
 using NPC.Core.World;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -14,7 +15,7 @@ namespace NPC.Core;
 /// </summary>
 public static class NpcRegistry
 {
-    private static readonly List<INpc> Npcs = [];
+    internal static List<INpc> Npcs { get; } = [];
     private static readonly Dictionary<string, ManualLogSource> LogSources = [];
     // The NPC whose code is running, for NpcLog.Log. docs/logging.md#4-rules-for-adding-logs
     private static INpc? _acting;
@@ -56,6 +57,7 @@ public static class NpcRegistry
     {
         if (npc == null || !Npcs.Remove(npc)) return;
 
+        ForgetBody(npc);
         Unregistered?.Invoke(npc);
     }
 
@@ -72,7 +74,11 @@ public static class NpcRegistry
     {
         for (int i = Npcs.Count - 1; i >= 0; i--)
         {
-            if (IsGone(Npcs[i])) Npcs.RemoveAt(i);
+            INpc npc = Npcs[i];
+            if (!IsGone(npc)) continue;
+
+            Npcs.RemoveAt(i);
+            ForgetBody(npc);
         }
     }
 
@@ -193,8 +199,8 @@ public static class NpcRegistry
         CharacterController? aCc = a.Controller;
         CharacterController? bCc = b.Controller;
         int ignored = Ignore(aCc, bCc);
-        foreach (Collider part in b.SolidParts()) ignored += Ignore(aCc, part);
-        foreach (Collider part in a.SolidParts()) ignored += Ignore(bCc, part);
+        ignored += IgnoreParts(aCc, b);
+        ignored += IgnoreParts(bCc, a);
         return ignored;
     }
 
@@ -207,8 +213,7 @@ public static class NpcRegistry
         if (IsGone(npc)) return 0;
 
         CharacterController? cc = npc.Controller;
-        int ignored = 0;
-        foreach (Collider part in npc.SolidParts()) ignored += Ignore(cc, part);
+        int ignored = IgnoreParts(cc, npc);
         foreach (INpc other in Npcs) ignored += IgnoreBodies(npc, other);
         return ignored + NpcPlayer.IgnoreNpc(npc);
     }
@@ -247,6 +252,21 @@ public static class NpcRegistry
     {
         BodiesSetUp.Clear();
         BodiesReported.Clear();
+    }
+
+    private static void ForgetBody(INpc npc)
+    {
+        BodiesSetUp.Remove(npc);
+        BodiesReported.Remove(npc);
+    }
+
+    internal static int IgnoreParts(Collider? body, INpc npc)
+    {
+        if (npc is NpcAgent agent) return agent.IgnoreSolidParts(body);
+
+        int ignored = 0;
+        foreach (Collider part in npc.SolidParts()) ignored += Ignore(body, part);
+        return ignored;
     }
 
     /// <summary>

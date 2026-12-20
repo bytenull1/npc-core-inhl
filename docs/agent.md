@@ -321,9 +321,9 @@ Outside with no gravity the agent floats and flies, as the player does beyond th
 walking machinery runs: no doors, hops, whiskers, stairs or floor recoveries.
 
 **Gravity.** `Gravity` is the player's `Data.gravity` rule: 9.81 inside; outside, the `ExitGravity`
-of the airlock it went through (0, or 0.5 at the FuelStation). Walking multiplies it by the game's
-gravity setting, as `PlayerController.Gravity` does. `Floating` is outside with no gravity. The side
-and its gravity change only at an airlock
+of the airlock it went through (0, or 0.5 at the FuelStation). Walking multiplies it by the saved
+local player's live gravity setting, as `PlayerController.Gravity` does. `Floating` is outside with
+no gravity. The side and its gravity change only at an airlock
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle));
 `SetOutside(value, why, gravity)` is for a mod that walked its NPC through one.
 

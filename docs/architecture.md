@@ -70,6 +70,7 @@ an agent's `INpcBrain`. Nothing in NPC.Core knows any mod.
 | Gate placement per frame | `NavProbe.FrameGates` | every frame ([probes.md](probes.md#caches)) |
 | Gate openings | `NavProbe.GateOpenings` | `InvalidateGates()` only |
 | Node edges, id index | `NavGraph._edges`, `NodesById` | `_edgesDirty`, dock change, ship layout change |
+| Owner transforms and active owners during a search | `NavGraph.PathOwners` | cleared after the search, including a failed search |
 | Node hover | `NavGraph.NodeHover` | per node after 3 s, 16 re-probes a frame; cleared on edge rebuild |
 | Space objects | `NavGraph.SpaceObjects` | 5 s TTL, or at once when one is destroyed |
 | Collider kinds, floor answers | `NavProbe.ColliderKinds` / `FloorAnswers` | every frame |
@@ -86,7 +87,9 @@ an agent's `INpcBrain`. Nothing in NPC.Core knows any mod.
 TTL caches heal themselves; don't add invalidation hooks. Gates, edges and the door caches need
 explicit invalidation because a dock or scene change alters the *set* of objects; `NpcEvents.WorldReset`
 tells the mods at the same moment. Owner transforms and docked state are
-never cached ([never-cache-node-world-positions](invariants.md#never-cache-node-world-positions)).
+read from the scene for each query ([never-cache-node-world-positions](invariants.md#never-cache-node-world-positions)).
+The edge cache detects dock changes by comparing the current station IDs with the IDs from its last
+build.
 
 ## 4. Files on disk
 

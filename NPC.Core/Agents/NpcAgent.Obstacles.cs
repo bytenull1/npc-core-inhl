@@ -338,20 +338,17 @@ public sealed partial class NpcAgent
         Vector3 shinOrigin = GroundPos(0.25f);
         int shinCount = Physics.RaycastNonAlloc(shinOrigin, dir, CastBuffer, 0.7f,
             ProbeLayers, QueryTriggerInteraction.Ignore);
-        bool shinBlocked = false;
+        Collider? shinBlocker = null;
         for (int i = 0; i < shinCount; i++)
         {
             if (IsIgnorableCollider(CastBuffer[i].collider)) continue;
 
             if (IsWalkableGround(CastBuffer[i], dir)) continue;
 
-            // A fence is a boundary, often over a drop: docs/invariants.md#a-fence-is-not-hopped
-            if (IsFence(CastBuffer[i].collider.transform)) return;
-
-            shinBlocked = true;
+            shinBlocker = CastBuffer[i].collider;
             break;
         }
-        if (!shinBlocked) return;
+        if (shinBlocker == null) return;
 
         // Never a hop down: the far side must be about as high as this floor.
         if (LandsBelow(dir)) return;
@@ -362,6 +359,9 @@ public sealed partial class NpcAgent
 
         // And never jump under a low ceiling
         if (Physics.Raycast(GroundPos(1.5f), Vector3.up, 1.2f, ProbeLayers, QueryTriggerInteraction.Ignore)) return;
+
+        // Only read names if a hop is otherwise possible: docs/invariants.md#a-fence-is-not-hopped
+        if (IsFence(shinBlocker.transform)) return;
 
         wantJump = true;
         jumpCooldownUntil = Time.time + 0.9f;

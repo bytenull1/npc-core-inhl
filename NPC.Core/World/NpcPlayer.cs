@@ -88,7 +88,7 @@ public static class NpcPlayer
         foreach (Collider player in PlayerColliders)
         {
             ignored += NpcRegistry.Ignore(player, npc.Controller);
-            foreach (Collider part in npc.SolidParts()) ignored += NpcRegistry.Ignore(player, part);
+            ignored += NpcRegistry.IgnoreParts(player, npc);
         }
         return ignored;
     }

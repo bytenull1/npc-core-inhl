@@ -258,6 +258,18 @@ public sealed partial class NpcAgent : MonoBehaviour, INpc, INpcDoorUser, INpcLi
         foreach (Collider part in ragdollObject.GetComponentsInChildren<Collider>()) yield return part;
     }
 
+    internal int IgnoreSolidParts(Collider? body)
+    {
+        int ignored = NpcRegistry.Ignore(body, itemBlocker);
+        if (!IsDead || ragdollObject == null) return ignored;
+
+        foreach (Collider part in ragdollObject.GetComponentsInChildren<Collider>())
+        {
+            ignored += NpcRegistry.Ignore(body, part);
+        }
+        return ignored;
+    }
+
     /// <summary>
     /// Tracked in this room and able to hold it loaded: a parked NPC holds nothing, nor does one
     /// outside (docs/invariants.md#an-unloaded-ship-parks-the-npc).

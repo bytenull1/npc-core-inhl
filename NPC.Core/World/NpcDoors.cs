@@ -64,7 +64,7 @@ public static class NpcDoors
     private static List<EntryDetector>? _detectors;
     private static readonly Dictionary<Gate, List<EntryDetector>> DetectorsByGate = [];
     private static float _detectorsRefreshAt;
-    private static List<Airlock>? _airlocks;
+    private static Airlock[]? _airlocks;
     private static float _airlocksRefreshAt;
     // Gates opened by a pin-code panel, mapped to that panel: it carries the code and where to stand.
     private static readonly Dictionary<Gate, DoorPinCode> PasswordGates = [];
@@ -112,6 +112,7 @@ public static class NpcDoors
         _passwordGatesRefreshAt = 0f;
         ImpassableGates.Clear();
         _impassableGatesRefreshAt = 0f;
+        NpcClosedGates.Clear();
     }
 
     // ------------------------------------------------------------------
@@ -121,7 +122,9 @@ public static class NpcDoors
     /// <summary>
     /// The active doorway sensors (EntryDetector), swept every 5 s. Read only.
     /// </summary>
-    public static IReadOnlyList<EntryDetector> Detectors
+    public static IReadOnlyList<EntryDetector> Detectors => ActiveDetectors;
+
+    internal static List<EntryDetector> ActiveDetectors
     {
         get
         {
@@ -541,7 +544,7 @@ public static class NpcDoors
         if (_airlocks != null && Time.time + lead < _airlocksRefreshAt) return;
         if (!SceneScan.MayRescan(_airlocks == null)) return;
 
-        _airlocks = [.. Object.FindObjectsByType<Airlock>()];
+        _airlocks = Object.FindObjectsByType<Airlock>();
         _airlocksRefreshAt = Time.time + SceneCacheTtl;
         _airlocksRead = lead == 0f;
         _airlockAndPinFills++;

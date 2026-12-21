@@ -2002,6 +2002,8 @@ public static partial class NavGraph
         // `end` is a body point - the player, or a node, whose deck is its hover's, since a probe
         // under a marker can miss. docs/invariants.md#unprobeable-floors-keep-the-last-hover
         float endFloorY = NodeFloorY(NodeAt(end, owners), end, preview);
+        Vector3 endFeet = new(end.x, endFloorY, end.z);
+        StationAutoNav.Snapshot? generatedFinish = IsGeneratedStationGoal(genSnap, endFeet) ? genSnap : null;
 
         // A short, validated walk: take it. The finish leg's own predicate, anchored
         // at the NPC. docs/invariants.md#a-clear-short-goal-beats-the-graph. Not across
@@ -2011,6 +2013,7 @@ public static partial class NavGraph
             Mathf.Abs(endFloorY - startFloorY) <= SameLevelDeltaY &&
             !DoorBlocks(start, end) &&
             !AirlockBlocks(start, end, mayGoOutside) &&
+            (generatedFinish == null || GeneratedFinishClear(generatedFinish, start, endFeet)) &&
             HasLineOfSight(start, end, SameLevelDeltaY))
         {
             if (debug)
@@ -2176,6 +2179,8 @@ public static partial class NavGraph
                 float total = currentG + currentGoalCost;
                 if (total < bestTotal && !DoorBlocks(currentPosition, end) &&
                     !AirlockBlocks(currentPosition, end, mayGoOutside) &&
+                    (generatedFinish == null || GeneratedFinishClear(generatedFinish,
+                        new Vector3(currentPosition.x, currentFloorY, currentPosition.z), endFeet)) &&
                     HasLineOfSight(currentPosition, end, SameLevelDeltaY))
                 {
                     bestTotal = total;

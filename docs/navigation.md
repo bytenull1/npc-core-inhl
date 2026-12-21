@@ -169,27 +169,26 @@ red marks unreachable nodes and rejected crossings.
 
 #### Generation and room streaming
 
-1. **Multi-offset sampling:** each floor module tests candidate offsets from `StationNavLayout.TileOffsets`
-   (centre, inner cardinals, edge midpoints, inner diagonals) and keeps the best clear walkable
-   point when the centre is obstructed by furniture or props.
-2. **Explicit approaches:** ramps emit uphill/downhill approach and landing points using the slope
-   normal's rise; doors emit bidirectional threshold approaches sized to `GateClearHalfWidth`.
-   `BlockAirlock` modules are included in `StairLayout.IsSurface` so airlock dock tunnels link
-   correctly.
-3. **Room-streaming accuracy:** structural modules remain active, while room furniture/storage/props
-   live under `room.ContentParent`, which the game disables when a room is culled. `InactiveRoomColliders`
-   indexes solid colliders (`Box`, `Sphere`, `Capsule`, and mesh bounds as OBBs) in 2 m buckets for
-   culled rooms not yet measured live. When a room loads (`Room.SetContentEnabled(true)`), it is
-   flagged for live refinement and retains its live nodes when unloaded again
+1. **Tile centres.** A clear centre stays in place even when its clearance is tight. Blocked
+   centres try cardinal and diagonal offsets inside the tile. Modules use a stable ID order.
+2. **Explicit approaches.** Ramps have uphill and downhill approach points. Each linked interior
+   door has a pair of threshold approaches. Neighboring tiles connect to the approach on their
+   side, and the crossing between the two approaches carries the gate permission.
+3. **Room streaming.** The clearance probe checks temporary copies of solid box, sphere, capsule
+   and mesh colliders under `ContentParent`. It uses the same shapes when rooms are loaded or
+   culled. Rebuilds sample from the geometry again, including on first live refinement
    ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
-4. **Bidirectional validation:** every link is validated in both directions using the walker's
-   capsule, headroom, slope limit, step height, floor continuity (interpolating `expectedY` along
-   ramps so buried flat floors underneath do not trap the probe), and door permissions.
-5. **Corner refinement and pruning:** disconnected nodes within short range try L-turn and shifted
-   midpoint bridge candidates before `FindRedundantNodes` merges redundant interior nodes (degree
-   4+, 3-hop detour ratio ≤ 1.45), preserving pinned, door, ramp, stair, bridge, dead-end, and
-   sole-room nodes.
-6. **Dock-rooted dual BFS reachability:** `ClassifyReachability` runs one structural BFS and one
+4. **Cardinal links.** The generator connects neighbors along the station's X and Z axes first.
+   Nearby disconnected sections can join across a clear straight gap, a supported right-angle
+   turn, or an angled link where an offset tile or landing needs one. The search is local to each
+   pair. A route around a distant obstacle cannot suppress a clear aisle connection. Passage
+   checks use floor continuity, the capsule, slope, step height and gate clearance in both
+   directions, including along ramps and validated stair flights.
+5. **Grid simplification.** An open grid centre can go when its whole perimeter still connects
+   its neighbors. Two parallel lanes can share alternate cross-links when both lanes continue
+   through the junction. Straight runs are merged up to three tiles after a new clearance check.
+   The simplifier keeps turns, dead ends, special approaches and room boundaries.
+6. **Dock-rooted dual BFS reachability.** `ClassifyReachability` runs one structural BFS and one
    live-accessible BFS from verified dock entries (never picking the largest component). Nodes are
    `Usable`, `DoorGated` (behind a closed/locked door), or `Unreachable` (e.g. exterior bays behind
    barriers). Only `Usable` nodes are picked for wandering and fallback entry.
@@ -203,8 +202,10 @@ geometry.
 
 Agents opt in individually via `NpcAgentSettings.UseGeneratedStationNavigation` (default `false`).
 When enabled on a docked Map Builder campaign station, `NavGraph.GeneratedStation.cs` serves the
-snapshot with negative temporary node IDs (`-1, -2, ...`) and bridges the ship airlock chamber to
-the station's verified dock entries. Authored nodes, manual links, forked owners, and
+snapshot with negative temporary node IDs and bridges the ship airlock chamber to the station's
+verified dock entries. The generated snapshot uses the player's controller dimensions. An agent
+whose controller exceeds those clearance, step or slope limits falls back to authored routing.
+Authored nodes, manual links, forked owners, and
 `nodegraph.json` are never mutated, replaced, or unforked. Disabling the flag immediately reverts
 routing to the original graph. `NpcAgent.NavigationSource` reports the active source or why
 generated routing is unavailable. `Pursue` refuses unsafe direct beelines when generated routing is

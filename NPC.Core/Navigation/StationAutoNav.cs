@@ -83,7 +83,6 @@ internal sealed partial class StationAutoNav
         public bool Provisional;
         public bool ReachableFromDock;
         public int NodeCount;
-        public readonly List<GeneratedNode> SavedLiveNodes = [];
     }
 
     internal sealed class Snapshot
@@ -111,6 +110,10 @@ internal sealed partial class StationAutoNav
         public int LastDynamicAgentId;
         public bool DockLinked;
         public string? StairSummary;
+        public float WalkerRadius;
+        public float WalkerHeight;
+        public float WalkerStep;
+        public float WalkerSlope;
 
         public readonly List<GeneratedNode> Nodes = [];
         public readonly Dictionary<int, GeneratedNode> NodesById = [];
@@ -127,6 +130,11 @@ internal sealed partial class StationAutoNav
         public readonly Dictionary<int, List<int>> UsableByRoom = [];
         public readonly Dictionary<string, RoomStatus> RoomByName = new(StringComparer.Ordinal);
         public ReachResult Reach = new();
+
+        public bool FitsWalker(CharacterController? controller) =>
+            controller != null && controller.radius <= WalkerRadius + 0.001f &&
+            controller.height <= WalkerHeight + 0.001f && controller.stepOffset >= WalkerStep - 0.001f &&
+            controller.slopeLimit >= WalkerSlope - 0.001f;
 
         public void ClearData()
         {

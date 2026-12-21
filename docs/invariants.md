@@ -369,9 +369,12 @@ through glass and across decks.
 **Rule.** Before seeding, `FindPath` returns a one-waypoint plan when the goal is within
 `MaxGoalFinishDist`, on the same deck, door-clear and endpoint-clear
 ([an-endpoint-must-be-walkable-not-merely-visible](#an-endpoint-must-be-walkable-not-merely-visible)).
+For a generated station goal, the finish leg stays within one and a half tiles and also checks
+the walker capsule. This rule applies both before seeding and when completing a graph route.
 
-**Why.** The graph could answer a 3.7 m walk with a 17.6 m detour. This is the finish-leg
-predicate anchored at the NPC, so it can beeline no further than a finish already may.
+**Why.** A clear short walk can avoid a long detour through graph nodes. In a narrow generated
+aisle, sight and knee rays can clear a conduit or crate that the walker's body clips, causing
+the same blocked finish to be replanned repeatedly.
 
 **Enforced in.** `NavGraph.FindPath`, before seeding.
 
@@ -704,14 +707,13 @@ overwrite a player's route.
 
 ### room-streaming-inactive-colliders
 
-**Rule.** When generating navigation for a station whose rooms are content-culled, solid colliders
-under each culled room's `ContentParent` must be indexed provisionally before sampling and link
-validation, and rooms measured while live keep their live nodes when unloaded. Never treat culled
-room furniture as open floor or discard live-measured nodes on room unload.
+**Rule.** Sample and validate links against the same room collision shapes in either streaming
+state. Rebuild from the ordered geometry each time. Static geometry must yield identical
+station-local nodes and links even when rooms load in a different order.
 
 **Why.** `CampaignStation.LateUpdate` disables `ContentParent` for rooms without the player.
-Sampling without inactive colliders drops nodes inside beds, lockers, desks and containers;
-re-sampling an unloaded room without retaining live nodes destabilizes the graph across streaming.
+Unity overlap queries omit those shapes. Feeding previously simplified points back into sampling
+also makes deduplication and link choices depend on which rooms were loaded earlier.
 
 ### a-ship-node-rides-its-room
 

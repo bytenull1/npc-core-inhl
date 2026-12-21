@@ -24,9 +24,6 @@ internal static class StationNavLayout
     internal const float RampApproachOffset = Tile * 0.5f + 0.30f;
     internal const float RampLateralFallback = 0.28f;
     internal const float CornerMidShift = 0.40f;
-    // On a diagonally linked square grid, routing around one removed tile center
-    // between opposite edge midpoints has ratio sqrt(2) ≈ 1.414.
-    internal const float PruneMaxDetourRatio = 1.45f;
 
     /// <summary>
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
@@ -41,9 +38,11 @@ internal static class StationNavLayout
         (float x, float z)[] raw =
         [
             (0f, 0f),
+            (0.16f, 0f), (-0.16f, 0f), (0f, 0.16f), (0f, -0.16f),
             (0.32f, 0f), (-0.32f, 0f), (0f, 0.32f), (0f, -0.32f),
-            (0.52f, 0f), (-0.52f, 0f), (0f, 0.52f), (0f, -0.52f),
-            (0.32f, 0.32f), (0.32f, -0.32f), (-0.32f, 0.32f), (-0.32f, -0.32f)
+            (0.48f, 0f), (-0.48f, 0f), (0f, 0.48f), (0f, -0.48f),
+            (0.24f, 0.24f), (0.24f, -0.24f), (-0.24f, 0.24f), (-0.24f, -0.24f),
+            (0.40f, 0.40f), (0.40f, -0.40f), (-0.40f, 0.40f), (-0.40f, -0.40f)
         ];
         OffsetCandidate[] result = new OffsetCandidate[raw.Length];
         for (int i = 0; i < raw.Length; i++)
@@ -77,7 +76,7 @@ internal static class StationNavLayout
 
     /// <summary>
     /// Picks the best offset inside a tile using the caller's clearance evaluator.
-    /// Stops immediately when the center clears the preferred margin.
+    /// Always keeps a walkable center, including when it has only body clearance.
     /// </summary>
     internal static int PickBestTileOffset(Func<OffsetCandidate, CandidateScore> evaluate, out CandidateScore best)
     {
@@ -86,7 +85,7 @@ internal static class StationNavLayout
         for (int i = 0; i < TileOffsets.Length; i++)
         {
             CandidateScore score = evaluate(TileOffsets[i]);
-            if (i == 0 && score.Valid && score.Clearance == ClearanceRank.Preferred)
+            if (i == 0 && score.Valid)
             {
                 best = score;
                 return 0;
@@ -219,25 +218,15 @@ internal static class StationNavLayout
     }
 
     /// <summary>
-    /// Generates L-turn and lateral-midpoint intermediate candidates in the station's local frame
-    /// to bridge a pair of disconnected nodes around a corner or pillar.
+    /// Generates shifted midpoints to bridge a pair when cardinal turns and direct travel are blocked.
     /// </summary>
-    internal static void EmitBridgeCandidates(Vector3 a, Vector3 b, List<Vector3> candidates)
+    internal static void EmitOffsetBridgeCandidates(Vector3 a, Vector3 b, List<Vector3> candidates)
     {
         candidates.Clear();
-        float midY = (a.y + b.y) * 0.5f;
         Vector3 mid = (a + b) * 0.5f;
         Vector3 flat = new(b.x - a.x, 0f, b.z - a.z);
         float len = MathF.Sqrt(flat.sqrMagnitude);
 
-        // L-turn corners in the station's local XZ axes.
-        if (MathF.Abs(b.x - a.x) > 0.25f && MathF.Abs(b.z - a.z) > 0.25f)
-        {
-            candidates.Add(new Vector3(a.x, midY, b.z));
-            candidates.Add(new Vector3(b.x, midY, a.z));
-        }
-
-        candidates.Add(mid);
         if (len > 0.1f)
         {
             Vector3 perp = new(-flat.z / len, 0f, flat.x / len);
@@ -403,159 +392,23 @@ internal static class StationNavLayout
         return result;
     }
 
-    /// <summary>
-    /// Marks redundant interior open-space nodes for removal without losing connectivity,
-    /// room coverage, dead ends, or special nodes (dock, door, ramp, stair, bridge, tight clearance).
-    /// Returns a bool array where true means the node should be pruned.
-    /// </summary>
-    internal static bool[] FindRedundantNodes(
-        int nodeCount,
-        IReadOnlyList<List<ReachEdge>> adjacency,
-        IReadOnlyList<bool> pinned,
-        IReadOnlyList<int> roomIds,
-        IReadOnlyList<Vector3> positions,
-        bool[]? reuse = null)
+    internal const float AxisTolerance = 0.02f;
+    internal const float MaxMergedLength = 3f * Tile + AxisTolerance;
+
+    internal static bool IsCardinal(Vector3 delta) =>
+        MathF.Min(MathF.Abs(delta.x), MathF.Abs(delta.z)) <= AxisTolerance;
+
+    internal static bool CanMergeCardinalRun(Vector3 a, Vector3 middle, Vector3 b)
     {
-        bool[] removed = reuse != null && reuse.Length == nodeCount ? reuse : new bool[nodeCount];
-        Array.Clear(removed, 0, nodeCount);
-        if (nodeCount == 0) return removed;
+        Vector3 run = b - a;
+        Vector3 first = middle - a;
+        Vector3 last = b - middle;
+        if (!IsCardinal(run) || run.sqrMagnitude > MaxMergedLength * MaxMergedLength ||
+            Vector3.Dot(first, last) <= 0f || MathF.Abs(first.y) > AxisTolerance || MathF.Abs(last.y) > AxisTolerance)
+            return false;
 
-        Dictionary<int, int> roomCounts = [];
-        for (int i = 0; i < nodeCount; i++)
-        {
-            int room = roomIds[i];
-            if (room < 0) continue;
-            roomCounts.TryGetValue(room, out int count);
-            roomCounts[room] = count + 1;
-        }
-
-        // Track incoming edges so we never prune a node with asymmetric directional links.
-        bool[] symmetric = new bool[nodeCount];
-        for (int i = 0; i < nodeCount; i++)
-        {
-            symmetric[i] = true;
-            List<ReachEdge> edges = adjacency[i];
-            for (int e = 0; e < edges.Count; e++)
-            {
-                int to = edges[e].To;
-                if (to < 0 || to >= nodeCount) continue;
-                if (!HasEdge(adjacency[to], i))
-                {
-                    symmetric[i] = false;
-                    break;
-                }
-            }
-        }
-
-        // Evaluate highest-degree interior hubs first so a 3x3 center is pruned
-        // before its lower-degree perimeter nodes.
-        int[] order = new int[nodeCount];
-        for (int i = 0; i < nodeCount; i++) order[i] = i;
-        Array.Sort(order, (a, b) => adjacency[b].Count.CompareTo(adjacency[a].Count));
-
-        // Only prune interior nodes with 4+ neighbors and only non-door, non-airlock links.
-        List<int> neighbors = new(16);
-        for (int oi = 0; oi < nodeCount; oi++)
-        {
-            int v = order[oi];
-            if (pinned[v] || !symmetric[v]) continue;
-            int room = roomIds[v];
-            if (room >= 0 && roomCounts.TryGetValue(room, out int remaining) && remaining <= 1) continue;
-
-            neighbors.Clear();
-            List<ReachEdge> edges = adjacency[v];
-            bool skip = false;
-            for (int e = 0; e < edges.Count; e++)
-            {
-                ReachEdge edge = edges[e];
-                if (edge.IsDoor || edge.IsAirlock || edge.To < 0 || edge.To >= nodeCount || removed[edge.To])
-                {
-                    if (edge.IsDoor || edge.IsAirlock)
-                    {
-                        skip = true;
-                        break;
-                    }
-                    continue;
-                }
-                if (!neighbors.Contains(edge.To)) neighbors.Add(edge.To);
-            }
-            // Only prune true interior hubs (4+ neighbors), never outer corners or alcove walls.
-            if (skip || neighbors.Count < 4) continue;
-
-            // Every pair of neighbors must remain connected in G \ {v} within 3 hops
-            // and without detouring more than PruneMaxDetourRatio over the path through v.
-            bool allGood = true;
-            for (int aIdx = 0; aIdx < neighbors.Count && allGood; aIdx++)
-            {
-                int a = neighbors[aIdx];
-                for (int bIdx = aIdx + 1; bIdx < neighbors.Count; bIdx++)
-                {
-                    int b = neighbors[bIdx];
-                    float viaV = Vector3.Distance(positions[a], positions[v]) + Vector3.Distance(positions[v], positions[b]);
-                    float alt = BestThreeHopCost(a, b, v, adjacency, removed);
-                    if (alt > viaV * PruneMaxDetourRatio)
-                    {
-                        allGood = false;
-                        break;
-                    }
-                }
-            }
-            if (!allGood) continue;
-
-            removed[v] = true;
-            if (room >= 0) roomCounts[room]--;
-        }
-        return removed;
-    }
-
-    private static bool HasEdge(List<ReachEdge> edges, int target)
-    {
-        for (int i = 0; i < edges.Count; i++)
-        {
-            if (edges[i].To == target) return true;
-        }
-        return false;
-    }
-
-    private static float BestThreeHopCost(int a, int b, int excluded,
-        IReadOnlyList<List<ReachEdge>> adjacency, bool[] removed)
-    {
-        float best = float.PositiveInfinity;
-        List<ReachEdge> aEdges = adjacency[a];
-        for (int i = 0; i < aEdges.Count; i++)
-        {
-            ReachEdge e1 = aEdges[i];
-            if (e1.IsDoor || e1.IsAirlock || e1.To == excluded || removed[e1.To]) continue;
-            if (e1.To == b)
-            {
-                if (e1.Cost < best) best = e1.Cost;
-                continue;
-            }
-            if (e1.Cost >= best) continue;
-
-            List<ReachEdge> m1Edges = adjacency[e1.To];
-            for (int j = 0; j < m1Edges.Count; j++)
-            {
-                ReachEdge e2 = m1Edges[j];
-                if (e2.IsDoor || e2.IsAirlock || e2.To == excluded || e2.To == a || removed[e2.To]) continue;
-                float c12 = e1.Cost + e2.Cost;
-                if (c12 >= best) continue;
-                if (e2.To == b)
-                {
-                    best = c12;
-                    continue;
-                }
-
-                List<ReachEdge> m2Edges = adjacency[e2.To];
-                for (int k = 0; k < m2Edges.Count; k++)
-                {
-                    ReachEdge e3 = m2Edges[k];
-                    if (e3.IsDoor || e3.IsAirlock || e3.To != b) continue;
-                    float total = c12 + e3.Cost;
-                    if (total < best) best = total;
-                }
-            }
-        }
-        return best;
+        return MathF.Abs(run.x) >= MathF.Abs(run.z)
+            ? MathF.Abs(first.z) <= AxisTolerance && MathF.Abs(last.z) <= AxisTolerance
+            : MathF.Abs(first.x) <= AxisTolerance && MathF.Abs(last.x) <= AxisTolerance;
     }
 }

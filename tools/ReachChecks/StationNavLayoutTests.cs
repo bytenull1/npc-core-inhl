@@ -25,7 +25,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void PickBestTileOffset_PrefersPreferredOffsetOverStrictCenter()
+    public void PickBestTileOffset_KeepsStrictCenter()
     {
         int picked = PickBestTileOffset(offset =>
         {
@@ -36,9 +36,8 @@ public sealed class StationNavLayoutTests
             return new CandidateScore(false, ClearanceRank.Blocked, offset.DistFromCenter);
         }, out CandidateScore best);
 
-        Assert.True(picked > 0);
-        Assert.Equal(ClearanceRank.Preferred, best.Clearance);
-        Assert.Equal(0.32f, TileOffsets[picked].X, 3);
+        Assert.Equal(0, picked);
+        Assert.Equal(ClearanceRank.Strict, best.Clearance);
     }
 
     [Fact]
@@ -46,12 +45,12 @@ public sealed class StationNavLayoutTests
     {
         int picked = PickBestTileOffset(offset =>
         {
-            bool edge = MathF.Abs(offset.Z + 0.52f) < 1e-4f && offset.X == 0f;
+            bool edge = MathF.Abs(offset.Z + 0.48f) < 1e-4f && offset.X == 0f;
             return new CandidateScore(edge, edge ? ClearanceRank.Strict : ClearanceRank.Blocked, offset.DistFromCenter);
         }, out CandidateScore best);
 
         Assert.True(picked > 0);
-        Assert.Equal(-0.52f, TileOffsets[picked].Z, 3);
+        Assert.Equal(-0.48f, TileOffsets[picked].Z, 3);
         Assert.Equal(ClearanceRank.Strict, best.Clearance);
     }
 
@@ -103,13 +102,14 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void EmitBridgeCandidates_ProducesLTurnAndMidpointShifts()
+    public void EmitOffsetBridgeCandidates_ProducesMidpointShifts()
     {
         List<Vector3> candidates = [];
-        EmitBridgeCandidates(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f), candidates);
-        Assert.Equal(5, candidates.Count);
-        Assert.Contains(candidates, p => MathF.Abs(p.x - 0f) < 1e-4f && MathF.Abs(p.z - 1.5f) < 1e-4f);
-        Assert.Contains(candidates, p => MathF.Abs(p.x - 1.5f) < 1e-4f && MathF.Abs(p.z - 0f) < 1e-4f);
+        EmitOffsetBridgeCandidates(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f), candidates);
+        Assert.Equal(2, candidates.Count);
+        Assert.Equal(0.75f, (candidates[0].x + candidates[1].x) * 0.5f, 3);
+        Assert.Equal(0.75f, (candidates[0].z + candidates[1].z) * 0.5f, 3);
+        Assert.Equal(2f * CornerMidShift, Vector3.Distance(candidates[0], candidates[1]), 3);
         Assert.True(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f)));
         Assert.False(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(0f, 1.5f, 1.0f)));
         Assert.False(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(4.0f, 0f, 0f)));
@@ -167,51 +167,6 @@ public sealed class StationNavLayoutTests
         ReachResult res = ClassifyReachability(2, adj, [0]);
         Assert.Equal(ReachState.Usable, res.States[0]);
         Assert.Equal(ReachState.Unreachable, res.States[1]);
-    }
-
-    [Fact]
-    public void FindRedundantNodes_PrunesOpenCenterOnlyAndPreservesPinnedDeadEndAndRoom()
-    {
-        // 3x3 open grid (0..8), center is 4; plus dead end 9 attached to 1.
-        List<Vector3> pos = [];
-        for (int x = 0; x < 3; x++)
-        {
-            for (int z = 0; z < 3; z++) pos.Add(new Vector3(x * 1.25f, 0f, z * 1.25f));
-        }
-        pos.Add(new Vector3(-1.25f, 0f, 1.25f)); // dead end #9 connected to node 1 (0,1.25)
-
-        List<List<ReachEdge>> adj = [];
-        for (int i = 0; i < pos.Count; i++) adj.Add([]);
-        for (int i = 0; i < 9; i++)
-        {
-            for (int j = i + 1; j < 9; j++)
-            {
-                if (!Adjacent(pos[i], pos[j], false)) continue;
-                float d = Vector3.Distance(pos[i], pos[j]);
-                adj[i].Add(new ReachEdge(j, d, false, true, false));
-                adj[j].Add(new ReachEdge(i, d, false, true, false));
-            }
-        }
-        adj[1].Add(new ReachEdge(9, 1.25f, false, true, false));
-        adj[9].Add(new ReachEdge(1, 1.25f, false, true, false));
-
-        bool[] pinned = new bool[pos.Count];
-        int[] rooms = new int[pos.Count]; // all in room 0
-        bool[] removed = FindRedundantNodes(pos.Count, adj, pinned, rooms, pos);
-
-        Assert.False(removed[9]); // dead end preserved
-        Assert.True(removed[4]);  // interior center safely pruned
-
-        // If center is the sole node in room 7, it must not be pruned.
-        rooms[4] = 7;
-        removed = FindRedundantNodes(pos.Count, adj, pinned, rooms, pos, removed);
-        Assert.False(removed[4]);
-
-        // If center is pinned (e.g. tight clearance or dock), it must not be pruned.
-        rooms[4] = 0;
-        pinned[4] = true;
-        removed = FindRedundantNodes(pos.Count, adj, pinned, rooms, pos, removed);
-        Assert.False(removed[4]);
     }
 
     [Fact]
@@ -273,43 +228,14 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void FindRedundantNodes_PreservesAsymmetricAndDoorAdjacentHubs()
+    public void CanMergeCardinalRun_PreservesTurnsElevationChangesAndLongRuns()
     {
-        // Star hub 0 connected to 1..4 with 4-cycle outer ring.
-        List<Vector3> pos =
-        [
-            Vector3.zero,
-            new(1.25f, 0f, 0f),
-            new(0f, 0f, 1.25f),
-            new(-1.25f, 0f, 0f),
-            new(0f, 0f, -1.25f)
-        ];
-        List<List<ReachEdge>> adj = [[], [], [], [], []];
-        for (int i = 1; i <= 4; i++)
-        {
-            adj[0].Add(new ReachEdge(i, 1.25f, false, true, false));
-            adj[i].Add(new ReachEdge(0, 1.25f, false, true, false));
-            int next = i == 4 ? 1 : i + 1;
-            float ringCost = Vector3.Distance(pos[i], pos[next]);
-            adj[i].Add(new ReachEdge(next, ringCost, false, true, false));
-            adj[next].Add(new ReachEdge(i, ringCost, false, true, false));
-        }
-
-        // Empty graph check.
-        Assert.Empty(FindRedundantNodes(0, [], [], [], []));
-
-        // Baseline: hub 0 can be pruned even when room is -1.
-        bool[] pinned = new bool[5];
-        int[] rooms = [-1, -1, -1, -1, -1];
-        Assert.True(FindRedundantNodes(5, adj, pinned, rooms, pos)[0]);
-
-        // Asymmetric edge (remove reverse 1->0) preserves hub 0.
-        adj[1].RemoveAll(e => e.To == 0);
-        Assert.False(FindRedundantNodes(5, adj, pinned, rooms, pos)[0]);
-
-        // Door-adjacent edge preserves hub 0.
-        adj[1].Add(new ReachEdge(0, 1.25f, true, true, false));
-        adj[0][0] = new ReachEdge(1, 1.25f, true, true, false);
-        Assert.False(FindRedundantNodes(5, adj, pinned, rooms, pos)[0]);
+        Vector3 start = new(0f, 0f, 0.625f);
+        Vector3 middle = new(1.25f, 0f, 0.625f);
+        Assert.True(CanMergeCardinalRun(start, middle, new Vector3(3.75f, 0f, 0.625f)));
+        Assert.False(CanMergeCardinalRun(start, middle, new Vector3(5f, 0f, 0.625f)));
+        Assert.False(CanMergeCardinalRun(start, middle, new Vector3(1.25f, 0f, 1.875f)));
+        Assert.False(CanMergeCardinalRun(start, middle, new Vector3(2.5f, 0.10f, 0.625f)));
+        Assert.False(CanMergeCardinalRun(start, middle, new Vector3(0.625f, 0f, 0.625f)));
     }
 }

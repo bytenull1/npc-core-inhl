@@ -14,6 +14,45 @@ public static partial class NavGraph
     private static int _genEdgesChamberId;
     private static EntityId _genEdgesStationId;
     private static bool _genEdgesDockLinked;
+    private static readonly Collider[] GeneratedFinishHits = new Collider[32];
+
+    private static bool IsGeneratedStationGoal(StationAutoNav.Snapshot? snap, Vector3 feet)
+    {
+        if (snap?.Station == null) return false;
+        Vector3 point = feet + Vector3.up * 0.5f;
+        foreach (Room room in snap.Station.Rooms)
+        {
+            if (room != null && room.Contains(point)) return true;
+        }
+        return false;
+    }
+
+    // Keep an unlinked finish local to the graph. The existing knee and sight rays can pass
+    // beside a container or conduit when there is too little room for the controller.
+    private static bool GeneratedFinishClear(StationAutoNav.Snapshot snap, Vector3 start, Vector3 goal)
+    {
+        float distance = Vector3.Distance(start, goal);
+        if (distance > StationNavLayout.Tile * 1.5f) return false;
+        float radius = snap.WalkerRadius;
+        float bottom = radius + 0.06f;
+        float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius);
+        int samples = Mathf.Max(1, Mathf.CeilToInt(distance / (radius * 0.5f)));
+        for (int i = 1; i <= samples; i++)
+        {
+            Vector3 feet = Vector3.Lerp(start, goal, (float)i / samples);
+            int count = Physics.OverlapCapsuleNonAlloc(feet + Vector3.up * bottom, feet + Vector3.up * top, radius,
+                GeneratedFinishHits, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
+            if (count == GeneratedFinishHits.Length) return false;
+            for (int j = 0; j < count; j++)
+            {
+                Collider hit = GeneratedFinishHits[j];
+                if (hit is CharacterController || NpcRegistry.IsNpcBody(hit.transform) ||
+                    (NpcPlayer.Pilot != null && hit.transform.IsChildOf(NpcPlayer.Pilot.transform))) continue;
+                return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>
     /// Invalidates the cached generated station navigation graph so it rebuilds on next use.
@@ -64,7 +103,8 @@ public static partial class NavGraph
         SpaceStation? station = PreviewStation();
         if (station == null) return false;
         StationAutoNav.Snapshot candidate = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: false);
-        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0)
+        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0 ||
+            NpcRegistry.ActingNpc is not NpcAgent agent || !candidate.FitsWalker(agent.Controller))
             return false;
 
         snap = candidate;
@@ -84,12 +124,14 @@ public static partial class NavGraph
         {
             using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
             StationAutoNav.Snapshot snap = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true);
-            if (snap.Available && snap.StructuralNodeIndices.Count > 0 && snap.DockEntries.Count > 0)
+            bool fits = snap.FitsWalker(agent.Controller);
+            if (fits && snap.Available && snap.StructuralNodeIndices.Count > 0 && snap.DockEntries.Count > 0)
             {
                 return $"generated ({stationName})";
             }
             string fallback = HasPlayerGraph(stationName) ? "player fork" : "fallback";
-            return $"{fallback} ({stationName}; generated unavailable: {snap.Status})";
+            string reason = snap.Available && !fits ? "controller exceeds the generated walker envelope" : snap.Status;
+            return $"{fallback} ({stationName}; generated unavailable: {reason})";
         }
 
         if (HasPlayerGraph(stationName)) return $"player fork ({stationName})";

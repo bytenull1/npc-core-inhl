@@ -44,6 +44,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorClearLinksKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorTypeKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorSaveKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigEditorPreviewKey;
 
     /// <summary>
     /// Whether owners the player never edited come from the graph shipped in this DLL.
@@ -121,6 +122,8 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         ConfigEditorTypeKey = Config.Bind("NodeEditor", "EditorTypeKey", new KeyboardShortcut(KeyCode.T),
             "Cycles the selected node's type between Ground and Stair. A Stair node may be entered up to 2m " +
             "off-level, from right at its foot or head.");
+        ConfigEditorPreviewKey = Config.Bind("NodeEditor", "EditorPreviewKey", new KeyboardShortcut(KeyCode.P),
+            "Toggle the read-only navigation preview for a docked Map Builder campaign placement.");
         ConfigEditorSaveKey = Config.Bind("NodeEditor", "EditorSaveKey", new KeyboardShortcut(KeyCode.F6),
             "Saves the node graph. Never bind this to F5: that key is the game's own QuickSave.");
 

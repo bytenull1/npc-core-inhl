@@ -143,6 +143,49 @@ docking corridor a frame spike.
 
 ---
 
+<a id="map-builder-stair-preview"></a>
+
+### Map Builder navigation preview
+
+Dock at a Map Builder campaign station, open the node editor with **F8** and press **P**.
+Press **P** again to remove the overlay immediately. Closing the editor resets the toggle.
+The feature starts off and requires Map Builder API 1.1. It also works over a player fork.
+The fork remains the source for NPC routing. Preview points and links cannot be selected
+or saved. The usual editing keys still edit the active graph.
+
+Violet crosses and lines show sampled walking surfaces and clear connections in rooms,
+corridors and dock interiors. Cyan crosses mark ramps. Cyan links cross linked doors.
+Red door links failed access or clearance checks. A closed door can qualify if the
+walker may open it. The preview never opens doors or changes room loading.
+
+Each floor group is a connected set of samples, including single isolated points.
+The room count reports rooms containing a point. It does not guarantee a route between
+all rooms. The editor samples stock floor tiles, including scaled tiles, and original
+floor modules. It checks actual support and body clearance between neighbouring points.
+Furniture, missing geometry, unsupported custom floors or narrow gaps between samples
+can split a group. The overlay stops at the station and does not cross to the ship.
+
+#### Stair comparison
+
+The panel compares Core and proposed plans uphill and downhill between the same two tile
+centres. Both use an indoor walker with ordinary door access. A partial plan stops short.
+A snapped plan ends at a nearby marker. An exact plan includes the requested endpoint.
+Only a walk can establish arrival on the correct floor. Violet crosses and links show the
+proposal. Red marks a rejected chain and the panel gives the first failure.
+Stair chains are drawn separately from the floor groups. A failed stair check leaves the floor overlay visible.
+
+The supported layout has five upright, unscaled original `BlockStairs` modules in alternating
+lanes, one approach tile before the first foot and three exit tiles beyond the last head.
+Each flight contributes a foot and head one tile behind and ahead of its pivot, one tile
+apart vertically. The editor checks both directions against live floor tiles, the sloping
+face, body clearance and linked door frames. An unlocked door the walker can open may
+still require a wait. Angled crossings, airlocks, multiple staircases and missing or
+ambiguous support are outside the preview. There is no shortcut, detour or partial fallback.
+
+Each editor refresh reads the placed snapshot again. Module IDs and landing roles belong
+to that save and placement only. Draft undo and redo affect the workspace. A campaign
+placement keeps its own snapshot until replaced. See [preview ownership](invariants.md#preview-ownership).
+
 ## 2. Nodes are not on the floor
 
 Nodes sit wherever the editor dropped them. In the shipped `ShipyardStation` graph:

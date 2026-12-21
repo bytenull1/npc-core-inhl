@@ -689,6 +689,15 @@ new target and walked back down.
 
 ## Graph ownership
 
+### preview-ownership
+
+**Rule.** A campaign preview may read the current placement and compare plans. Its points,
+links and blocked results stay outside graph storage, search caches, NPC plans and autosave.
+Discard them on refresh or close. A player fork keeps routing priority while the preview is visible.
+
+**Why.** Two placements can share every module ID. A saved fork can also outlive a placement.
+Reusing preview state could connect the wrong decks or overwrite a player's route.
+
 ### a-ship-node-rides-its-room
 
 **Rule.** Generated ship nodes use room-local coordinates and stay in memory. The room's transform

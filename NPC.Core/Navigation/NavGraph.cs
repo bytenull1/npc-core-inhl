@@ -1384,9 +1384,17 @@ public static partial class NavGraph
     /// The deck a node stands on, which is not its own Y.
     /// docs/invariants.md#floor-to-floor, docs/invariants.md#node-hover-not-height
     /// </summary>
-    private static float NodeFloorY(Node? n, Vector3 worldPos)
+    private static float NodeFloorY(Node? n, Vector3 worldPos, bool preview = false)
     {
         if (n == null) return NavProbe.FloorHeight(worldPos);
+
+        if (preview)
+        {
+            if (NodeHover.TryGetValue(n.Id, out HoverSample sample) && Time.time - sample.At < NodeHoverTtl)
+                return worldPos.y - sample.Hover;
+            if (NavProbe.TryFloorHeight(worldPos, out float floor)) return floor;
+            return worldPos.y - (LastKnownHover.TryGetValue(n.Id, out float last) ? last : TypicalHover(false));
+        }
 
         // An aged hover is kept once this frame's re-probes are spent; a node never measured always probes.
         if (NodeHover.TryGetValue(n.Id, out HoverSample cached) &&
@@ -1427,7 +1435,7 @@ public static partial class NavGraph
     /// have measured - the honest estimate when a probe finds no floor.
     /// docs/invariants.md#unprobeable-floors-keep-the-last-hover
     /// </summary>
-    private static float TypicalHover()
+    private static float TypicalHover(bool cache = true)
     {
         if (LastKnownHover.Count == 0) return 0f;
 
@@ -1435,6 +1443,7 @@ public static partial class NavGraph
 
         List<float> sorted = [.. LastKnownHover.Values];
         sorted.Sort();
+        if (!cache) return sorted[sorted.Count / 2];
         _typicalHover = sorted[sorted.Count / 2];
         _typicalHoverAt = LastKnownHover.Count;
         return _typicalHover;
@@ -1834,11 +1843,11 @@ public static partial class NavGraph
     }
 
     private static NavPath? FindPathCore(Vector3 start, Vector3 end, Vector3? cameFromPos,
-        Vector3? avoidEntry, bool mayGoOutside)
+        Vector3? avoidEntry, bool mayGoOutside, bool preview = false)
     {
-        EnsureLoaded();
+        if (!preview) EnsureLoaded();
         LastPathBlockedByDoor = false;
-        EnsureEdgesFresh();
+        if (!preview) EnsureEdgesFresh();
         if (_edges == null || _edges.Count == 0) return null;
 
         bool debug = NpcLog.Level >= 2;
@@ -1856,7 +1865,7 @@ public static partial class NavGraph
             if (n == null || !owners.IsLive(n)) continue;
 
             Vector3 w = owners.WorldOf(n);
-            pathNodes[id] = (w, NodeFloorY(n, w));
+            pathNodes[id] = (w, NodeFloorY(n, w, preview));
         }
 
         // `start` is already a floor point; never re-probe it.
@@ -1864,7 +1873,7 @@ public static partial class NavGraph
         float startFloorY = start.y;
         // `end` is a body point - the player, or a node, whose deck is its hover's, since a probe
         // under a marker can miss. docs/invariants.md#unprobeable-floors-keep-the-last-hover
-        float endFloorY = FloorYOf(NodeAt(end, owners), end);
+        float endFloorY = NodeFloorY(NodeAt(end, owners), end, preview);
 
         // A short, validated walk: take it. The finish leg's own predicate, anchored
         // at the NPC. docs/invariants.md#a-clear-short-goal-beats-the-graph. Not across

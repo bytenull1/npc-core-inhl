@@ -66,7 +66,7 @@ Method = Awake
 |---|---|---|---|
 | `DebugLevel` | Debug | `1` | Log verbosity of every NPC mod: `0` warnings only, `1` normal, `2` path planning and gate audits, `3` per-frame obstacle reports. Also `debug_level`. |
 | `BundledGraph` | Navigation | `true` | Use the ready-made nav graph for each station you have not edited yourself. |
-| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6 | The node editor's keys. |
+| `EditorToggleKey` … `EditorSaveKey`, `EditorPreviewKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6, P | The node editor's keys. |
 
 ## Console commands
 
@@ -96,6 +96,7 @@ about 20 seconds after a change. `npc_node bundled` lists the sources, and
 | `U` | Remove every link of the nearest node |
 | `T` | Ground <-> **Stair** node |
 | `F6` | Save nodes |
+| `P` | Toggle the [Map Builder navigation preview](docs/navigation.md#map-builder-navigation-preview) for the docked placement (off by default) |
 
 Generated waypoints appear as blue crosses. The panel shows their count and the nearest room.
 Generated links use green for usable

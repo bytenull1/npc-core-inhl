@@ -272,6 +272,7 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
+**P** toggles the [Map Builder navigation preview](navigation.md#map-builder-navigation-preview).
 
 Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
 count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.

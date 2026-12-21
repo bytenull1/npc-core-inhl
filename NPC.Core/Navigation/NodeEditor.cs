@@ -23,6 +23,8 @@ internal sealed partial class NodeEditor : MonoBehaviour
     private float lastPlaceTime = 0f;
     private float lastDeleteTime = 0f;
     private float visUpdateTimer = 0f;
+    private bool previewEnabled;
+    private CampaignPreview? preview;
     private bool showConnections = false;
 
     // Cached node positions (refreshed each frame while editor is active)
@@ -79,6 +81,8 @@ internal sealed partial class NodeEditor : MonoBehaviour
         Player? player = Active && GameManager.Instance != null && !consoleOpen ? NpcPlayer.Pilot : null;
         if (player == null || player.Controller == null)
         {
+            if (!Active) previewEnabled = false;
+            preview = null;
             ClearVisualization();
             return;
         }
@@ -179,6 +183,12 @@ internal sealed partial class NodeEditor : MonoBehaviour
             NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.AuthoredNodeCount + " nodes)");
         }
 
+        if (KeyDown(NpcCorePlugin.ConfigEditorPreviewKey))
+        {
+            previewEnabled = !previewEnabled;
+            if (!previewEnabled) preview = null;
+            visUpdateTimer = 0f;
+        }
         visUpdateTimer -= Time.unscaledDeltaTime;
         if (visUpdateTimer <= 0f || selectedNode != lastSelectedNode)
         {
@@ -347,6 +357,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
         }
 
         DrawRoutingOverlay(ref nodeVisIndex, ref connVisIndex);
+        if (previewEnabled) DrawPreview(ref nodeVisIndex, ref connVisIndex);
         HideUnusedLines(nodeVisLines, nodeVisIndex);
         HideUnusedLines(connVisLines, connVisIndex);
     }
@@ -354,6 +365,44 @@ internal sealed partial class NodeEditor : MonoBehaviour
     // ----------------------------------------------------------------
     // IMGUI overlay
     // ----------------------------------------------------------------
+
+    private void DrawPreview(ref int markers, ref int lines)
+    {
+        try
+        {
+            preview ??= new CampaignPreview();
+            bool accepted = preview.Compare();
+            shipSummary += "\n" + preview.Summary;
+            Vector3 lift = Vector3.up * 0.35f;
+            Color violet = new(0.65f, 0.25f, 1f);
+            foreach (var surface in preview.Surfaces)
+                DrawCross(ref markers, surface.Feet + lift, 0.09f, surface.Ramp ? Color.cyan : violet);
+            foreach (var link in preview.Links)
+            {
+                Color tint = link.Blocked ? Color.red : link.Door ? Color.cyan : violet;
+                DrawLine(connVisLines, lines++, ConnectionWidth, tint,
+                    preview.Surfaces[link.A].Feet + lift, preview.Surfaces[link.B].Feet + lift);
+            }
+            preview.Surfaces.Clear();
+            preview.Links.Clear();
+            Color color = accepted ? violet : Color.red;
+            Vector3? previous = null;
+            foreach (var point in preview.Points)
+            {
+                Vector3 marker = point.Feet + Vector3.up;
+                DrawCross(ref markers, marker, 0.18f, color);
+                if (previous is { } start) DrawLine(connVisLines, lines++, ConnectionWidth, color, start, marker);
+                previous = marker;
+            }
+            preview.Points.Clear();
+        }
+        catch (System.Exception error)
+        {
+            previewEnabled = false;
+            preview = null;
+            NpcLog.Log.LogError($"[editor] Disabled campaign preview: {error}");
+        }
+    }
 
     private void OnGUI()
     {
@@ -394,7 +443,9 @@ internal sealed partial class NodeEditor : MonoBehaviour
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorForceLinkKey)).Append(": Link nodes (2 presses)")
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorClearLinksKey)).Append(": Clear the node's links")
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorTypeKey)).Append(": Node type ground/stair/outdoor")
-            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorSaveKey)).Append(": Save nodes");
+            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorSaveKey)).Append(": Save nodes")
+            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Map Builder navigation ")
+            .Append(previewEnabled ? "[ON]" : "[OFF]");
 
         float boxW = Mathf.Min(490f, Screen.width - 20f);
         const float y = 10f;

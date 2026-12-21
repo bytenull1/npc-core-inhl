@@ -11,6 +11,7 @@
     <Version>1.0.0</Version>
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
     <GameReferenceLibraryDir>$(MSBuildThisFileDirectory)../../NPC.Core/lib</GameReferenceLibraryDir>
   </PropertyGroup>
   <Import Project="../../GameReferencePaths.props" />

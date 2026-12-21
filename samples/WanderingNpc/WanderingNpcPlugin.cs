@@ -31,7 +31,9 @@ public sealed class WanderingNpcPlugin : BaseUnityPlugin
     internal static ManualLogSource Log = null!; // set in Awake, before anything reads it
     internal static ConfigEntry<bool> ConfigShowOnLifecare = null!; // set in Awake
 
+#pragma warning disable IDE0051 // Unity invokes Awake.
     private void Awake()
+#pragma warning restore IDE0051
     {
         Log = Logger;
         ConfigShowOnLifecare = Config.Bind("General", "ShowOnLifecare", false,

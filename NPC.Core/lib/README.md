@@ -3,7 +3,7 @@
 Copy the DLLs below from the Isolated Inhale Mono installation you are targeting into this
 `lib/` directory. Git ignores these DLLs. The project uses them only for compilation.
 
-To use the installed assemblies directly, set `GameRoot` as described in
+The adjacent game installation takes precedence. To use a different installation, set `GameRoot` as described in
 [development setup](../../CONTRIBUTING.md#setting-up). Use `GameManagedDir` or `BepInExCoreDir`
 to override the individual reference directories.
 

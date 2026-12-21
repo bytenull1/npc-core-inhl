@@ -503,7 +503,9 @@ public static partial class NavGraph
             NodeGraphFile data = new()
             {
                 Version = 4,
+                // The old loader must leave a corrected fork in the original coordinate frame.
                 FuelStationAnchorUpdated = _fuelStationAnchorKnown,
+                FuelStationGraphCorrected = _fuelStationAnchorKnown,
                 Graphs = [],
                 Links = []
             };

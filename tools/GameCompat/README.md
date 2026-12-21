@@ -22,7 +22,7 @@ DLLs named on the command line win over installed copies.
 | Every type, method and field the mod references in a game or plugin assembly | `MissingMethodException` or `TypeLoadException` the first time that code runs |
 | Every restricted reference has `IgnoresAccessChecksToAttribute` for its target assembly | A build succeeds, then type or member access fails the first time that code runs |
 | Every legacy `GameInternals` `Field<T>` and `Method` lookup | The feature it names degrades; the game log warns at load |
-| Every `[HarmonyPatch(typeof(X), ...)]` target: one declared method, and patch parameters that exist on it | That patch group fails to apply |
+| Every `[HarmonyPatch(typeof(X), ...)]` target, including methods with multiple complete target attributes | That patch group fails to apply |
 
 Run it against the stock installed game DLL, not the build-only publicized reference under `obj`.
 NPC.Core uses direct private-member references, so GameCompat checks them through the first two rows

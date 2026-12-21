@@ -199,22 +199,17 @@ compiled member references against the stock game.
 
 ## 5. The Breathless
 
-- **Which one.** `GameManager.Breathless` (`GameManager.cs:108`) is the roaming monster, also the one
-  `Docker.Undock` teleports aboard. Some scripted events use stand-ins (`BreathlessDecision`) that
-  NPC.Core does not see.
-- **It does not navigate.** `BreathlessController.FixedUpdate` pushes a rigidbody in a random
-  direction, re-picked on a timer or when it touches something (`BreathlessController.cs:230-280`,
-  `302-345`). A `BreathlessAggressor` steers at the player instead (`BreathlessAggressor.cs:90-92`).
-- **How it sees.** A 10 m raycast from `raycastPoint` to the player (`BreathlessController.cs:88`,
-  `175`).
-- **Cloak.** `BreathlessAnimator.SetVisibility` swaps the material and sets an FMOD parameter.
-  NPC.Core records the animator state so a catch can restore it.
-- **Save state.** `Breathless.Enabled` and `SetAggressive` write into the player's save
-  (`Breathless.cs:38`, `BreathlessController.cs:283`), so the debug overrides use component flags
-  instead ([mod-state-never-enters-the-vanilla-save](invariants.md#mod-state-never-enters-the-vanilla-save)).
-- **It never sees an NPC.** Its detectors need a `Player` ([§1](#1-an-npc-is-not-a-player)). A mod whose
-  NPC can be caught detects the catch itself and borrows the monster's grab animation, one NPC at a
-  time ([one-catch-at-a-time](invariants.md#one-catch-at-a-time)).
+- `GameManager.Breathless` is the roaming creature and the one `Docker.Undock` teleports aboard.
+  Scripted events can use their own `BreathlessAggressor`.
+- The roaming controller uses `NodeNavigator` for routes, `BreathlessHead` for sight, and
+  effective reputation for its reactions. Its `Kill` mood is the lethal one.
+- NPC.Core agents with catches enabled can be caught by the roaming creature in its lethal mood.
+  The agent checks range and sight, then requests an arm reach. The reach must report contact
+  while the NPC is still within reach and the creature can still attack. The controller pauses
+  during the reach so player interactions and NPC catches share the animator safely.
+  See [one-catch-at-a-time](invariants.md#one-catch-at-a-time).
+- Debug overrides gate runtime callbacks. The creature's reputation and saved enabled state
+  stay under the game's control. See [the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner).
 
 ---
 

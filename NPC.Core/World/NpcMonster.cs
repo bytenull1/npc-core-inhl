@@ -1,28 +1,15 @@
-using System.Runtime.CompilerServices;
+using System;
 
 namespace NPC.Core.World;
 
 /// <summary>
 /// The Breathless as NPCs meet it: who it is grabbing, and the debug overrides of its AI and of every
-/// NPC's (`ai_disable`, `ai_notarget`), owned in one place so a coroutine that saves and restores a
-/// flag cannot silently undo a command. Everything here is runtime component state: never
-/// Breathless.Enabled or BreathlessController.SetAggressive, both of which write into the game's own
-/// save file. docs/invariants.md#mod-state-never-enters-the-vanilla-save
+/// NPC's (`ai_disable`, `ai_notarget`). The overrides gate game callbacks without changing save data.
+/// docs/invariants.md#mod-state-never-enters-the-vanilla-save
 /// </summary>
 public static class NpcMonster
 {
     private static INpc? _catching;
-    private static readonly ConditionalWeakTable<BreathlessAnimator, object> Cloaked = new();
-    private static readonly object CloakedMarker = new();
-
-    internal static bool IsVisible(BreathlessAnimator animator) =>
-        animator == null || !Cloaked.TryGetValue(animator, out _);
-
-    internal static void RecordVisibility(BreathlessAnimator animator, bool visible)
-    {
-        if (visible) Cloaked.Remove(animator);
-        else Cloaked.GetValue(animator, _ => CloakedMarker);
-    }
 
     /// <summary>
     /// `ai_disable npc`: every NPC mod switches its AI off while this is set.
@@ -39,20 +26,11 @@ public static class NpcMonster
     /// </summary>
     public static bool NoTarget { get; internal set; }
 
-    /// <summary>
-    /// Something we switched off is still off, so it has to be switched back on exactly once when the
-    /// override is lifted.
-    /// </summary>
-    private static bool _huntSuppressed;
-    private static bool _idleSuppressed;
-
     internal static bool Any => NpcsDisabled || MonsterDisabled || NoTarget;
 
     /// <summary>
-    /// The monster may not target the player: what the two DetectItem prefixes and the aggressor flag
-    /// key off. NPCs are deliberately still fair game - the game's detectors never see them (no Player
-    /// component), so their catch is each mod's own and only a full `ai_disable` stops it.
-    /// A catch that borrowed the aggressor restores it only while this is false.
+    /// The monster may not target the player. NPCs have their own catch checks, governed by
+    /// <see cref="MonsterDisabled"/>.
     /// </summary>
     public static bool PlayerIgnored => MonsterDisabled || NoTarget;
 
@@ -93,46 +71,45 @@ public static class NpcMonster
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Re-asserted on every tick, because the game turns these back on by itself. Only the suppressed
-    /// state is written continuously - re-enabling every tick would fight whatever the game does with
-    /// its own monster.
+    /// Release an ongoing player reaction when a debug override takes effect.
     /// </summary>
     internal static void Apply()
     {
-        Breathless? breathless = GameManager.Instance != null ? GameManager.Instance.Breathless : null;
-        if (breathless == null) return;
+        if (!PlayerIgnored) return;
 
-        // The aggressor homes on the player every FixedUpdate with no perception gate of its own, so
-        // blinding it means switching it off. Its catch trigger is a UnityEvent that fires regardless;
-        // that is filtered in the DetectItem prefix.
-        bool hunt = PlayerIgnored;
-        BreathlessAggressor aggressor = breathless.Aggressor;
-        if (aggressor != null && (hunt || _huntSuppressed)) aggressor.enabled = !hunt;
+        try
+        {
+            Breathless? breathless = GameManager.Instance != null ? GameManager.Instance.Breathless : null;
+            if (breathless == null || !breathless.isActiveAndEnabled) return;
 
-        BreathlessController controller = breathless.Controller;
-        if (controller != null && (MonsterDisabled || _idleSuppressed)) controller.enabled = !MonsterDisabled;
+            BreathlessController controller = breathless.Controller;
+            if (controller == null || !controller.isActiveAndEnabled) return;
 
-        _huntSuppressed = hunt;
-        _idleSuppressed = MonsterDisabled;
+            BreathlessState state = controller.State;
+            if (state is BreathlessState.Pause or BreathlessState.Retreat or BreathlessState.Follow or
+                BreathlessState.Stare or BreathlessState.Flee or BreathlessState.Attack or BreathlessState.Hug)
+            {
+                controller.PrepareForCommand();
+                if (state == BreathlessState.Attack && breathless.ScreenAnimator != null)
+                {
+                    breathless.ScreenAnimator.gameObject.SetActive(false);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            FailureLog.Report(nameof(Apply), "Breathless debug override", ex);
+        }
     }
 
-    /// <summary>
-    /// A loaded save is a new scene with a new monster, so an override set for the last one is dropped
-    /// rather than carried over. The current monster is restored first, since a load can still be
-    /// refused and leave this scene running; the suppressed marks are then dropped so nothing is ever
-    /// forced on in the new one.
-    /// </summary>
     internal static void ResetOverrides()
     {
-        if (!Any && !_huntSuppressed && !_idleSuppressed) return;
+        if (!Any) return;
 
         NpcLog.Core.LogInfo("[debug] AI overrides cleared by save load (were: " + Describe() + ")");
         NpcsDisabled = false;
         MonsterDisabled = false;
         NoTarget = false;
-        Apply();
-        _huntSuppressed = false;
-        _idleSuppressed = false;
     }
 
     internal static string Describe()

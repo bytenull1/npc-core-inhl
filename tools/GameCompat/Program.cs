@@ -453,11 +453,13 @@ static int CheckPatches(ModuleDefinition module, ISet<string> misses)
     foreach (TypeDefinition type in module.GetTypes())
     {
         PatchTarget outer = Target(type.CustomAttributes, default);
-        foreach (MethodDefinition patch in type.Methods.Where(m => m.CustomAttributes.Any(IsHarmonyPatch)))
+        var patches = from method in type.Methods
+                      from target in MethodTargets(method, outer)
+                      select (method, target);
+        foreach ((MethodDefinition patch, PatchTarget target) in patches)
         {
             count++;
             string label = $"patch {type.Name}.{patch.Name}";
-            PatchTarget target = Target(patch.CustomAttributes, outer);
             if (target.Type == null || target.Name == null)
             {
                 misses.Add($"{label}: its attributes do not name a type and method, so it cannot be checked");
@@ -506,6 +508,18 @@ static int CheckPatches(ModuleDefinition module, ISet<string> misses)
 }
 
 static bool IsHarmonyPatch(CustomAttribute attribute) => attribute.AttributeType.FullName == "HarmonyLib.HarmonyPatch";
+
+static IEnumerable<PatchTarget> MethodTargets(MethodDefinition method, PatchTarget outer)
+{
+    CustomAttribute[] attributes = method.CustomAttributes.Where(IsHarmonyPatch).ToArray();
+    if (attributes.Length == 0) return [];
+
+    // HarmonyX accepts multiple complete target attributes on one patch method.
+    PatchTarget[] targets = attributes.Select(attribute => Target([attribute], default)).ToArray();
+    if (targets.All(target => target.Type != null && target.Name != null)) return targets;
+
+    return [Target(attributes, outer)];
+}
 
 static PatchTarget Target(IEnumerable<CustomAttribute> attributes, PatchTarget inherited)
 {

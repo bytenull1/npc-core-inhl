@@ -57,8 +57,7 @@ internal static class Patches
             ShipRebuild.CheckLayout();
             NavGraph.TickSave();
             CoreSidecar.Tick();
-            // The game re-enables the monster on its own schedule, so an override is re-asserted.
-            if (NpcMonster.Any) NpcMonster.Apply();
+            if (NpcMonster.PlayerIgnored) NpcMonster.Apply();
             NpcLifecare.Tick();
             NpcRegistry.KeepBodiesApart();
             NpcAirlocks.Tick();
@@ -417,77 +416,87 @@ internal static class Patches
         }
     }
 
-    [HarmonyPatch, Description("the Breathless cloak state during an NPC catch")]
-    internal static class MonsterVisibility
+    [HarmonyPatch, Description("Breathless AI and NPC catches")]
+    internal static class MonsterController
     {
-        [HarmonyPatch(typeof(BreathlessAnimator), nameof(BreathlessAnimator.SetVisibility))]
-        [HarmonyPostfix]
-        public static void BreathlessAnimator_SetVisibility_Postfix(BreathlessAnimator __instance, bool state,
-            bool __runOriginal)
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.Update))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.FixedUpdate))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.DetectObject))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.OnTriggerEnter))]
+        [HarmonyPrefix]
+        public static bool RunController(BreathlessController __instance)
         {
-            if (!__runOriginal) return;
+            if (NpcMonster.MonsterDisabled) return false;
 
             try
             {
-                NpcMonster.RecordVisibility(__instance, state);
+                var npc = NpcMonster.Catching as NpcAgent;
+                if (npc == null || !npc.IsBeingCaught || !npc.isActiveAndEnabled) return true;
+                return GameManager.Instance == null || __instance.Owner != GameManager.Instance.Breathless;
             }
             catch (Exception ex)
             {
                 Failed(ex);
+                return true;
             }
         }
     }
 
-    [HarmonyPatch, Description("the ai_notarget and ai_disable debug commands")]
+    [HarmonyPatch, Description("the Breathless player-targeting override")]
     internal static class MonsterDebug
     {
-        /// <summary>
-        /// ai_notarget: the monster's idle AI starts its chase routine from this callback, so
-        /// suppressing it is half of "it does not see me".
-        /// </summary>
         [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.PlayerEntered))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.TryAttack))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.TryHug))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.ReactToHeldItem))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.TryGift))]
+        [HarmonyPatch(typeof(BreathlessAggressor), nameof(BreathlessAggressor.FixedUpdate))]
         [HarmonyPrefix]
-        public static bool BreathlessController_PlayerEntered_Prefix()
+        public static bool TargetPlayer() => !NpcMonster.PlayerIgnored;
+
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.TryPossess))]
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.PlayerTooClose))]
+        [HarmonyPrefix]
+        public static bool SensePlayer(ref bool __result)
         {
-            try
-            {
-                return !NpcMonster.PlayerIgnored;
-            }
-            catch (Exception ex)
-            {
-                Failed(ex);
-                return true;
-            }
+            if (!NpcMonster.PlayerIgnored) return true;
+
+            __result = false;
+            return false;
         }
 
-        /// <summary>
-        /// The other half, and the one that actually kills. Both AI components grab and kill from an
-        /// ObjectDetector UnityEvent, which fires whether or not the component listening to it is
-        /// enabled. Only a player detection is suppressed: the item branch still works, and an NPC never
-        /// reaches here (it has no Player component), which is what keeps it huntable under ai_notarget.
-        /// </summary>
-        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.DetectItem))]
+        [HarmonyPatch(typeof(BreathlessHead), nameof(BreathlessHead.CanSee))]
         [HarmonyPrefix]
-        public static bool BreathlessController_DetectItem_Prefix(GameObject detectedObject)
+        public static bool SeePlayer(ref bool __result, ref Vector3 target)
         {
-            try
-            {
-                return !IgnoredTarget(detectedObject);
-            }
-            catch (Exception ex)
-            {
-                Failed(ex);
-                return true;
-            }
+            if (!NpcMonster.PlayerIgnored) return true;
+
+            __result = false;
+            target = Vector3.zero;
+            return false;
+        }
+
+        [HarmonyPatch(typeof(BreathlessController), nameof(BreathlessController.FinishAttack))]
+        [HarmonyPrefix]
+        public static bool FinishAttack(Player player, Player ___heldPlayer, ref bool ___angerCooldown)
+        {
+            // The vanilla timer still fires after PrepareForCommand releases the player.
+            if (player != null && player == ___heldPlayer && !NpcMonster.PlayerIgnored) return true;
+
+            ___angerCooldown = false;
+            return false;
         }
 
         [HarmonyPatch(typeof(BreathlessAggressor), nameof(BreathlessAggressor.DetectItem))]
         [HarmonyPrefix]
-        public static bool BreathlessAggressor_DetectItem_Prefix(GameObject detectedObject)
+        public static bool DetectScriptedTarget(GameObject detectedObject)
         {
+            if (NpcMonster.MonsterDisabled) return false;
+            if (!NpcMonster.NoTarget) return true;
+
             try
             {
-                return !IgnoredTarget(detectedObject);
+                return detectedObject == null || detectedObject.GetComponent<Player>() == null;
             }
             catch (Exception ex)
             {
@@ -495,9 +504,6 @@ internal static class Patches
                 return true;
             }
         }
-
-        private static bool IgnoredTarget(GameObject detectedObject) =>
-            NpcMonster.PlayerIgnored && detectedObject != null && detectedObject.GetComponent<Player>() != null;
     }
 
     [HarmonyPatch, Description("the lifecare terminal counting NPCs")]

@@ -10,8 +10,10 @@ Rules live in [invariants.md](invariants.md).
 ## 1. The model
 
 NPC.Core routes over hand-placed nodes (F8 editor, see [reference.md](reference.md#3-node-editor))
-and room-local ship templates. In builds with a vanilla navigation graph,
-the Breathless uses it to choose patrol destinations and find routes toward the player.
+and room-local ship templates. The Breathless uses the game's own graph for patrol and pursuit.
+NPC.Core keeps its own graph so station forks and the NPC's stair, door, and spacewalk rules
+continue to apply. Use the game's `debug` command to see its graph and the NPC.Core node editor
+to inspect the nodes used by NPC mods.
 
 Every node has an `Owner`:
 
@@ -43,11 +45,30 @@ Which side an NPC may walk on is a second question: a shut airlock door blocks r
 agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, never planned through
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)).
 
-FuelStation points use the 0.9.0 dock anchor. The game places the station object and its
-walkable interior under different scene roots. NPC.Core shifts a fork when its inherited
-points identify the old anchor. For a fork with no clear match, use
-`npc_node migrate_fuelstation` before editing only if all its points use the old anchor.
-NPC.Core backs up the graph as `nodegraph.legacy-fuelstation.json` before writing the new coordinates.
+FuelStation points are relative to the station object when docked. Some older graphs carry a
+21.25 m offset on both X and Z. NPC.Core corrects inherited points whose IDs and coordinates
+match those displaced points. It preserves individually placed points, node IDs, types, and links.
+For a wholly custom fork, use `npc_node migrate_fuelstation` only if the entire graph shows that
+offset in the editor. NPC.Core writes a `nodegraph.legacy-fuelstation.json` backup before saving
+corrected coordinates.
+
+### Stock station coverage
+
+In Isolated Inhale 0.9.1, the game uses authored station nodes for its navigation graph.
+NPC.Core routes through its bundled graph or the player's fork for each station.
+
+| Station | NPC.Core bundle | Game nodes | Spatial coverage |
+|---|---:|---:|---|
+| Shipyard | 57 | 73 | Both graphs have points near the main rooms and loft. The game's graph has three points inside the secret room's bounds, where the bundle has none. |
+| Solar | 22 | 53 | Both have points in all seven indoor room bounds. The game's graph has denser room and doorway coverage. |
+| Oxygen | 69 | 119 | Both have points in the observatory, conservatories, and connectors. Nine game stair points are within 2 m of bundled points. |
+| Fuel | 108 | 178 | Both have points near the refinery, airlocks, and backyard. The game has 137 points under FuelBackyard. NPC.Core classifies 86 points as Outdoor. |
+
+The counts come from the bundled graph and the game's serialized scene. Positions are compared in
+the docked station frame. Nearby points can sit on opposite sides of a gate or on different decks.
+Reaching an interaction target such as the Shipyard sell zone also requires a valid approach from
+the graph. Map Builder stations have their own layouts, so these stock counts cannot describe
+their coverage.
 
 ### Ship nodes follow the ship's upgrades
 

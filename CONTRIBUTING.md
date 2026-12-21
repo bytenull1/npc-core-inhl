@@ -26,6 +26,7 @@ More on logs: [docs/logging.md](docs/logging.md).
    [BepInEx 5](https://github.com/BepInEx/BepInEx/releases).
 2. Set `GameRoot` to the installation if the checkout is outside the game's `Mods/` folder.
    You can also supply [local reference DLLs](NPC.Core/lib/README.md) for a build.
+   After a game update, set `GameRoot` explicitly if you still have reference DLLs from a previous build in `lib/`.
 3. Build both the library and the preloader patcher with `dotnet build NPC.Core/NPC.Core.slnx -c Release`.
    Run the same command with `-c Debug` for the Debug build. The patcher also builds independently
    with `dotnet build EntrypointPatcher/EntrypointPatcher.csproj -c Release`.

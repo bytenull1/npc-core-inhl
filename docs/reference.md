@@ -261,16 +261,10 @@ When the console opens, each owner's commands are listed once:
 `NPC.Core commands registered (6): ai_disable, ai_notarget, debug_level, node_editor, npc_gates, npc_node`.
 A refused name is logged as a warning naming who has it.
 
-**`ai_notarget` is player-only on purpose.** Both monster AI components kill from an
-`ObjectDetector` UnityEvent that fires even when the component is disabled. So the two `DetectItem`
-prefixes suppress a `Player` detection instead, leaving item handling intact. An NPC never reaches
-those handlers ([game-model.md §1](game-model.md#1-an-npc-is-not-a-player)); its catch is its mod's
-own, which only `ai_disable` stops.
-
-**Neither override touches the save.** Both avoid `Breathless.Enabled` and `SetAggressive`, which
-write the player's save ([mod-state-never-enters-the-vanilla-save](invariants.md#mod-state-never-enters-the-vanilla-save)).
-They live in `NpcMonster` ([the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner)),
-are re-asserted every tick, and are cleared when the loaded scene starts.
+`ai_notarget` suppresses player sight, player reactions, and new scripted aggressor catches. A
+roaming Breathless already holding the player releases them. The roaming creature can still
+wander and catch eligible NPCs. `ai_disable monster` also pauses its AI and stops NPC catches.
+Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner).
 
 ---
 

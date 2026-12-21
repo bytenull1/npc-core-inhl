@@ -162,7 +162,7 @@ except, margin)` and `SellStationClearance` keep an NPC out of sell station pens
 | `NpcMonster.NpcsDisabled` | `ai_disable npc`: switch your NPC's AI off while set |
 | `NpcMonster.MonsterDisabled` | `ai_disable monster`: no catch, no fear |
 | `NpcMonster.NoTarget` | `ai_notarget`: the monster may not target the player |
-| `NpcMonster.PlayerIgnored` | `ai_notarget` or a disabled monster; a catch that borrowed the aggressor restores it only while this is false ([the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner)) |
+| `NpcMonster.PlayerIgnored` | `ai_notarget` or a disabled monster ([the-ai-overrides-have-one-owner](invariants.md#the-ai-overrides-have-one-owner)) |
 
 **The player, bodies and the terminal.**
 
@@ -261,7 +261,7 @@ Mods must not duplicate these, or two copies of the same state fight:
 - the Harmony patches on `GameManager.FixedUpdate` and `Start`,
   `ConsoleMenu.Init`, `EntryDetector.ClaimContents`, `Player.SetCurrentRoom`, `Gate.FailClose`, `Room.SetContentEnabled`,
   `SaveParser.WriteSaveFile` / `DeleteSaveFile` / `ClearSaveFiles` / `SyncSavePreviews(SaveData)`,
-  `BreathlessController.PlayerEntered` / `DetectItem`, `BreathlessAggressor.DetectItem`,
+  the Breathless controller, head and aggressor hooks used for NPC catches and AI overrides,
   `LifecareDisplay.UpdatePlayerIcon` / `UpdateLifeformsCount`, `HidingSpot.Interact`, `Docker.Undock`,
   `ShipEditor.DestroyRoomSafely` and `SpaceShip.SetContentEnabled`
   ([one-patch-per-game-hook](invariants.md#one-patch-per-game-hook)).

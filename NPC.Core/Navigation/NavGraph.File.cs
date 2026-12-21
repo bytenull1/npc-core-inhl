@@ -44,6 +44,8 @@ public static partial class NavGraph
         public int BundleVersion { get; set; }
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool FuelStationAnchorUpdated { get; set; }
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool FuelStationGraphCorrected { get; set; }
         /// <summary>
         /// User file only: owners the player has taken over. Kept explicitly so an
         /// owner can be forked and then emptied - "I want no nodes here" is not the

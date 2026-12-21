@@ -151,6 +151,8 @@ public sealed partial class NpcAgent : MonoBehaviour, INpc, INpcDoorUser, INpcLi
 
     // Monster catch sequence
     private bool catchInProgress = false;
+    private int catchAttempt;
+    private float catchUntil;
 
     // Walking into reach of an object. docs/agent.md#6-walking-into-reach
     /// <summary>
@@ -427,6 +429,11 @@ public sealed partial class NpcAgent : MonoBehaviour, INpc, INpcDoorUser, INpcLi
 
         Player? player = NpcPlayer.Pilot;
         if (player == null) return;
+
+        if (catchInProgress && (Time.time >= catchUntil || NpcMonster.MonsterDisabled || NpcMonster.NpcsDisabled))
+        {
+            FinishCatch(catchAttempt);
+        }
 
         // ai_disable, or asleep: everything off, gravity kept so it does not float.
         if (NpcMonster.NpcsDisabled || Asleep)

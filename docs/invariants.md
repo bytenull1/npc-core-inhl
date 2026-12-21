@@ -1218,23 +1218,22 @@ also repeated the same scene sweeps once per NPC.
 `NpcMonster.CatchingAnother(me)` first, calls `BeginCatch` when it starts and `EndCatch` when the catch
 ends, the NPC dies or it is destroyed.
 
-**Why.** The monster's animator follows one target at a time (`Animator.Follow`): a second catch
-would pull it off the first mid-grab. A parked NPC's catch stopped with it, so it does not hold the
-monster.
+**Why.** A catch borrows the roaming creature's animator. Starting a player interaction or a
+second NPC catch during that reach can interrupt its arm animation. Parking the NPC releases its catch.
 
-**Enforced in.** `NpcMonster`; `NpcAgent.BreathlessCheck` / `CatchRoutine` / `Die` / `OnDestroy`.
+**Enforced in.** `NpcMonster`, `NpcAgent.BreathlessCheck` / `FinishCatch`, and `Patches.MonsterController`.
 
 ### the-ai-overrides-have-one-owner
 
-**Rule.** `ai_disable` and `ai_notarget` are NPC.Core's. Their flags live in `NpcMonster` and are
-re-asserted every tick; a mod reads them (`NpcsDisabled`, `MonsterDisabled`, `PlayerIgnored`) and never
-writes the monster's component flags itself, except a catch borrowing the aggressor, which restores it
-only while `PlayerIgnored` is false. A save load clears them.
+**Rule.** `NpcMonster` owns `ai_disable` and `ai_notarget`. Game hooks and NPC mods read
+`NpcsDisabled`, `MonsterDisabled`, and `PlayerIgnored` at the point of use. A save load clears the
+flags. The game retains ownership of its component flags and saved creature state.
 
-**Why.** A coroutine that saved and restored a flag silently undid a command. Two mods each owning the
-flags would fight every tick.
+**Why.** A component flag restored by another mod or by the game can silently undo a command.
+Runtime checks keep the override effective through a catch or a state transition.
 
-**Enforced in.** `NpcMonster.Apply` / `ResetOverrides`, `CoreCommands`, `Patches.MonsterDebug`.
+**Enforced in.** `NpcMonster.Apply` / `ResetOverrides`, `CoreCommands`, `Patches.MonsterController`, and
+`Patches.MonsterDebug`.
 
 ### one-interact-owner
 

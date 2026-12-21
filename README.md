@@ -1,6 +1,6 @@
 # NPC.Core
 
-NPC.Core - a shared library for NPC mods of *Isolated Inhale* 0.9.0 (Mono, BepInEx 5). NPC.Core provides
+NPC.Core - a shared library for NPC mods of *Isolated Inhale* 0.9.1 (Mono, BepInEx 5). NPC.Core provides
 navigation for modded NPCs and coordinates the state their mods share.
 
 - **Navigation:** a hand-placed station graph, shipped ready-made, with A* for stairs, decks and

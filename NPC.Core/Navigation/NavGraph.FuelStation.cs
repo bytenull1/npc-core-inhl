@@ -9,11 +9,11 @@ public static partial class NavGraph
 {
     private const string FuelStationOwner = "FuelStation";
     private const float FuelStationAnchorShift = 21.25f;
-    private static readonly Vector3 FuelStationShift = new(FuelStationAnchorShift, 0f, FuelStationAnchorShift);
+    private static readonly Vector3 FuelStationCorrection = new(-FuelStationAnchorShift, 0f, -FuelStationAnchorShift);
 
     private static void CheckFuelStationAnchor(NodeGraphFile user, NodeGraphFile? bundle)
     {
-        if (user.FuelStationAnchorUpdated) return;
+        if (user.FuelStationGraphCorrected) return;
 
         List<NodeFile> nodes = ReadFuelStationNodes(user);
         if (nodes.Count == 0) return;
@@ -21,7 +21,8 @@ public static partial class NavGraph
         Dictionary<int, NodeFile> reference = [];
         foreach (NodeFile node in ReadFuelStationNodes(bundle)) reference.TryAdd(node.Id, node);
 
-        bool legacy = false, current = false;
+        bool recognized = false;
+        int moved = 0;
         foreach (NodeFile node in nodes)
         {
             if (!reference.TryGetValue(node.Id, out NodeFile? shipped) ||
@@ -30,27 +31,28 @@ public static partial class NavGraph
             if (Math.Abs(q[1] - p[1]) > tolerance) continue;
 
             float dx = q[0] - p[0], dz = q[2] - p[2];
-            current |= Math.Abs(dx) <= tolerance && Math.Abs(dz) <= tolerance;
-            legacy |= Math.Abs(dx - FuelStationAnchorShift) <= tolerance &&
-                      Math.Abs(dz - FuelStationAnchorShift) <= tolerance;
+            if (Math.Abs(dx) <= tolerance && Math.Abs(dz) <= tolerance)
+            {
+                recognized = true;
+            }
+            else if (Math.Abs(dx + FuelStationAnchorShift) <= tolerance &&
+                     Math.Abs(dz + FuelStationAnchorShift) <= tolerance)
+            {
+                // The old bundle's translation only applies to points inherited from that bundle.
+                // An edited fork can also contain points placed directly in the correct frame.
+                p[0] = q[0];
+                p[2] = q[2];
+                recognized = true;
+                moved++;
+            }
         }
-        _fuelStationAnchorKnown = legacy != current;
+        _fuelStationAnchorKnown = recognized;
         if (!_fuelStationAnchorKnown)
         {
-            NpcLog.Log.LogWarning("[nav] FuelStation fork has no clear coordinate version. " +
-                "If all its points were placed before 0.9.0, run 'npc_node migrate_fuelstation' before editing.");
-            return;
+            NpcLog.Log.LogWarning("[nav] FuelStation fork has no matching bundled points. " +
+                "If the whole graph is displaced by +21.25 m in X and Z, run 'npc_node migrate_fuelstation'.");
         }
-        if (!legacy) return;
-
-        foreach (NodeFile node in nodes)
-        {
-            // ReadFuelStationNodes only returns nodes with three coordinates.
-            float[] p = node.P!;
-            p[0] += FuelStationAnchorShift;
-            p[2] += FuelStationAnchorShift;
-        }
-        MarkFuelStationMigrated(nodes.Count);
+        if (moved > 0) MarkFuelStationMigrated(moved);
     }
 
     private static List<NodeFile> ReadFuelStationNodes(NodeGraphFile? data)
@@ -80,11 +82,11 @@ public static partial class NavGraph
         {
             if (node.Owner != FuelStationOwner || node.Bundled) continue;
 
-            node.LocalPos += FuelStationShift;
+            node.LocalPos += FuelStationCorrection;
             moved++;
         }
         MarkFuelStationMigrated(moved);
-        return $"Moved {moved} FuelStation nodes to the 0.9.0 anchor. Use 'npc_node save' to write the graph.";
+        return $"Moved {moved} FuelStation nodes to the docked anchor. Use 'npc_node save' to write the graph.";
     }
 
     private static void MarkFuelStationMigrated(int moved)
@@ -93,7 +95,7 @@ public static partial class NavGraph
         _needsFuelStationBackup = true;
         _dirty = true;
         _edgesDirty = true;
-        NpcLog.Log.LogInfo($"[nav] Moved {moved} FuelStation nodes to the 0.9.0 dock anchor");
+        NpcLog.Log.LogInfo($"[nav] Moved {moved} FuelStation nodes to the docked anchor");
     }
 
     private static void BackupGraph(string label)

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -67,7 +66,6 @@ public sealed partial class NpcAgent
     private readonly Dictionary<EntityId, float> roomLoadLoggedAt = [];
     private static readonly HashSet<Room> LoadedRoomSet = [];
 
-    private static readonly WaitForSeconds CatchReleaseDelay = new(1.5f);
 
     // ------------------------------------------------------------------
     // Room tracking & content loading (so rooms "load" for the NPC too)
@@ -906,6 +904,7 @@ public sealed partial class NpcAgent
 
     private void OnDisable()
     {
+        if (catchInProgress) FinishCatch(catchAttempt);
         if (tickSource != null) tickSource.OnTick.RemoveListener(AtmosphereTick);
 
         tickSource = null;
@@ -1036,101 +1035,79 @@ public sealed partial class NpcAgent
     }
 
     /// <summary>
-    /// The Breathless ignores objects without a Player component, so we detect the
-    /// catch ourselves and then reuse the monster's own grab choreography.
+    /// The game detects players. Opt-in NPCs can also be caught when the roaming Breathless
+    /// is in its lethal mood and has a clear reach.
     /// </summary>
     private void BreathlessCheck()
     {
-        if (!settings.Mortal || !settings.CanBeCaught || IsDead || catchInProgress) return;
-        // The monster is already grabbing another NPC (a parked one's catch stopped with it).
-        // docs/invariants.md#one-catch-at-a-time
-        if (NpcMonster.CatchingAnother(this)) return;
-        // Shut in a closet, it is out of reach: the walls block the monster.
-        if (brain.Sheltered) return;
-        // The NPC's catch is NPC.Core's own - the game's detectors never see it - so
-        // ai_disable has to stop it here. ai_notarget deliberately does not:
-        // it blinds the monster to the player only. docs/reference.md#2-console-commands
-        if (NpcMonster.MonsterDisabled) return;
+        if (!settings.Mortal || !settings.CanBeCaught || IsDead || catchInProgress ||
+            NpcMonster.CatchingAnother(this)) return;
 
         Breathless breathless = GameManager.Instance.Breathless;
-        if (breathless == null || !breathless.gameObject.activeInHierarchy) return;
+        if (!CanReachNpc(breathless)) return;
 
-        if ((breathless.transform.position - transform.position).sqrMagnitude < 2.89f)
+        BreathlessAnimator animator = breathless.Animator;
+        if (animator == null) return;
+
+        int attempt = ++catchAttempt;
+        catchInProgress = true;
+        catchUntil = Time.time + 4f;
+        NpcMonster.BeginCatch(this);
+
+        try
         {
-            StartCoroutine(CatchRoutine(breathless));
+            if (animator.Touch(transform, OnContact, _ => FinishCatch(attempt)))
+            {
+                hasMoveTarget = false;
+                if (NpcLog.Level >= 2) LogSource.LogInfo($"[ai] The Breathless reached for {Name}");
+            }
+            else
+            {
+                FinishCatch(attempt);
+            }
+        }
+        catch (Exception ex)
+        {
+            FinishCatch(attempt);
+            FailureLog.Report(nameof(BreathlessCheck), "Breathless NPC catch", ex);
+        }
+
+        void OnContact()
+        {
+            if (attempt != catchAttempt || !catchInProgress || IsDead || !isActiveAndEnabled) return;
+
+            try
+            {
+                if (!CanReachNpc(breathless)) return;
+
+                using NpcRegistry.ActingScope scope = NpcRegistry.Acting(this);
+                KillFromBreathless(breathless);
+            }
+            catch (Exception ex)
+            {
+                FailureLog.Report(nameof(OnContact), "Breathless NPC catch contact", ex);
+            }
         }
     }
 
-    private IEnumerator CatchRoutine(Breathless breathless)
+    private bool CanReachNpc(Breathless breathless)
     {
-        catchInProgress = true;
-        NpcMonster.BeginCatch(this);
-        // Its own source throughout: an acting scope must not outlive a yield.
-        LogSource.LogWarning($"[ai] The Breathless grabbed {Name}");
-        hasMoveTarget = false;
+        if (NpcMonster.MonsterDisabled || NpcMonster.NpcsDisabled || brain.Sheltered ||
+            breathless == null || !breathless.isActiveAndEnabled || breathless.Data == null) return false;
+        if ((breathless.transform.position - transform.position).sqrMagnitude >= 2.89f) return false;
 
-        // Remember the monster's cloaked/visible state so it can be restored after the kill.
-        bool visibilityWas = NpcMonster.IsVisible(breathless.Animator);
+        BreathlessController controller = breathless.Controller;
+        if (controller == null || !controller.isActiveAndEnabled || controller.CurrentActivity <= 0f ||
+            breathless.Behaviour != BreathlessBehaviour.Kill || controller.Busy || controller.Possessing ||
+            controller.State is BreathlessState.Sleep or BreathlessState.Attack or BreathlessState.Hug) return false;
 
-        // Stop the monster from homing in on the player while it is busy grabbing the NPC.
-        BreathlessAggressor aggressor = breathless.Aggressor;
-        bool aggressorWasEnabled = aggressor != null && aggressor.enabled;
-        if (aggressorWasEnabled && aggressor != null) aggressor.enabled = false;
+        Transform eyes = controller.raycastPoint;
+        return eyes != null && NavProbe.CanSee(eyes.position, transform.position, transform, out _);
+    }
 
-        bool killed = false;
-        void OnContact()
-        {
-            if (killed || IsDead) return;
-
-            killed = true;
-            using NpcRegistry.ActingScope scope = NpcRegistry.Acting(this);
-            KillFromBreathless(breathless);
-        }
-
-        try
-        {
-            breathless.Animator.SetVisibility(true);
-            breathless.Animator.Follow(transform);
-            breathless.MakeAngrySound();
-            breathless.PlayMovementSound();
-
-            for (int i = 0; i < 4 && !killed; i++) breathless.Animator.Touch(transform, OnContact);
-        }
-        catch (Exception ex)
-        {
-            LogSource.LogWarning($"[ai] Catch sequence failed: {ex.Message}");
-        }
-
-        float waited = 0f;
-        while (waited < 4f && !killed)
-        {
-            waited += Time.deltaTime;
-            yield return null;
-        }
-        if (!killed && !IsDead)
-        {
-            using NpcRegistry.ActingScope _ = NpcRegistry.Acting(this);
-            KillFromBreathless(breathless);
-        }
-
-        yield return CatchReleaseDelay;
-
-        try
-        {
-            breathless.Animator.Unfollow();
-            breathless.Animator.SetVisibility(visibilityWas);
-        }
-        catch (Exception ex)
-        {
-            // The Breathless may be destroyed mid-catch; the cleanup is best
-            // effort, but it must never kill the coroutine (catchInProgress
-            // is reset below and the NPC would freeze otherwise).
-            LogSource.LogWarning("[ai] Breathless release cleanup failed: " + ex.Message);
-        }
-
-        // Restore to what the debug override says, not to what the flag happened to
-        // be when the grab started - otherwise a catch silently re-arms the monster.
-        if (aggressorWasEnabled && aggressor != null && !NpcMonster.PlayerIgnored) aggressor.enabled = true;
+    private void FinishCatch(int attempt)
+    {
+        if (attempt != catchAttempt) return;
 
         catchInProgress = false;
         NpcMonster.EndCatch(this);

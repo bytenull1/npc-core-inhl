@@ -27,6 +27,8 @@ internal static class CoreCommands
         NpcConsole.Register(Owner, "npc_node", Node, "<subcommand>",
             ["add", "count", "clear", "save", "list", "remove", "delete", "link", "unlink", "type", "bundled", "unfork",
                 "migrate_fuelstation"]);
+        NpcConsole.Register(Owner, "npc_station_nav", StationNav, "[status|rebuild|inspect|rooms|components|rejected]",
+            ["status", "rebuild", "inspect", "rooms", "components", "rejected"]);
         NpcConsole.Register(Owner, "node_editor", _ =>
         {
             NodeEditor? editor = NpcCorePlugin.NodeEditor;
@@ -94,6 +96,49 @@ internal static class CoreCommands
             NpcMonster.Apply();
             NpcConsole.Print($"AI: {NpcMonster.Describe()}");
         }, "[on|off]", ["on", "off"]);
+    }
+
+    private static void StationNav(string[] args)
+    {
+        string sub = args.Length > 0 ? args[0].ToLowerInvariant() : "status";
+        SpaceStation? station = NavGraph.PreviewStation();
+        if (sub == "inspect")
+        {
+            NodeEditor? editor = NpcCorePlugin.NodeEditor;
+            if (editor == null)
+            {
+                NpcConsole.Print("Node editor unavailable");
+                return;
+            }
+            bool on = NpcConsole.Toggle(args, 1, editor.InspectPreview);
+            editor.InspectPreview = on;
+            NpcConsole.Print($"Station nav inspection overlay: {(on ? "ON" : "OFF")}");
+            return;
+        }
+
+        if (station == null)
+        {
+            NpcConsole.Print("Station auto-nav: dock at one campaign station");
+            return;
+        }
+
+        bool force = sub == "rebuild";
+        StationAutoNav.Snapshot snap = StationAutoNav.EnsureFresh(station, forceRebuild: force, forPreview: true);
+        switch (sub)
+        {
+            case "rooms":
+                NpcConsole.Print(StationAutoNav.FormatRooms(snap));
+                break;
+            case "components":
+                NpcConsole.Print(StationAutoNav.FormatComponents(snap));
+                break;
+            case "rejected":
+                NpcConsole.Print(StationAutoNav.FormatRejected(snap));
+                break;
+            default:
+                NpcConsole.Print(StationAutoNav.FormatSummary(snap, null));
+                break;
+        }
     }
 
     private static void Node(string[] args)

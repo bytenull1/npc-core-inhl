@@ -119,6 +119,7 @@ internal static class Patches
         NpcTrail.ResetScene();
         NpcMonster.ResetScene();
         NpcRegistry.ResetScene();
+        StationAutoNav.ResetScene();
         NpcEvents.RaiseWorldReset();
     }
 
@@ -311,6 +312,22 @@ internal static class Patches
             {
                 Failed(ex);
                 return true;
+            }
+        }
+
+        [HarmonyPatch(typeof(Room), nameof(Room.SetContentEnabled))]
+        [HarmonyPostfix]
+        public static void Room_SetContentEnabled_Postfix(Room __instance, bool state, bool __runOriginal)
+        {
+            if (!__runOriginal || !state) return;
+
+            try
+            {
+                StationAutoNav.NotifyRoomLoaded(__instance);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
             }
         }
     }
@@ -639,12 +656,13 @@ internal static class Patches
         /// </summary>
         [HarmonyPatch(typeof(Docker), nameof(Docker.Undock))]
         [HarmonyPostfix]
-        public static void Docker_Undock_Postfix(SpaceShip ship, List<NpcAgent>? __state, bool __runOriginal)
+        public static void Docker_Undock_Postfix(Docker __instance, SpaceShip ship, List<NpcAgent>? __state, bool __runOriginal)
         {
             if (!__runOriginal) return;
 
             try
             {
+                StationAutoNav.NotifyUndocked(__instance);
                 Undocked(ship, __state);
             }
             catch (Exception ex)

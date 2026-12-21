@@ -193,7 +193,10 @@ public static partial class NavGraph
         {
             EnsureLoaded();
             RefreshIndexedShipWaypoints();
-            return Nodes.Count + TemplateNodes.Count;
+            int count = Nodes.Count + TemplateNodes.Count;
+            if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
+                count += genSnap.StructuralNodeIndices.Count;
+            return count;
         }
     }
 
@@ -211,7 +214,10 @@ public static partial class NavGraph
 
         RefreshIndexedShipWaypoints();
         int templateIndex = index - Nodes.Count;
-        return templateIndex < TemplateNodes.Count ? TemplateNodes[templateIndex] : null;
+        if (templateIndex < TemplateNodes.Count) return TemplateNodes[templateIndex];
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
+            return GeneratedNodeAtIndex(genSnap, templateIndex - TemplateNodes.Count);
+        return null;
     }
 
     private static void RefreshIndexedShipWaypoints()
@@ -769,13 +775,32 @@ public static partial class NavGraph
     {
         EnsureEdgesFresh();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
+        if (genSnap != null && owner == genSnap.StationName)
+        {
+            if (outdoors || genSnap.UsableNodeIndices.Count == 0) return Vector3.zero;
+            int pick = genSnap.UsableNodeIndices[UnityEngine.Random.Range(0, genSnap.UsableNodeIndices.Count)];
+            return owners.WorldOf(genSnap.Nodes[pick].GraphNode);
+        }
+
         List<Node> active = [];
         foreach (Node node in RoutingNodes())
         {
+            if (genSnap != null && node.Owner == genSnap.StationName) continue;
             if (owner != null && node.Owner != owner) continue;
             if ((node.Type == NodeType.Outdoor) != outdoors || !owners.IsLive(node)) continue;
 
             active.Add(node);
+        }
+        if (genSnap != null && owner == null && !outdoors)
+        {
+            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            {
+                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                if (owners.IsLive(gn)) active.Add(gn);
+            }
         }
         return active.Count == 0 ? Vector3.zero
             : owners.WorldOf(active[UnityEngine.Random.Range(0, active.Count)]);
@@ -799,10 +824,14 @@ public static partial class NavGraph
     {
         EnsureEdgesFresh();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
         string? best = null;
         float bestDistanceSquared = maxDist * maxDist;
         foreach (Node n in RoutingNodes())
         {
+            if (genSnap != null && n.Owner == genSnap.StationName) continue;
             if (!owners.IsLive(n)) continue;
 
             float distanceSquared = (owners.WorldOf(n) - worldPos).sqrMagnitude;
@@ -810,6 +839,18 @@ public static partial class NavGraph
 
             bestDistanceSquared = distanceSquared;
             best = n.Owner;
+        }
+        if (genSnap != null)
+        {
+            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            {
+                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                if (!owners.IsLive(gn)) continue;
+                float distanceSquared = (owners.WorldOf(gn) - worldPos).sqrMagnitude;
+                if (distanceSquared >= bestDistanceSquared) continue;
+                bestDistanceSquared = distanceSquared;
+                best = gn.Owner;
+            }
         }
         return best;
     }
@@ -822,9 +863,21 @@ public static partial class NavGraph
         EnsureEdgesFresh();
         into.Clear();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
         foreach (Node n in RoutingNodes())
         {
+            if (genSnap != null && n.Owner == genSnap.StationName) continue;
             if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
+        }
+        if (genSnap != null)
+        {
+            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            {
+                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                if (owners.IsLive(gn)) into.Add(owners.WorldOf(gn));
+            }
         }
     }
 
@@ -837,11 +890,23 @@ public static partial class NavGraph
         EnsureEdgesFresh();
         into.Clear();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
         foreach (Node n in RoutingNodes())
         {
+            if (genSnap != null && n.Owner == genSnap.StationName) continue;
             if (n.Type != type) continue;
             if (owner != null && n.Owner != owner) continue;
             if (owners.IsLive(n)) into.Add(owners.WorldOf(n));
+        }
+        if (genSnap != null && (owner == null || owner == genSnap.StationName))
+        {
+            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            {
+                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                if (gn.Type == type && owners.IsLive(gn)) into.Add(owners.WorldOf(gn));
+            }
         }
     }
 
@@ -854,11 +919,17 @@ public static partial class NavGraph
         EnsureEdgesFresh();
         into.Clear();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
         foreach (Node node in RoutingNodes())
         {
+            if (genSnap != null && node.Owner == genSnap.StationName) continue;
             if (node.Type != NodeType.Outdoor && !into.Contains(node.Owner) && owners.IsLive(node))
                 into.Add(node.Owner);
         }
+        if (genSnap != null && genSnap.UsableNodeIndices.Count > 0 && !into.Contains(genSnap.StationName))
+            into.Add(genSnap.StationName);
     }
 
     /// <summary>
@@ -886,9 +957,21 @@ public static partial class NavGraph
         EnsureEdgesFresh();
         into.Clear();
         OwnerSnapshot owners = new();
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
         foreach (Node n in RoutingNodes())
         {
+            if (genSnap != null && n.Owner == genSnap.StationName) continue;
             if (owners.IsLive(n)) into.Add(new ActiveNode(n, owners.WorldOf(n)));
+        }
+        if (genSnap != null)
+        {
+            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            {
+                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                if (owners.IsLive(gn)) into.Add(new ActiveNode(gn, owners.WorldOf(gn)));
+            }
         }
     }
 
@@ -922,6 +1005,17 @@ public static partial class NavGraph
         EnsureLoaded();
         OwnerSnapshot owners = new();
         List<(int, Vector3)> result = [];
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap) && owner == genSnap.StationName)
+        {
+            EnsureEdgesFresh();
+            int baseIndex = Nodes.Count + TemplateNodes.Count;
+            for (int i = 0; i < genSnap.StructuralNodeIndices.Count; i++)
+            {
+                StationAutoNav.GeneratedNode gn = genSnap.Nodes[genSnap.StructuralNodeIndices[i]];
+                result.Add((baseIndex + i, owners.WorldOf(gn.GraphNode)));
+            }
+            return result;
+        }
         for (int i = 0; i < Nodes.Count; i++)
         {
             if (Nodes[i].Owner == owner) result.Add((i, owners.WorldOf(Nodes[i])));
@@ -1357,7 +1451,7 @@ public static partial class NavGraph
     /// a miss keeps the given point, which is already where the player stands.
     /// docs/navigation.md#2-nodes-are-not-on-the-floor
     /// </summary>
-    private const float NodeHoverHeight = 1f;
+    internal const float NodeHoverHeight = 1f;
 
     private static Vector3 FloorUnderHovered(Vector3 pos, Transform? owner)
     {
@@ -1746,10 +1840,14 @@ public static partial class NavGraph
     {
         Node? best = null;
         float bestDistanceSquared = 0.25f;
+        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
 
         // Skip inactive owners as a group without changing the tie break in authored order.
         foreach ((string owner, int start, int end) in AuthoredNodeRuns)
         {
+            if (genSnap != null && owner == genSnap.StationName) continue;
             if (!owners.TryGetActiveAuthoredTransform(owner, out Transform? ownerTransform)) continue;
 
             for (int i = start; i < end; i++)
@@ -1765,6 +1863,19 @@ public static partial class NavGraph
             if (room != null && room.gameObject.activeInHierarchy)
             {
                 Consider(node, room.TransformPoint(node.LocalPos));
+            }
+        }
+
+        if (genSnap != null)
+        {
+            for (int i = 0; i < genSnap.StructuralNodeIndices.Count; i++)
+            {
+                Node node = genSnap.Nodes[genSnap.StructuralNodeIndices[i]].GraphNode;
+                Transform? root = node.TemplateTransform;
+                if (root != null && root.gameObject.activeInHierarchy)
+                {
+                    Consider(node, root.TransformPoint(node.LocalPos));
+                }
             }
         }
         return best;
@@ -1850,6 +1961,11 @@ public static partial class NavGraph
         if (!preview) EnsureEdgesFresh();
         if (_edges == null || _edges.Count == 0) return null;
 
+        StationAutoNav.Snapshot? genSnap = !preview && TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
+            ? activeGen
+            : null;
+        if (genSnap != null) EnsureGeneratedEdges(genSnap);
+
         bool debug = NpcLog.Level >= 2;
 
         // Fresh world positions each call
@@ -1863,9 +1979,21 @@ public static partial class NavGraph
         {
             Node? n = NodeById(id);
             if (n == null || !owners.IsLive(n)) continue;
+            if (genSnap != null && n.Owner == genSnap.StationName && n.Id >= 0) continue;
 
             Vector3 w = owners.WorldOf(n);
             pathNodes[id] = (w, NodeFloorY(n, w, preview));
+        }
+        if (genSnap != null)
+        {
+            for (int i = 0; i < genSnap.StructuralNodeIndices.Count; i++)
+            {
+                StationAutoNav.GeneratedNode gn = genSnap.Nodes[genSnap.StructuralNodeIndices[i]];
+                Node n = gn.GraphNode;
+                if (!owners.IsLive(n)) continue;
+                Vector3 w = owners.WorldOf(n);
+                pathNodes[n.Id] = (w, w.y - NodeHoverHeight);
+            }
         }
 
         // `start` is already a floor point; never re-probe it.
@@ -2021,7 +2149,7 @@ public static partial class NavGraph
 
                 fellBack = true;
                 if (debug) LogSeeds();
-                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, pathNodes,
+                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, pathNodes, genSnap,
                         out int fallback, out float fallbackG))
                 {
                     break;
@@ -2077,10 +2205,20 @@ public static partial class NavGraph
                 if (minF >= bestTotal) break;
             }
 
-            if (!_edges.TryGetValue(currentId, out List<Edge> edges)) continue;
+            List<Edge>? baseEdges = null;
+            List<Edge>? genEdges = null;
+            if (currentId >= 0) _edges.TryGetValue(currentId, out baseEdges);
+            if (genSnap != null) GeneratedEdges.TryGetValue(currentId, out genEdges);
+            if (baseEdges == null && genEdges == null) continue;
 
-            foreach (Edge e in edges)
+            int baseCount = baseEdges?.Count ?? 0;
+            int totalEdges = baseCount + (genEdges?.Count ?? 0);
+            for (int ei = 0; ei < totalEdges; ei++)
             {
+                Edge e;
+                if (baseEdges != null && ei < baseCount) e = baseEdges[ei];
+                else if (genEdges != null) e = genEdges[ei - baseCount];
+                else break;
                 if (closedSet.Contains(e.To) || !pathNodes.TryGetValue(e.To, out var destination)) continue;
 
                 if (excluded != null && excluded.Contains(e.To)) continue;
@@ -2225,7 +2363,8 @@ public static partial class NavGraph
     /// Ranked by GoalCost so the fallback cannot undo the level restriction seeding just applied.
     /// </summary>
     private static bool TryFallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
-        HashSet<int>? excluded, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes, out int nearest, out float cost)
+        HashSet<int>? excluded, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes,
+        StationAutoNav.Snapshot? genSnap, out int nearest, out float cost)
     {
         bool found = false;
         nearest = 0;
@@ -2233,7 +2372,18 @@ public static partial class NavGraph
         foreach ((int id, (Vector3 position, float floorY)) in pathNodes)
         {
             Node? n = NodeById(id);
-            if (n == null || n.TemplateTransform != null || !owners.IsLive(n)) continue;
+            if (n == null || !owners.IsLive(n)) continue;
+            if (n.Id < 0)
+            {
+                // Generated station fallback: same deck, short distance, currently usable only.
+                if (genSnap == null || !IsUsableGeneratedNode(genSnap, n.Id)) continue;
+                if (Mathf.Abs(floorY - startFloorY) > SameLevelDeltaY) continue;
+                if ((position - start).sqrMagnitude > 6f * 6f) continue;
+            }
+            else if (n.TemplateTransform != null)
+            {
+                continue;
+            }
 
             if (excluded != null && excluded.Contains(id)) continue;
 
@@ -2254,7 +2404,8 @@ public static partial class NavGraph
     /// Valid after EnsureEdgesFresh: the index is rebuilt with the edge cache, and every
     /// change to the node set marks that cache dirty.
     /// </summary>
-    private static Node? NodeById(int id) => NodesById.GetValueOrDefault(id);
+    private static Node? NodeById(int id) =>
+        id < 0 ? GeneratedNodesById.GetValueOrDefault(id) : NodesById.GetValueOrDefault(id);
 
     /// <summary>
     /// Endpoint check, for the short clear goal and the finish leg: a climb cap, a thin line of sight,

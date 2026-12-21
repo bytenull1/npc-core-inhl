@@ -251,6 +251,7 @@ Registered in `CoreCommands.cs` through `NpcConsole`, which every NPC mod shares
 | Command | Arguments | Does |
 |---|---|---|
 | `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>` (alias `delete`), `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | edits the nav graph ([navigation.md](navigation.md#1-the-model)) |
+| `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | inspects or rebuilds the generated Map Builder station graph ([navigation.md](navigation.md#map-builder-navigation-preview)) |
 | `npc_gates` | - | every gate and the doorway carve-out it was given ([probes.md](probes.md#the-audit)) |
 | `node_editor` | - | toggles the editor (§3) |
 | `debug_level` | `<0-3>` | log verbosity of every NPC mod ([logging.md](logging.md#1-levels)) |
@@ -258,7 +259,7 @@ Registered in `CoreCommands.cs` through `NpcConsole`, which every NPC mod shares
 | `ai_notarget` | `[on\|off]` | the Breathless ignores the **player** only; NPCs stay fair game |
 
 When the console opens, each owner's commands are listed once:
-`NPC.Core commands registered (6): ai_disable, ai_notarget, debug_level, node_editor, npc_gates, npc_node`.
+`NPC.Core commands registered (7): ai_disable, ai_notarget, debug_level, node_editor, npc_gates, npc_node, npc_station_nav`.
 A refused name is logged as a warning naming who has it.
 
 `ai_notarget` suppresses player sight, player reactions, and new scripted aggressor catches. A
@@ -273,6 +274,10 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
 **P** toggles the [Map Builder navigation preview](navigation.md#map-builder-navigation-preview).
+**I** (`EditorInspectKey` in `NodeEditor`) toggles inspection of unreachable nodes and rejected
+crossings, showing the nearest rejection reason within 3 m in the panel. Preview colours: violet
+usable, amber door-gated, teal/cyan ramp, magenta stair, light green dock entry, cyan door link,
+red blocked door link, dark red unreachable/rejected (inspect mode), lime active NPC route.
 
 Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
 count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.

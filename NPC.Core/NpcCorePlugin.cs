@@ -45,6 +45,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorTypeKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorSaveKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorPreviewKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigEditorInspectKey;
 
     /// <summary>
     /// Whether owners the player never edited come from the graph shipped in this DLL.
@@ -124,6 +125,8 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "off-level, from right at its foot or head.");
         ConfigEditorPreviewKey = Config.Bind("NodeEditor", "EditorPreviewKey", new KeyboardShortcut(KeyCode.P),
             "Toggle the read-only navigation preview for a docked Map Builder campaign placement.");
+        ConfigEditorInspectKey = Config.Bind("NodeEditor", "EditorInspectKey", new KeyboardShortcut(KeyCode.I),
+            "Toggle inspection of unreachable nodes and rejected crossings in the Map Builder navigation preview.");
         ConfigEditorSaveKey = Config.Bind("NodeEditor", "EditorSaveKey", new KeyboardShortcut(KeyCode.F6),
             "Saves the node graph. Never bind this to F5: that key is the game's own QuickSave.");
 

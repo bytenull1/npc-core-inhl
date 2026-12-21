@@ -62,6 +62,7 @@ public sealed class StairLayoutTests
     [InlineData("stock.floor.slope-bay", true)]
     [InlineData("stock.hull.dock-block", true)]
     [InlineData("original:floor/BlockFloorSlope[0]", true)]
+    [InlineData("original:Airlocks[0]/BlockAirlock[0]", true)]
     [InlineData("stock.ceiling.slope", false)]
     [InlineData("shipyard.door.gate", false)]
     public void SelectsWalkingSurfaces(string asset, bool expected) =>

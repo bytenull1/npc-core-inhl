@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using BepInEx.Configuration;
+using NPC.Core.Agents;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
@@ -24,8 +25,19 @@ internal sealed partial class NodeEditor : MonoBehaviour
     private float lastDeleteTime = 0f;
     private float visUpdateTimer = 0f;
     private bool previewEnabled;
+    private bool inspectPreview;
     private CampaignPreview? preview;
     private bool showConnections = false;
+
+    internal bool InspectPreview
+    {
+        get => inspectPreview;
+        set
+        {
+            inspectPreview = value;
+            visUpdateTimer = 0f;
+        }
+    }
 
     // Cached node positions (refreshed each frame while editor is active)
     private List<Vector3>? cachedNodes = null;
@@ -187,6 +199,11 @@ internal sealed partial class NodeEditor : MonoBehaviour
         {
             previewEnabled = !previewEnabled;
             if (!previewEnabled) preview = null;
+            visUpdateTimer = 0f;
+        }
+        if (previewEnabled && KeyDown(NpcCorePlugin.ConfigEditorInspectKey))
+        {
+            inspectPreview = !inspectPreview;
             visUpdateTimer = 0f;
         }
         visUpdateTimer -= Time.unscaledDeltaTime;
@@ -370,31 +387,120 @@ internal sealed partial class NodeEditor : MonoBehaviour
     {
         try
         {
+            NpcAgent? agent = NearestAgent();
             preview ??= new CampaignPreview();
-            bool accepted = preview.Compare();
+            preview.Compare(agent);
             shipSummary += "\n" + preview.Summary;
+            StationAutoNav.Snapshot? snap = preview.Snapshot;
+            if (snap == null || !snap.Available || snap.Station == null) return;
+
+            Transform st = snap.Station.transform;
             Vector3 lift = Vector3.up * 0.35f;
+            float maxNodeSqr = MaxDrawnNodePlayerDist * MaxDrawnNodePlayerDist;
+            float maxEdgeSqr = MaxDrawnEdgePlayerDist * MaxDrawnEdgePlayerDist;
             Color violet = new(0.65f, 0.25f, 1f);
-            foreach (var surface in preview.Surfaces)
-                DrawCross(ref markers, surface.Feet + lift, 0.09f, surface.Ramp ? Color.cyan : violet);
-            foreach (var link in preview.Links)
+            Color amber = new(1f, 0.65f, 0.15f);
+            Color rampColor = new(0.1f, 0.85f, 0.95f);
+            Color stairColor = new(1f, 0.35f, 0.85f);
+            Color dockColor = new(0.7f, 1f, 0.7f);
+            Color unreachColor = new(0.45f, 0.25f, 0.25f);
+            Color rejectColor = new(0.6f, 0.15f, 0.15f);
+            Color activeRouteColor = new(0.55f, 1f, 0.25f);
+
+            for (int i = 0; i < snap.Nodes.Count; i++)
             {
-                Color tint = link.Blocked ? Color.red : link.Door ? Color.cyan : violet;
-                DrawLine(connVisLines, lines++, ConnectionWidth, tint,
-                    preview.Surfaces[link.A].Feet + lift, preview.Surfaces[link.B].Feet + lift);
+                StationAutoNav.GeneratedNode node = snap.Nodes[i];
+                StationNavLayout.ReachState state = i < snap.Reach.States.Length
+                    ? snap.Reach.States[i]
+                    : StationNavLayout.ReachState.Unreachable;
+                if (state == StationNavLayout.ReachState.Unreachable && !inspectPreview) continue;
+
+                Vector3 world = st.TransformPoint(node.LocalFeet) + lift;
+                if ((world - lastPlayerPos).sqrMagnitude > maxNodeSqr) continue;
+
+                Color color = state == StationNavLayout.ReachState.Unreachable ? unreachColor
+                    : state == StationNavLayout.ReachState.DoorGated ? amber
+                    : node.Kind == StationAutoNav.NodeKind.DockEntry ? dockColor
+                    : node.Kind == StationAutoNav.NodeKind.Stair ? stairColor
+                    : node.Kind == StationAutoNav.NodeKind.Ramp ? rampColor
+                    : violet;
+                float size = node.Kind is StationAutoNav.NodeKind.DockEntry or StationAutoNav.NodeKind.Stair ? 0.16f : 0.09f;
+                DrawCross(ref markers, world, size, color);
             }
-            preview.Surfaces.Clear();
-            preview.Links.Clear();
-            Color color = accepted ? violet : Color.red;
-            Vector3? previous = null;
-            foreach (var point in preview.Points)
+
+            for (int i = 0; i < snap.Links.Count; i++)
             {
-                Vector3 marker = point.Feet + Vector3.up;
-                DrawCross(ref markers, marker, 0.18f, color);
-                if (previous is { } start) DrawLine(connVisLines, lines++, ConnectionWidth, color, start, marker);
-                previous = marker;
+                StationAutoNav.GeneratedLink link = snap.Links[i];
+                StationNavLayout.ReachState stateA = link.A < snap.Reach.States.Length
+                    ? snap.Reach.States[link.A]
+                    : StationNavLayout.ReachState.Unreachable;
+                StationNavLayout.ReachState stateB = link.B < snap.Reach.States.Length
+                    ? snap.Reach.States[link.B]
+                    : StationNavLayout.ReachState.Unreachable;
+                if (stateA == StationNavLayout.ReachState.Unreachable &&
+                    stateB == StationNavLayout.ReachState.Unreachable &&
+                    !inspectPreview)
+                {
+                    continue;
+                }
+
+                Vector3 worldA = st.TransformPoint(snap.Nodes[link.A].LocalFeet) + lift;
+                Vector3 worldB = st.TransformPoint(snap.Nodes[link.B].LocalFeet) + lift;
+                if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
+                    (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+                {
+                    continue;
+                }
+
+                Color tint = link.Blocked ? Color.red
+                    : link.IsDoor ? Color.cyan
+                    : link.IsStair ? stairColor
+                    : link.IsRamp ? rampColor
+                    : stateA == StationNavLayout.ReachState.Unreachable || stateB == StationNavLayout.ReachState.Unreachable
+                        ? unreachColor
+                        : stateA == StationNavLayout.ReachState.DoorGated || stateB == StationNavLayout.ReachState.DoorGated
+                            ? amber
+                            : violet;
+                DrawLine(connVisLines, lines++, ConnectionWidth, tint, worldA, worldB);
             }
-            preview.Points.Clear();
+
+            if (inspectPreview)
+            {
+                string? nearestReject = null;
+                float bestRejectSqr = 3f * 3f;
+                for (int i = 0; i < snap.Rejected.Count; i++)
+                {
+                    StationAutoNav.RejectedCrossing rej = snap.Rejected[i];
+                    Vector3 worldA = st.TransformPoint(rej.LocalA) + lift;
+                    Vector3 worldB = st.TransformPoint(rej.LocalB) + lift;
+                    if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
+                        (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+                    {
+                        continue;
+                    }
+                    DrawLine(connVisLines, lines++, ConnectionWidth * 0.8f, rejectColor, worldA, worldB);
+                    Vector3 mid = (worldA + worldB) * 0.5f;
+                    float distSqr = (mid - lastPlayerPos).sqrMagnitude;
+                    if (distSqr < bestRejectSqr)
+                    {
+                        bestRejectSqr = distSqr;
+                        nearestReject = rej.Reason;
+                    }
+                }
+                if (nearestReject != null) shipSummary += "\nNearest rejected: " + nearestReject;
+            }
+
+            // Draw nearest active NPC's current route on top so the live path is unmistakable.
+            if (agent != null && agent.Plan is { Count: > 0 } plan)
+            {
+                int startIdx = Mathf.Clamp(agent.PlanIndex, 0, plan.Count - 1);
+                for (int i = startIdx; i < plan.Count - 1; i++)
+                {
+                    Vector3 a = plan[i] + Vector3.up * 0.15f;
+                    Vector3 b = plan[i + 1] + Vector3.up * 0.15f;
+                    DrawLine(connVisLines, lines++, ConnectionWidth * 1.6f, activeRouteColor, a, b);
+                }
+            }
         }
         catch (System.Exception error)
         {
@@ -445,7 +551,9 @@ internal sealed partial class NodeEditor : MonoBehaviour
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorTypeKey)).Append(": Node type ground/stair/outdoor")
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorSaveKey)).Append(": Save nodes")
             .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Map Builder navigation ")
-            .Append(previewEnabled ? "[ON]" : "[OFF]");
+            .Append(previewEnabled ? "[ON]" : "[OFF]")
+            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorInspectKey)).Append(": Inspect rejected/unreachable ")
+            .Append(inspectPreview ? "[ON]" : "[OFF]");
 
         float boxW = Mathf.Min(490f, Screen.width - 20f);
         const float y = 10f;

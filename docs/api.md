@@ -97,6 +97,7 @@ The shared walkable network combines authored nodes and generated ship waypoints
 | Member | Use |
 |---|---|
 | `NavGraph.FindPath(start, goal, cameFrom?, avoidEntry?)` | a `NavPath`, or null. `start` is the floor under your NPC, never its body ([the-start-point-is-already-a-floor](invariants.md#the-start-point-is-already-a-floor)) |
+| `NavGraph.InvalidateGeneratedStation(reason?)` | drops the cached generated station snapshot and raises its revision so the next read rebuilds (used when toggling opt-in routing or after external geometry changes) |
 | `NavGraph.LastPathBlockedByDoor` | the last search failed on a door no NPC can open: wait, do not wander |
 | `NavGraph.CanReachEntry(start, waypoint)` | the one entry predicate; re-check a plan with it ([one-entry-predicate](invariants.md#one-entry-predicate)) |
 | `NavGraph.WaypointIsOnAReachableDeck` | whether an old plan is still worth walking |
@@ -234,7 +235,8 @@ where to go. Register the agent, not the brain. The whole contract: [agent.md](a
 |---|---|
 | `NpcIdentity(ModName, Name, Number)` | who it is; `Number` staggers its work and settles who steps aside |
 | `NpcBody` | the ragdoll, animated model, item blocker and step sounds |
-| `NpcAgentSettings` | what it may do, read live: speed, doors, space, mortality, suit, corpse, lifecare, debug lines |
+| `NpcAgentSettings` | what it may do, read live: speed, doors, space, mortality, suit, corpse, lifecare, debug lines, and opt-in `UseGeneratedStationNavigation` (default `false`) |
+| `NpcAgent.NavigationSource` | describes the active navigation source for the agent (authored/bundled, player fork, generated station, or why generated routing is unavailable) |
 | `INpcBrain` | the hooks the agent calls ([agent.md §3](agent.md#3-the-brain)) |
 | `NpcActivity`, `NpcRecovery` | the kind of walk, for stall recovery ([agent.md §4](agent.md#4-recovery)) |
 | `NpcAgent.Pursue`, `Wander`, `Stay`, `HeadAlongPlan`, `SimpleAdvance` | the walks ([agent.md §5](agent.md#5-walks)) |

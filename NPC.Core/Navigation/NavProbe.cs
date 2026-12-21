@@ -659,6 +659,15 @@ public static class NavProbe
         }
     }
 
+    internal static float GateClearHalfWidth(Gate gate)
+    {
+        if (gate == null) return 0.5625f;
+        EnsureGates();
+        return GateOpenings.TryGetValue(gate.GetEntityId(), out GateOpening opening)
+            ? opening.ClearHalfWidth
+            : 0.5625f;
+    }
+
     /// <summary>
     /// Forces the next EnsureGates() call to rescan the scene. The 5 s TTL alone
     /// can serve a stale gate list across a scene load or dock/undock, so

@@ -29,7 +29,9 @@ internal static class StairLayout
         Classify(asset) == Kind.Floor || asset.StartsWith("stock.floor.", StringComparison.Ordinal) ||
         asset.StartsWith("shipyard.floor.", StringComparison.Ordinal) ||
         asset.StartsWith("stock.hull.dock-", StringComparison.Ordinal) ||
-        asset.StartsWith("original:", StringComparison.Ordinal) && asset.Contains("/BlockFloorSlope", StringComparison.Ordinal);
+        asset.StartsWith("original:", StringComparison.Ordinal) &&
+        (asset.Contains("/BlockFloorSlope", StringComparison.Ordinal) ||
+         asset.Contains("/BlockAirlock", StringComparison.Ordinal));
 
     internal static bool Adjacent(Vector3 a, Vector3 b, bool ramp)
     {

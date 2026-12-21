@@ -691,12 +691,27 @@ new target and walked back down.
 
 ### preview-ownership
 
-**Rule.** A campaign preview may read the current placement and compare plans. Its points,
-links and blocked results stay outside graph storage, search caches, NPC plans and autosave.
-Discard them on refresh or close. A player fork keeps routing priority while the preview is visible.
+**Rule.** The generated Map Builder station snapshot (`StationAutoNav`) lives in memory outside
+saved graph storage and autosave. Generated node IDs are negative and temporary; they never enter
+`nodegraph.json`, bundled graphs, or player forks. Preview (**F8 → P**) stays read-only and leaves
+NPC routing on authored/bundled graphs unless an agent explicitly opts in via
+`NpcAgentSettings.UseGeneratedStationNavigation` (default `false`). When enabled, preview and
+routing read the exact same snapshot so drawn links match walkable links.
 
 **Why.** Two placements can share every module ID. A saved fork can also outlive a placement.
-Reusing preview state could connect the wrong decks or overwrite a player's route.
+Reusing saved IDs or leaking preview state into `nodegraph.json` could connect the wrong decks or
+overwrite a player's route.
+
+### room-streaming-inactive-colliders
+
+**Rule.** When generating navigation for a station whose rooms are content-culled, solid colliders
+under each culled room's `ContentParent` must be indexed provisionally before sampling and link
+validation, and rooms measured while live keep their live nodes when unloaded. Never treat culled
+room furniture as open floor or discard live-measured nodes on room unload.
+
+**Why.** `CampaignStation.LateUpdate` disables `ContentParent` for rooms without the player.
+Sampling without inactive colliders drops nodes inside beds, lockers, desks and containers;
+re-sampling an unloaded room without retaining live nodes destabilizes the graph across streaming.
 
 ### a-ship-node-rides-its-room
 

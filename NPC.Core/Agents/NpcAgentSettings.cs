@@ -77,6 +77,12 @@ public class NpcAgentSettings
     public virtual bool ShowOnLifecare => true;
 
     /// <summary>
+    /// Opt-in experimental automatic navigation on docked Map Builder campaign stations.
+    /// Off by default; never modifies saved player graphs or stock stations.
+    /// </summary>
+    public virtual bool UseGeneratedStationNavigation => false;
+
+    /// <summary>
     /// Draws its target, plan and probes in the world, and allows the level-3 obstacle report.
     /// </summary>
     public virtual bool DebugVisuals => false;

@@ -147,23 +147,68 @@ docking corridor a frame spike.
 
 ### Map Builder navigation preview
 
-Dock at a Map Builder campaign station, open the node editor with **F8** and press **P**.
-Press **P** again to remove the overlay immediately. Closing the editor resets the toggle.
-The feature starts off and requires Map Builder API 1.1. It also works over a player fork.
-The fork remains the source for NPC routing. Preview points and links cannot be selected
-or saved. The usual editing keys still edit the active graph.
+`StationAutoNav` (`Navigation/StationAutoNav.cs`, `StationAutoNav.Generate.cs`,
+`StationAutoNav.InactiveColliders.cs`) and `StationNavLayout` (`Navigation/StationNavLayout.cs`)
+build one cached, station-local navigation snapshot for the docked Map Builder campaign station.
+The **F8 → P** preview and opt-in generated routing read the exact same snapshot, so what is drawn
+always matches what an NPC can walk.
 
-Violet crosses and lines show sampled walking surfaces and clear connections in rooms,
-corridors and dock interiors. Cyan crosses mark ramps. Cyan links cross linked doors.
-Red door links failed access or clearance checks. A closed door can qualify if the
-walker may open it. The preview never opens doors or changes room loading.
+Dock at a Map Builder campaign station, open the node editor with **F8** and press **P** to toggle
+the preview. Press **I** (`EditorInspectKey`) to toggle inspection of unreachable nodes and rejected
+crossings (the panel prints the nearest rejection reason within 3 m). Press **P** again to hide the
+overlay; closing the editor resets the toggle. Preview starts off, requires Map Builder API 1.1,
+and leaves authored graphs and player forks untouched. Use `npc_station_nav
+[status|rebuild|inspect|rooms|components|rejected]` from the console to inspect or force a rebuild
+without keeping the editor open.
 
-Each floor group is a connected set of samples, including single isolated points.
-The room count reports rooms containing a point. It does not guarantee a route between
-all rooms. The editor samples stock floor tiles, including scaled tiles, and original
-floor modules. It checks actual support and body clearance between neighbouring points.
-Furniture, missing geometry, unsupported custom floors or narrow gaps between samples
-can split a group. The overlay stops at the station and does not cross to the ship.
+Violet crosses and lines mark usable nodes and links. Amber marks door-gated nodes and links
+behind currently closed/locked doors. Teal/cyan crosses and lines mark ramps; magenta marks stair
+flights; light green marks dock entries. Cyan links cross passable doors and red links failed door
+access or clearance checks. Lime draws the nearest active NPC's current route. In inspect mode, dark
+red marks unreachable nodes and rejected crossings.
+
+#### Generation and room streaming
+
+1. **Multi-offset sampling:** each floor module tests candidate offsets from `StationNavLayout.TileOffsets`
+   (centre, inner cardinals, edge midpoints, inner diagonals) and keeps the best clear walkable
+   point when the centre is obstructed by furniture or props.
+2. **Explicit approaches:** ramps emit uphill/downhill approach and landing points using the slope
+   normal's rise; doors emit bidirectional threshold approaches sized to `GateClearHalfWidth`.
+   `BlockAirlock` modules are included in `StairLayout.IsSurface` so airlock dock tunnels link
+   correctly.
+3. **Room-streaming accuracy:** structural modules remain active, while room furniture/storage/props
+   live under `room.ContentParent`, which the game disables when a room is culled. `InactiveRoomColliders`
+   indexes solid colliders (`Box`, `Sphere`, `Capsule`, and mesh bounds as OBBs) in 2 m buckets for
+   culled rooms not yet measured live. When a room loads (`Room.SetContentEnabled(true)`), it is
+   flagged for live refinement and retains its live nodes when unloaded again
+   ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
+4. **Bidirectional validation:** every link is validated in both directions using the walker's
+   capsule, headroom, slope limit, step height, floor continuity (interpolating `expectedY` along
+   ramps so buried flat floors underneath do not trap the probe), and door permissions.
+5. **Corner refinement and pruning:** disconnected nodes within short range try L-turn and shifted
+   midpoint bridge candidates before `FindRedundantNodes` merges redundant interior nodes (degree
+   4+, 3-hop detour ratio ≤ 1.45), preserving pinned, door, ramp, stair, bridge, dead-end, and
+   sole-room nodes.
+6. **Dock-rooted dual BFS reachability:** `ClassifyReachability` runs one structural BFS and one
+   live-accessible BFS from verified dock entries (never picking the largest component). Nodes are
+   `Usable`, `DoorGated` (behind a closed/locked door), or `Unreachable` (e.g. exterior bays behind
+   barriers). Only `Usable` nodes are picked for wandering and fallback entry.
+
+The snapshot caches until invalidated by station change, placement change, save switch, undock
+(`Docker.Undock`), scene reset, feature disable, or explicit `NavGraph.InvalidateGeneratedStation`.
+Between rebuilds, `RefreshDynamicDoors` updates door access states in place without re-sampling
+geometry.
+
+#### Opt-in generated routing
+
+Agents opt in individually via `NpcAgentSettings.UseGeneratedStationNavigation` (default `false`).
+When enabled on a docked Map Builder campaign station, `NavGraph.GeneratedStation.cs` serves the
+snapshot with negative temporary node IDs (`-1, -2, ...`) and bridges the ship airlock chamber to
+the station's verified dock entries. Authored nodes, manual links, forked owners, and
+`nodegraph.json` are never mutated, replaced, or unforked. Disabling the flag immediately reverts
+routing to the original graph. `NpcAgent.NavigationSource` reports the active source or why
+generated routing is unavailable. `Pursue` refuses unsafe direct beelines when generated routing is
+active on the current station.
 
 #### Stair comparison
 
@@ -182,9 +227,31 @@ face, body clearance and linked door frames. An unlocked door the walker can ope
 still require a wait. Angled crossings, airlocks, multiple staircases and missing or
 ambiguous support are outside the preview. There is no shortcut, detour or partial fallback.
 
-Each editor refresh reads the placed snapshot again. Module IDs and landing roles belong
-to that save and placement only. Draft undo and redo affect the workspace. A campaign
-placement keeps its own snapshot until replaced. See [preview ownership](invariants.md#preview-ownership).
+Each snapshot belongs to that save and placement only. Draft undo and redo affect the workspace.
+A campaign placement keeps its own snapshot until replaced or invalidated. See
+[preview ownership](invariants.md#preview-ownership).
+
+#### Before replacing manually authored graphs
+
+Generated routing remains experimental and opt-in. Manual navigation, the node editor, stock
+graphs, and player forks stay intact. Before automatic generation could replace manually authored
+graphs (including on stock stations), it would still need:
+
+- **Non-Map-Builder geometry discovery:** replace the Map Builder module visitor with a general
+  mesh/collider floor discovery pass that works on stock stations and arbitrary custom layouts.
+- **General stair and multi-deck coverage:** support staircases beyond the current 5-flight layout,
+  including angled flights, multi-stair stations, and exterior/EVA routes (FuelStation backyard).
+- **Exact mesh clearance in culled rooms:** `InactiveRoomColliders` currently uses OBBs around
+  mesh bounds, which can provisionally block tight ramps or doorways until a room loads live.
+- **Pathfinding cost parity:** `FindPath` over ~280 generated nodes takes more time than over a
+  small manual graph; spatial seeding or hierarchical/region routing may be needed for multi-NPC
+  frames.
+- **Interaction reach parity:** full verification across every errand (sell pens, resource loaders,
+  trash bins, airlock cycles, hiding spots, hiding behind locked/pin-code doors) and stock station
+  secret-room rules.
+- **Long-term physical playtest validation:** sustained multi-NPC runs with real door cycles,
+  save/reload, undock/redock, room streaming, and rendered UI checks across every stock station
+  and representative Map Builder stations.
 
 ## 2. Nodes are not on the floor
 

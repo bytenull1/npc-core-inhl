@@ -70,6 +70,10 @@ Reaching an interaction target such as the Shipyard sell zone also requires a va
 the graph. Map Builder stations have their own layouts, so these stock counts cannot describe
 their coverage.
 
+NPCs must stay out of Shipyard's secret room while its door is locked. Any use of its three
+game waypoints must preserve the locked-door rule for route entry, graph links, and direct
+approaches. See [locked-doors-block-edges](invariants.md#locked-doors-block-edges).
+
 ### Ship nodes follow the ship's upgrades
 
 The ship editor can sell, place and flip rooms and swap wall schemes

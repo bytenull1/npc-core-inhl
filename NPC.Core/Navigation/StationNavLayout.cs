@@ -24,6 +24,10 @@ internal static class StationNavLayout
     internal const float RampApproachOffset = Tile * 0.5f + 0.30f;
     internal const float RampLateralFallback = 0.28f;
     internal const float CornerMidShift = 0.40f;
+    internal const float MinBridgeClearDist = 0.45f;
+    internal const float NearMergeDist = 0.45f;
+    internal const float ShallowTurnMinCos = 0.707f; // <= 45 deg turn deflection (>= 135 deg interior)
+    internal const float MaxShallowJogOffset = 0.45f;
 
     /// <summary>
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
@@ -138,17 +142,21 @@ internal static class StationNavLayout
         Vector3 perp = new(-down.z, 0f, down.x);
         float sin = MathF.Sqrt(MathF.Max(0f, 1f - normal.y * normal.y));
         float halfRise = Math.Clamp((Tile * 0.5f) * sin / MathF.Max(normal.y, 0.25f), 0.15f, Tile);
-        Vector3 lowCenter = center + down * RampApproachOffset - new Vector3(0f, halfRise, 0f);
-        Vector3 highCenter = center - down * RampApproachOffset + new Vector3(0f, halfRise, 0f);
+        Vector3 lowCenter = center + down * Tile - new Vector3(0f, halfRise, 0f);
+        Vector3 highCenter = center - down * Tile + new Vector3(0f, halfRise, 0f);
+        Vector3 lowNear = center + down * RampApproachOffset - new Vector3(0f, halfRise, 0f);
+        Vector3 highNear = center - down * RampApproachOffset + new Vector3(0f, halfRise, 0f);
 
         lower.Add(lowCenter);
-        lower.Add(lowCenter + perp * RampLateralFallback);
-        lower.Add(lowCenter - perp * RampLateralFallback);
+        lower.Add(lowNear);
+        lower.Add(lowNear + perp * RampLateralFallback);
+        lower.Add(lowNear - perp * RampLateralFallback);
         lower.Add(center + down * (RampApproachOffset + 0.35f) - new Vector3(0f, halfRise, 0f));
 
         upper.Add(highCenter);
-        upper.Add(highCenter + perp * RampLateralFallback);
-        upper.Add(highCenter - perp * RampLateralFallback);
+        upper.Add(highNear);
+        upper.Add(highNear + perp * RampLateralFallback);
+        upper.Add(highNear - perp * RampLateralFallback);
         upper.Add(center - down * (RampApproachOffset + 0.35f) + new Vector3(0f, halfRise, 0f));
     }
 
@@ -410,5 +418,70 @@ internal static class StationNavLayout
         return MathF.Abs(run.x) >= MathF.Abs(run.z)
             ? MathF.Abs(first.z) <= AxisTolerance && MathF.Abs(last.z) <= AxisTolerance
             : MathF.Abs(first.x) <= AxisTolerance && MathF.Abs(last.x) <= AxisTolerance;
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="middle"/> is a shallow turn or small lateral jog along
+    /// a flat segment from <paramref name="a"/> to <paramref name="b"/> that can be replaced by
+    /// a verified direct edge without cutting a genuine 90-degree corner.
+    /// </summary>
+    internal static bool CanCollapseShallowTurn(Vector3 a, Vector3 middle, Vector3 b)
+    {
+        Vector3 run = b - a;
+        Vector3 first = middle - a;
+        Vector3 last = b - middle;
+        if (MathF.Abs(first.y) > AxisTolerance || MathF.Abs(last.y) > AxisTolerance) return false;
+        run.y = 0f;
+        first.y = 0f;
+        last.y = 0f;
+        float runSqr = run.sqrMagnitude;
+        float firstSqr = first.sqrMagnitude;
+        float lastSqr = last.sqrMagnitude;
+        if (runSqr < 0.01f || runSqr > MaxMergedLength * MaxMergedLength || firstSqr < 1e-6f || lastSqr < 1e-6f)
+            return false;
+
+        float dot = Vector3.Dot(first, last);
+        if (dot > 0f)
+        {
+            float cosTurn = dot / MathF.Sqrt(firstSqr * lastSqr);
+            if (cosTurn >= ShallowTurnMinCos) return true;
+        }
+
+        // Also collapse a short sideways jog whose perpendicular deviation from A->B is small,
+        // as long as the middle point projects strictly between A and B.
+        if (Vector3.Dot(first, run) <= 0f || Vector3.Dot(last, run) <= 0f) return false;
+        float runLen = MathF.Sqrt(runSqr);
+        float cross = MathF.Abs(run.x * first.z - run.z * first.x);
+        float perpDist = cross / runLen;
+        return perpDist <= MaxShallowJogOffset && MathF.Min(firstSqr, lastSqr) <= 0.55f * 0.55f;
+    }
+
+    /// <summary>
+    /// Returns the maximum acceptable existing graph distance between two same-room flat points
+    /// before adding a direct link or bridge. Returns 0 when the pair is not eligible for local
+    /// detour repair (disconnected components are always eligible separately).
+    /// </summary>
+    internal static float LocalDetourBudget(Vector3 a, Vector3 b, bool cardinal, bool forCornerBridge = false)
+    {
+        Vector3 delta = b - a;
+        if (MathF.Abs(delta.y) > MaxFlatDeltaY) return 0f;
+        float dx = MathF.Abs(delta.x);
+        float dz = MathF.Abs(delta.z);
+        float straight = MathF.Sqrt(dx * dx + dz * dz);
+        if (straight < 0.10f || straight > MaxBridgeDist + AxisTolerance) return 0f;
+
+        if (cardinal) return straight * 1.25f + 0.25f;
+
+        float minAxis = MathF.Min(dx, dz);
+        if (minAxis <= Tile * 0.36f) return straight * 1.30f + 0.20f;
+
+        // Keep open cardinal squares (ratio sqrt(2) = 1.414) and mild L-turns diagonal-free;
+        // only add a short angled shortcut when the existing local path is a real detour.
+        if (straight <= MaxFlatNeighborDist + AxisTolerance) return straight * 1.65f;
+
+        // For right-angle corner bridges (not direct diagonals), allow repairing large
+        // multi-meter detours around container rows or furniture corners up to MaxBridgeDist.
+        if (forCornerBridge) return straight * 2.2f + Tile;
+        return 0f;
     }
 }

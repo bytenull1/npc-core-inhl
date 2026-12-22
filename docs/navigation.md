@@ -170,24 +170,29 @@ red marks unreachable nodes and rejected crossings.
 #### Generation and room streaming
 
 1. **Tile centres.** A clear centre stays in place even when its clearance is tight. Blocked
-   centres try cardinal and diagonal offsets inside the tile. Modules use a stable ID order.
-2. **Explicit approaches.** Ramps have uphill and downhill approach points. Each linked interior
-   door has a pair of threshold approaches. Neighboring tiles connect to the approach on their
-   side, and the crossing between the two approaches carries the gate permission.
+   centres try cardinal and diagonal offsets inside the tile. After initial linking, any isolated
+   interior flat tile node tries alternate offsets in its tile to recover reachable corners around
+   furniture. Modules use a stable ID order.
+2. **Explicit approaches.** Ramps try the adjacent on-grid landing first, then nearer and lateral
+   fallbacks. Each linked interior door has a pair of threshold approaches. Neighboring tiles
+   connect to the approach on their side, and the crossing between the two approaches carries the
+   gate permission.
 3. **Room streaming.** The clearance probe checks temporary copies of solid box, sphere, capsule
    and mesh colliders under `ContentParent`. It uses the same shapes when rooms are loaded or
    culled. Rebuilds sample from the geometry again, including on first live refinement
    ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
-4. **Cardinal links.** The generator connects neighbors along the station's X and Z axes first.
-   Nearby disconnected sections can join across a clear straight gap, a supported right-angle
-   turn, or an angled link where an offset tile or landing needs one. The search is local to each
-   pair. A route around a distant obstacle cannot suppress a clear aisle connection. Passage
-   checks use floor continuity, the capsule, slope, step height and gate clearance in both
+4. **Cardinal-first links.** The generator connects neighbors along the station's X and Z axes
+   first, then repairs cardinal gaps whose local route detours significantly. For non-cardinal
+   pairs that are disconnected or have a local detour, it tests a verified direct short angled
+   link before inserting a right-angle corner bridge, keeping open cardinal squares diagonal-free.
+   Passage checks use floor continuity, the capsule, slope, step height and gate clearance in both
    directions, including along ramps and validated stair flights.
-5. **Grid simplification.** An open grid centre can go when its whole perimeter still connects
-   its neighbors. Two parallel lanes can share alternate cross-links when both lanes continue
-   through the junction. Straight runs are merged up to three tiles after a new clearance check.
-   The simplifier keeps turns, dead ends, special approaches and room boundaries.
+5. **Detour-bounded simplification.** Near-duplicate unpinned nodes within 0.45 m merge when the
+   survivor can safely inherit every neighbor link. Open-grid centres collapse only when both
+   direct cardinal cross-edges pass clearance, preventing hollow-square perimeter detours.
+   Collinear runs and shallow aisle jogs collapse iteratively up to three tiles after a new
+   bidirectional clearance check. The simplifier keeps genuine corners, dead ends, special
+   approaches and room boundaries.
 6. **Dock-rooted dual BFS reachability.** `ClassifyReachability` runs one structural BFS and one
    live-accessible BFS from verified dock entries (never picking the largest component). Nodes are
    `Usable`, `DoorGated` (behind a closed/locked door), or `Unreachable` (e.g. exterior bays behind

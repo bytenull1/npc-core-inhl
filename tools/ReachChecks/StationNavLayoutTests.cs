@@ -238,4 +238,45 @@ public sealed class StationNavLayoutTests
         Assert.False(CanMergeCardinalRun(start, middle, new Vector3(2.5f, 0.10f, 0.625f)));
         Assert.False(CanMergeCardinalRun(start, middle, new Vector3(0.625f, 0f, 0.625f)));
     }
+
+    [Fact]
+    public void CanCollapseShallowTurn_CollapsesShallowAnglesAndSmallJogs_PreservesRealCorners()
+    {
+        // Shallow bend (~160 deg interior) collapses.
+        Assert.True(CanCollapseShallowTurn(new(0f, 0f, 0f), new(1.25f, 0f, 0.25f), new(2.5f, 0f, 0f)));
+        // Tiny 20 cm lateral jog in a narrow aisle collapses.
+        Assert.True(CanCollapseShallowTurn(new(0f, 0f, 0f), new(1.0f, 0f, 0f), new(1.0f, 0f, 0.20f)));
+        // Genuine 90-degree corner (1.25 m legs) is preserved.
+        Assert.False(CanCollapseShallowTurn(new(0f, 0f, 0f), new(1.25f, 0f, 0f), new(1.25f, 0f, 1.25f)));
+        // Elevation step or over-length span is preserved.
+        Assert.False(CanCollapseShallowTurn(new(0f, 0f, 0f), new(1.25f, 0.10f, 0.10f), new(2.5f, 0f, 0f)));
+        Assert.False(CanCollapseShallowTurn(new(0f, 0f, 0f), new(2.5f, 0f, 0.10f), new(5.0f, 0f, 0f)));
+    }
+
+    [Fact]
+    public void LocalDetourBudget_RepairsCardinalDetoursAndKeepsOpenSquaresDiagonalFree()
+    {
+        // Cardinal 2.5 m gap: 5.0 m perimeter detour exceeds budget -> repaired.
+        float cardBudget = LocalDetourBudget(Vector3.zero, new(2.5f, 0f, 0f), cardinal: true);
+        Assert.True(cardBudget > 2.5f && cardBudget < 5.0f);
+
+        // Open 1.25 x 1.25 cardinal square diagonal (1.768 m): 2.50 m cardinal path is within budget -> no diagonal.
+        float squareBudget = LocalDetourBudget(Vector3.zero, new(1.25f, 0f, 1.25f), cardinal: false);
+        Assert.True(squareBudget >= 2.50f);
+
+        // Small lateral offset (0.20 m over 1.25 m): long detour exceeds budget -> direct link tested.
+        float offsetBudget = LocalDetourBudget(Vector3.zero, new(0.20f, 0f, 1.25f), cardinal: false);
+        Assert.True(offsetBudget > 1.27f && offsetBudget < 2.2f);
+    }
+
+    [Fact]
+    public void EmitRampApproaches_TriesOnGridTileCenterBeforeNearFallback()
+    {
+        List<Vector3> lower = [], upper = [];
+        EmitRampApproaches(new(0f, 0.3125f, 0f), new(0f, 0.894f, 0.447f), lower, upper);
+        Assert.Equal(Tile, lower[0].z, 2);
+        Assert.Equal(-Tile, upper[0].z, 2);
+        Assert.Equal(RampApproachOffset, lower[1].z, 2);
+        Assert.Equal(-RampApproachOffset, upper[1].z, 2);
+    }
 }

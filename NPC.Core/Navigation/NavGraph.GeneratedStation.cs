@@ -32,7 +32,7 @@ public static partial class NavGraph
     private static bool GeneratedFinishClear(StationAutoNav.Snapshot snap, Vector3 start, Vector3 goal)
     {
         float distance = Vector3.Distance(start, goal);
-        if (distance > StationNavLayout.Tile * 1.5f) return false;
+        if (distance > StationNavLayout.Tile * 2.0f) return false;
         float radius = snap.WalkerRadius;
         float bottom = radius + 0.06f;
         float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius);

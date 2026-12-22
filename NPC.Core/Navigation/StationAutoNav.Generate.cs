@@ -17,6 +17,8 @@ internal sealed partial class StationAutoNav
     private const float MinWalkerRadius = 0.22f;
     private const float MaxWalkerRadius = 0.45f;
 
+    private readonly record struct TileOrigin(int NodeIndex, Transform Tile, Vector3 BaseWorld, float CellW, float CellD, int ChosenOffset);
+
     private readonly List<StairLayout.Flight> flights = [];
     private readonly List<StairLayout.Point> stairPoints = [];
     private readonly Dictionary<Transform, Guid> stairs = [];
@@ -25,6 +27,7 @@ internal sealed partial class StationAutoNav
     private readonly HashSet<Transform> floors = [];
     private readonly HashSet<Transform> slopes = [];
     private readonly List<(Guid Id, Transform Root)> tiles = [];
+    private readonly List<TileOrigin> tileOrigins = [];
     private readonly List<(Guid Id, Transform Root, Gate Door)> frames = [];
     private readonly Dictionary<Vector2Int, List<int>> nodeBuckets = [];
     private readonly Dictionary<Vector2Int, List<int>> gateBuckets = [];
@@ -61,6 +64,7 @@ internal sealed partial class StationAutoNav
         floors.Clear();
         slopes.Clear();
         tiles.Clear();
+        tileOrigins.Clear();
         frames.Clear();
         nodeBuckets.Clear();
         gateBuckets.Clear();
@@ -192,6 +196,7 @@ internal sealed partial class StationAutoNav
         }
 
         LinkNeighbors(snap);
+        RecoverIsolatedTileNodes(snap);
         PruneAndFinalize(snap, SimplifyGrid(snap));
 
         snap.Available = snap.Nodes.Count > 0;
@@ -469,8 +474,13 @@ internal sealed partial class StationAutoNav
                     Vector3 localNormal = st.InverseTransformDirection(chosenNormal).normalized;
                     NodeKind kind = chosenSlope ? NodeKind.Ramp : NodeKind.Flat;
                     bool pinned = chosenSlope;
+                    int prevCount = snap.Nodes.Count;
                     int nodeIdx = TryInsertNode(snap, id, x * depth + z, FindRoomIndex(snap, chosenWorld), localFeet, localNormal,
                         kind, chosenClearance, pinned);
+                    if (!chosenSlope && nodeIdx >= prevCount)
+                    {
+                        tileOrigins.Add(new TileOrigin(nodeIdx, tile, baseWorld, cellW, cellD, bestOffset));
+                    }
 
                     // For any ramp/slope tile, explicitly emit lower entry and upper landing nodes.
                     if (chosenSlope && nodeIdx >= 0)

@@ -73,7 +73,7 @@ internal sealed partial class StationAutoNav
                         (probeLayers & (1 << col.gameObject.layer)) == 0 ||
                         !IsActiveUnderContent(col.transform, content) ||
                         !TryGetShapeBounds(col, out Bounds bounds) || !indexed.Add(col)) continue;
-                    Door? swing = col.GetComponentInParent<Door>();
+                    Door? swing = col.GetComponentInParent<Door>(true);
                     if (swing != null && swing.gameObject.name.StartsWith("FenceGate", System.StringComparison.OrdinalIgnoreCase))
                         continue;
 
@@ -88,9 +88,12 @@ internal sealed partial class StationAutoNav
                                       Abs(toStation.MultiplyVector(Vector3.up * half.y)) +
                                       Abs(toStation.MultiplyVector(Vector3.forward * half.z));
 
+                    if (IsSmallIgnorableObstacle(col, extents * 2f)) continue;
+
                     bool isCrate = IsMovableCrate(col);
-                    Gate? parentGate = col.GetComponentInParent<Gate>();
-                    bool isAirlockGate = parentGate != null && NpcDoors.IsAirlockGate(parentGate);
+                    Gate? parentGate = col.GetComponentInParent<Gate>(true);
+                    bool isAirlockGate = col.GetComponentInParent<Airlock>(true) != null ||
+                                         (parentGate != null && NpcDoors.IsAirlockGate(parentGate));
 
                     Shape shape = CreateShape(col, pose, scale, absScale, center - extents, center + extents, isCrate, isAirlockGate);
                     Vector2Int low = Cell(shape.Min);
@@ -394,8 +397,122 @@ internal sealed partial class StationAutoNav
         }
 
         internal static bool IsMovableCrate(Collider col) =>
-            col.GetComponentInParent<Grabbable>() != null ||
+            col.GetComponentInParent<Grabbable>(true) != null ||
             col.name.StartsWith("MetalBox", System.StringComparison.OrdinalIgnoreCase) ||
             col.name.StartsWith("CardboardBox", System.StringComparison.OrdinalIgnoreCase);
+
+        private const float SmallObstacleMaxHeight = 0.45f;
+        private const float SmallObstacleMaxFootprint = 0.65f;
+
+        internal static bool IsSmallIgnorableObstacle(Collider col)
+        {
+            if (col == null) return true;
+            if (col.GetComponentInParent<Grabbable>(true) != null) return true;
+            if (!TryGetWorldSize(col, out Vector3 size)) return false;
+            return IsSmallNonStructuralObstacle(col, size);
+        }
+
+        internal static bool IsSmallIgnorableObstacle(Collider col, Vector3 worldSize)
+        {
+            if (col == null) return true;
+            if (col.GetComponentInParent<Grabbable>(true) != null) return true;
+            return IsSmallNonStructuralObstacle(col, worldSize);
+        }
+
+        private static bool IsSmallNonStructuralObstacle(Collider col, Vector3 size)
+        {
+            if (size.y > SmallObstacleMaxHeight || size.x > SmallObstacleMaxFootprint || size.z > SmallObstacleMaxFootprint)
+                return false;
+            if (col.GetComponentInParent<Gate>(true) != null ||
+                col.GetComponentInParent<Airlock>(true) != null ||
+                col.GetComponentInParent<Docker>(true) != null ||
+                col.GetComponentInParent<Door>(true) != null)
+            {
+                return false;
+            }
+            if (IsStructuralObstacleName(col.name)) return false;
+            Transform? parent = col.transform.parent;
+            if (parent != null && IsStructuralObstacleName(parent.name)) return false;
+
+            Furniture? furniture = col.GetComponentInParent<Furniture>(true);
+            if (furniture != null)
+            {
+                if (!TryGetFurnitureWorldSize(furniture, out Vector3 furnSize)) return false;
+                return furnSize.y <= SmallObstacleMaxHeight &&
+                       furnSize.x <= SmallObstacleMaxFootprint &&
+                       furnSize.z <= SmallObstacleMaxFootprint;
+            }
+            return true;
+        }
+
+        private static bool IsStructuralObstacleName(string name) =>
+            name.StartsWith("Block", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Fence", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Pipe", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Conduit", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Structure", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Wall", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("stock.", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("shipyard.", System.StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Container", System.StringComparison.OrdinalIgnoreCase);
+
+        private static bool TryGetWorldSize(Collider col, out Vector3 size)
+        {
+            if (col.gameObject.activeInHierarchy)
+            {
+                size = col.bounds.size;
+                return true;
+            }
+            if (!TryGetShapeBounds(col, out Bounds bounds))
+            {
+                size = Vector3.zero;
+                return false;
+            }
+            Transform pose = col.transform;
+            Vector3 half = ScaledExtents(col, bounds.extents, Abs(pose.lossyScale));
+            Quaternion rot = pose.rotation;
+            Vector3 extents = Abs(rot * (Vector3.right * half.x)) +
+                              Abs(rot * (Vector3.up * half.y)) +
+                              Abs(rot * (Vector3.forward * half.z));
+            size = extents * 2f;
+            return true;
+        }
+
+        private static bool TryGetFurnitureWorldSize(Furniture furniture, out Vector3 size)
+        {
+            bool any = false;
+            Vector3 min = Vector3.zero;
+            Vector3 max = Vector3.zero;
+            foreach (Collider c in furniture.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || !c.enabled || c.isTrigger || c is CharacterController) continue;
+                if (!TryGetShapeBounds(c, out Bounds b)) continue;
+                Transform pose = c.transform;
+                Vector3 scale = pose.lossyScale;
+                Vector3 worldCenter = pose.position + pose.rotation * Vector3.Scale(b.center, scale);
+                Vector3 half = ScaledExtents(c, b.extents, Abs(scale));
+                Quaternion rot = pose.rotation;
+                Vector3 extents = Abs(rot * (Vector3.right * half.x)) +
+                                  Abs(rot * (Vector3.up * half.y)) +
+                                  Abs(rot * (Vector3.forward * half.z));
+                Vector3 cMin = worldCenter - extents;
+                Vector3 cMax = worldCenter + extents;
+                if (!any)
+                {
+                    min = cMin;
+                    max = cMax;
+                    any = true;
+                }
+                else
+                {
+                    min = Vector3.Min(min, cMin);
+                    max = Vector3.Max(max, cMax);
+                }
+            }
+            size = any ? max - min : Vector3.zero;
+            return any;
+        }
     }
+
+    internal static bool IsSmallIgnorableObstacle(Collider col) => RoomColliderIndex.IsSmallIgnorableObstacle(col);
 }

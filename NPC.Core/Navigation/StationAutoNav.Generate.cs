@@ -47,6 +47,7 @@ internal sealed partial class StationAutoNav
     private readonly Collider[] overlaps = new Collider[48];
     private readonly RaycastHit[] support = new RaycastHit[24];
     private readonly HashSet<Gate> seenGates = [];
+    private readonly HashSet<Gate> stationAirlockGates = [];
     private string? stairProblem;
 
     private Transform? stationTransform;
@@ -86,6 +87,7 @@ internal sealed partial class StationAutoNav
         tempCrossedGates.Clear();
         roomColliders.Clear();
         seenGates.Clear();
+        stationAirlockGates.Clear();
         stationTransform = null;
         stairProblem = null;
     }
@@ -367,8 +369,12 @@ internal sealed partial class StationAutoNav
     private void BuildGateSpatialIndex(SpaceStation station, Transform st, Snapshot snap)
     {
         seenGates.Clear();
+        stationAirlockGates.Clear();
         gateBuckets.Clear();
         snap.Gates.Clear();
+
+        CollectStationAirlockGates(station.transform);
+        if (station.contentParent != null) CollectStationAirlockGates(station.contentParent.transform);
 
         // Linked Map Builder doorway frames first (exact frame & module ID).
         foreach (var (gate, frame) in linkedDoors)
@@ -392,6 +398,22 @@ internal sealed partial class StationAutoNav
             AddGateEntry(snap, st, gate, gate.transform, linked: false);
         }
     }
+
+    private void CollectStationAirlockGates(Transform root)
+    {
+        foreach (Airlock al in root.GetComponentsInChildren<Airlock>(true))
+        {
+            if (al == null) continue;
+            if (al.InnerDoor != null) stationAirlockGates.Add(al.InnerDoor);
+            if (al.OuterDoor != null) stationAirlockGates.Add(al.OuterDoor);
+            if (al.hatch != null) stationAirlockGates.Add(al.hatch);
+        }
+    }
+
+    private bool IsStationAirlockGate(Gate gate) =>
+        stationAirlockGates.Contains(gate) ||
+        gate.GetComponentInParent<Airlock>(true) != null ||
+        NpcDoors.IsAirlockGate(gate);
 
     private static bool IsGateOnStation(Gate gate, SpaceStation station)
     {
@@ -421,7 +443,7 @@ internal sealed partial class StationAutoNav
             LocalRight = localRight,
             ClearHalfWidth = NavProbe.GateClearHalfWidth(gate),
             Linked = linked,
-            IsAirlock = NpcDoors.IsAirlockGate(gate)
+            IsAirlock = IsStationAirlockGate(gate)
         };
 
         int index = snap.Gates.Count;
@@ -1045,13 +1067,20 @@ internal sealed partial class StationAutoNav
                 if (NpcRegistry.IsNpcBody(obstacle.transform)) continue;
                 if (NpcPlayer.Pilot != null && obstacle.transform.IsChildOf(NpcPlayer.Pilot.transform)) continue;
                 if (stairs.TryGetValue(obstacle.transform, out Guid fid) && runFlights.Contains(fid)) continue;
+                if (obstacle.name.StartsWith("StaicasePlayerCollision", StringComparison.OrdinalIgnoreCase) ||
+                    obstacle.name.StartsWith("StaircasePlayerCollision", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
                 if (crossing != null && obstacle.transform.IsChildOf(crossing.transform)) continue;
                 if (IsAirlockGateCollider(snap, obstacle)) continue;
-                Door? swing = obstacle.GetComponentInParent<Door>();
+                Door? swing = obstacle.GetComponentInParent<Door>(true);
                 if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
-                if (RoomColliderIndex.IsMovableCrate(obstacle)) continue;
-                // Ignore the floor/terrain deck itself at the very top/bottom transition.
-                if ((i == 0 || i == steps) && (floors.Contains(obstacle.transform) || terrainFloors.Contains(obstacle.transform)))
+                if (RoomColliderIndex.IsSmallIgnorableObstacle(obstacle) || RoomColliderIndex.IsMovableCrate(obstacle)) continue;
+                // Ignore walkable floor/terrain decks at or below step-height of the walker's feet on the stair.
+                bool isFloorSlab = floors.Contains(obstacle.transform) || terrainFloors.Contains(obstacle.transform) ||
+                                   (obstacle.transform.parent != null && floors.Contains(obstacle.transform.parent));
+                if (isFloorSlab && (i == 0 || i == steps || obstacle.bounds.max.y <= p.y + walkerStep + 0.05f))
                     continue;
                 return "Stair blocked by " + obstacle.name;
             }
@@ -1896,8 +1925,9 @@ internal sealed partial class StationAutoNav
             if (crossingGate != null && c.transform.IsChildOf(crossingGate.transform))
                 continue;
             if (ignoreAirlockGates && IsAirlockGateCollider(snap, c)) continue;
-            Door? swing = c.GetComponentInParent<Door>();
+            Door? swing = c.GetComponentInParent<Door>(true);
             if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
+            if (RoomColliderIndex.IsSmallIgnorableObstacle(c)) continue;
             if (ignoreCrates && RoomColliderIndex.IsMovableCrate(c)) continue;
             // A floor deck whose top is within walkerStep of the feet is a walkable step, not a wall.
             if (floors.Contains(c.transform) && c.bounds.max.y <= worldPos.y + walkerStep + 0.02f) continue;
@@ -1907,11 +1937,12 @@ internal sealed partial class StationAutoNav
         return roomColliders.IntersectsCapsule(worldBottom, worldTop, localPos, radius, crossingGate, ignoreCrates, ignoreAirlockGates);
     }
 
-    private static bool IsAirlockGateCollider(Snapshot? snap, Collider col)
+    private bool IsAirlockGateCollider(Snapshot? snap, Collider col)
     {
         Transform t = col.transform;
-        Gate? parentGate = t.GetComponentInParent<Gate>();
-        if (parentGate != null && NpcDoors.IsAirlockGate(parentGate)) return true;
+        if (t.GetComponentInParent<Airlock>(true) != null) return true;
+        Gate? parentGate = t.GetComponentInParent<Gate>(true);
+        if (parentGate != null && IsStationAirlockGate(parentGate)) return true;
         if (snap == null) return false;
         for (int i = 0; i < snap.Gates.Count; i++)
         {
@@ -2174,11 +2205,19 @@ internal sealed partial class StationAutoNav
         snap.ModuleCount = tiles.Count + frames.Count;
         snap.Profile.DiscoverMs = ElapsedMs(t0);
 
-        // Index ship interior gates.
+        // Index ship rooms and interior gates.
         t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PrepareShipRooms(ship, snap);
         seenGates.Clear();
+        stationAirlockGates.Clear();
         gateBuckets.Clear();
         snap.Gates.Clear();
+        if (ship.Airlock != null)
+        {
+            if (ship.Airlock.InnerDoor != null) stationAirlockGates.Add(ship.Airlock.InnerDoor);
+            if (ship.Airlock.OuterDoor != null) stationAirlockGates.Add(ship.Airlock.OuterDoor);
+            if (ship.Airlock.hatch != null) stationAirlockGates.Add(ship.Airlock.hatch);
+        }
         foreach (var (gate, frame) in linkedDoors)
         {
             if (gate == null || frame == null || !seenGates.Add(gate)) continue;
@@ -2193,6 +2232,15 @@ internal sealed partial class StationAutoNav
         }
         snap.Profile.RoomsAndGatesMs = ElapsedMs(t0);
 
+        t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        roomColliders.Build(snap.Rooms, stationTransform, NavProbe.ProbeLayers);
+        snap.Profile.RoomCollidersMs = ElapsedMs(t0);
+        snap.Profile.IndexedColliderCount = roomColliders.IndexedCount;
+        snap.Profile.CopiedMeshColliderCount = roomColliders.CopiedMeshCount;
+        t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (roomColliders.CopiedMeshCount > 0) Physics.SyncTransforms();
+        snap.Profile.SyncTransformsMs = ElapsedMs(t0);
+
         tiles.Sort(static (a, b) => a.Id.CompareTo(b.Id));
         frames.Sort(static (a, b) => a.Id.CompareTo(b.Id));
 
@@ -2200,7 +2248,7 @@ internal sealed partial class StationAutoNav
         SampleDoorApproaches(snap);
         snap.Profile.DoorApproachesMs = ElapsedMs(t0);
 
-        // Sample a 2x3 Tile grid over each ship RoomPart (2.875m x 3.75m).
+        // Sample a multi-cell grid over each ship RoomPart (2.875m x 3.75m).
         t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         SampleShipParts(snap);
         snap.Profile.SampleTilesMs = ElapsedMs(t0);
@@ -2230,6 +2278,30 @@ internal sealed partial class StationAutoNav
         return snap.Available;
     }
 
+    private static void PrepareShipRooms(SpaceShip ship, Snapshot snap)
+    {
+        snap.Rooms.Clear();
+        snap.RoomByName.Clear();
+        if (ship.RoomsParent == null) return;
+        for (int i = 0; i < ship.RoomsParent.childCount; i++)
+        {
+            Transform child = ship.RoomsParent.GetChild(i);
+            if (!child.TryGetComponent(out CustomRoom room) || !room.Enabled) continue;
+            string name = room.gameObject.name;
+            RoomStatus status = new()
+            {
+                Room = room,
+                RoomId = room.GetEntityId(),
+                Name = name,
+                LiveMeasured = room.ContentEnabled,
+                Provisional = !room.ContentEnabled
+            };
+            snap.Rooms.Add(status);
+            snap.RoomByName[name] = status;
+            if (status.LiveMeasured) snap.LiveMeasuredRooms.Add(status.RoomId);
+        }
+    }
+
     private void SampleShipParts(Snapshot snap)
     {
         Transform st = RequireStation();
@@ -2239,21 +2311,31 @@ internal sealed partial class StationAutoNav
         {
             var (id, part) = tiles[ti];
             if (part == null) continue;
-            for (int xi = 0; xi < xs.Length; xi++)
+            string cleanName = part.name.EndsWith("(Clone)", StringComparison.Ordinal)
+                ? part.name[..^7]
+                : part.name;
+            float[] partZOffsets = cleanName == "Bridge3x1_0" ? [0f, -3.75f] : [0f];
+            for (int pzi = 0; pzi < partZOffsets.Length; pzi++)
             {
-                for (int zi = 0; zi < zs.Length; zi++)
+                float zBase = partZOffsets[pzi];
+                for (int xi = 0; xi < xs.Length; xi++)
                 {
-                    Vector3 baseWorld = part.TransformPoint(new Vector3(xs[xi], 0f, zs[zi]));
-                    // Use NavProbe.TryFloorHeight (one-hit-per-collider) so single-mesh CustomRoom
-                    // hulls resolve the interior deck rather than the roof above it.
-                    if (!NavProbe.TryFloorHeight(baseWorld + Vector3.up * 0.5f, out float hitY)) continue;
-                    baseWorld.y = hitY;
-                    Vector3 localFeet = st.InverseTransformPoint(baseWorld);
-                    if (InsideDoorThreshold(snap, localFeet)) continue;
-                    ClearanceRank rank = EvaluateClearance(baseWorld, localFeet, crossingGate: null);
-                    if (rank == ClearanceRank.Blocked) continue;
-                    TryInsertNode(snap, id, xi * 4 + zi, -1, localFeet, Vector3.up,
-                        NodeKind.Flat, rank, pinned: false);
+                    for (int zi = 0; zi < zs.Length; zi++)
+                    {
+                        Vector3 baseWorld = part.TransformPoint(new Vector3(xs[xi], 0f, zBase + zs[zi]));
+                        // Cast downward from 0.75 m above the cell origin so rays start strictly below
+                        // the 1.81 m single-mesh CustomRoom ceiling and resolve the interior deck.
+                        if (!GroundNear(baseWorld, baseWorld.y, 0.75f, 0.65f, out float hitY, out Vector3 normal, out _))
+                            continue;
+                        baseWorld.y = hitY;
+                        Vector3 localFeet = st.InverseTransformPoint(baseWorld);
+                        if (InsideDoorThreshold(snap, localFeet)) continue;
+                        ClearanceRank rank = EvaluateClearance(baseWorld, localFeet, crossingGate: null);
+                        if (rank == ClearanceRank.Blocked) continue;
+                        int roomIdx = FindRoomIndex(snap, baseWorld);
+                        TryInsertNode(snap, id, pzi * 16 + xi * 4 + zi, roomIdx, localFeet,
+                            st.InverseTransformDirection(normal).normalized, NodeKind.Flat, rank, pinned: false);
+                    }
                 }
             }
         }
@@ -2270,9 +2352,10 @@ internal sealed partial class StationAutoNav
         outward.y = 0f;
         if (outward.sqrMagnitude < 0.01f) return;
         outward.Normalize();
+        Vector3 right = new(outward.z, 0f, -outward.x);
 
         Vector3 chamberWorld = NpcDoors.ChamberCenter(al);
-        if (GroundNear(chamberWorld, innerWorld.y, 0.55f, 0.85f, out float chY, out Vector3 chNormal, out _))
+        if (GroundNear(chamberWorld, innerWorld.y, 0.75f, 0.65f, out float chY, out Vector3 chNormal, out _))
             chamberWorld.y = chY;
         else
         {
@@ -2281,25 +2364,39 @@ internal sealed partial class StationAutoNav
         }
 
         Vector3 chamberLocal = QuantizeFeet(st.InverseTransformPoint(chamberWorld));
-        int chamberIdx = ForceInsertNode(snap, Guid.Empty, 9490, -1, chamberLocal,
+        int chamberIdx = ForceInsertNode(snap, Guid.Empty, 9490, FindRoomIndex(snap, chamberWorld), chamberLocal,
             st.InverseTransformDirection(chNormal).normalized, NodeKind.DockEntry, ClearanceRank.Preferred, pinned: true);
         snap.DockEntries.Add(chamberIdx);
         snap.DockLinked = true;
 
-        float[] innerDepths = [0.65f, 0.95f, 1.25f];
+        float[] innerDepths = [0.65f, 0.95f, 1.25f, 1.55f];
+        float[] laterals = [0f, 0.25f, -0.25f];
         for (int d = 0; d < innerDepths.Length; d++)
         {
-            Vector3 candWorld = innerWorld - outward * innerDepths[d];
-            if (!GroundNear(candWorld, innerWorld.y, 0.55f, 0.85f, out float hitY, out Vector3 normal, out _))
-                continue;
-            candWorld.y = hitY;
-            Vector3 settledLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
-            ClearanceRank rank = EvaluateClearance(candWorld, settledLocal, crossingGate: al.InnerDoor);
-            if (rank == ClearanceRank.Blocked) continue;
-            int innerIdx = ForceInsertNode(snap, Guid.Empty, 9495, -1, settledLocal,
-                st.InverseTransformDirection(normal).normalized, NodeKind.DoorApproach, rank, pinned: true);
-            airlockChains.Add((innerIdx, chamberIdx, al.InnerDoor));
-            break;
+            for (int l = 0; l < laterals.Length; l++)
+            {
+                Vector3 candWorld = innerWorld - outward * innerDepths[d] + right * laterals[l];
+                if (!GroundNear(candWorld, innerWorld.y, 0.75f, 0.65f, out float hitY, out Vector3 normal, out _))
+                    continue;
+                candWorld.y = hitY;
+                Vector3 settledLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
+                ClearanceRank rank = EvaluateClearance(candWorld, settledLocal, crossingGate: al.InnerDoor);
+                if (rank == ClearanceRank.Blocked) continue;
+                int existing = FindCoincidentNode(snap, settledLocal, 0.45f, 0.30f);
+                int innerIdx;
+                if (existing >= 0 && existing != chamberIdx)
+                {
+                    snap.Nodes[existing].Pinned = true;
+                    innerIdx = existing;
+                }
+                else
+                {
+                    innerIdx = ForceInsertNode(snap, Guid.Empty, 9495, FindRoomIndex(snap, candWorld), settledLocal,
+                        st.InverseTransformDirection(normal).normalized, NodeKind.DoorApproach, rank, pinned: true);
+                }
+                airlockChains.Add((innerIdx, chamberIdx, al.InnerDoor));
+                return;
+            }
         }
     }
 

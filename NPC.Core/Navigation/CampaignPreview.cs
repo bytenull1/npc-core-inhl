@@ -48,10 +48,18 @@ public static partial class NavGraph
 internal sealed class CampaignPreview
 {
     internal StationAutoNav.Snapshot? Snapshot { get; private set; }
+    internal StationAutoNav.Snapshot? ShipSnapshot { get; private set; }
     internal string Summary { get; private set; } = "";
 
     internal bool Compare(NpcAgent? acting = null)
     {
+        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+        ShipSnapshot = ship != null ? StationAutoNav.EnsureFreshShip(ship, forceRebuild: false) : null;
+        if (ShipSnapshot != null && ShipSnapshot.Available && acting != null)
+        {
+            StationAutoNav.RefreshDynamicDoors(ShipSnapshot, acting, force: false);
+        }
+
         SpaceStation? station = NavGraph.PreviewStation();
         if (station != null)
         {
@@ -59,18 +67,19 @@ internal sealed class CampaignPreview
         }
         else
         {
-            SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
-            Snapshot = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
+            Snapshot = ShipSnapshot;
         }
-        if (Snapshot.Available && acting != null)
+        if (Snapshot != null && Snapshot.Available && acting != null)
         {
             StationAutoNav.RefreshDynamicDoors(Snapshot, acting, force: false);
         }
-        Summary = StationAutoNav.FormatSummary(Snapshot, acting);
+        Summary = Snapshot != null
+            ? StationAutoNav.FormatSummary(Snapshot, acting)
+            : "Station nav unavailable: No station docked";
         if (station != null && NavGraph.HasPlayerGraph(station.gameObject.name))
         {
             Summary += "\nPlayer fork preserved intact";
         }
-        return Snapshot.Available;
+        return Snapshot != null && Snapshot.Available;
     }
 }

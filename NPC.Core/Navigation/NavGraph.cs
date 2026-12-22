@@ -1765,14 +1765,26 @@ public static partial class NavGraph
     private static bool CanReachEntry(Vector3 start, float startFloorY, Vector3 waypoint,
         float waypointFloorY, Node? node)
     {
-        if (IsWithinArmsReach(start, startFloorY, waypoint, waypointFloorY)) return true;
+        if (IsWithinArmsReach(start, startFloorY, waypoint, waypointFloorY))
+        {
+            if (node is not { Id: < 0 }) return true;
+            StationAutoNav.Snapshot? closeSnap = FindGeneratedSnapshotForNode(node.Id);
+            if (closeSnap == null) return true;
+            return GeneratedEntryClear(closeSnap, start, new Vector3(waypoint.x, waypointFloorY, waypoint.z));
+        }
 
         float allowedDeltaY = EntryDeltaYAllowance(start, startFloorY, waypoint, waypointFloorY, node);
         if (allowedDeltaY <= 0f || !NavProbe.ThinLos(start, waypoint, allowedDeltaY)) return false;
 
         // An off-level (stair) entry needs more than a sight line:
         // docs/invariants.md#an-entry-must-be-walkable-not-merely-visible
-        if (Mathf.Abs(waypointFloorY - startFloorY) <= SameLevelDeltaY) return true;
+        if (Mathf.Abs(waypointFloorY - startFloorY) <= SameLevelDeltaY)
+        {
+            if (node is not { Id: < 0 }) return true;
+            StationAutoNav.Snapshot? genSnap = FindGeneratedSnapshotForNode(node.Id);
+            if (genSnap == null) return true;
+            return GeneratedEntryClear(genSnap, start, new Vector3(waypoint.x, waypointFloorY, waypoint.z));
+        }
         // Two ways a stairwell defeats an eye-height sight line, and one test each:
         // an open well the line dips through, and a wall or railing it looks over.
         return NavProbe.GroundIsContinuous(start, waypoint, StairEntryGroundStep) &&
@@ -1966,7 +1978,10 @@ public static partial class NavGraph
         StationAutoNav.Snapshot? genSnap = !preview && TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
             ? activeGen
             : null;
-        if (genSnap != null) EnsureGeneratedEdges(genSnap);
+        StationAutoNav.Snapshot? shipSnap = !preview && TryActiveGeneratedShip(out StationAutoNav.Snapshot? activeShip)
+            ? activeShip
+            : null;
+        if (genSnap != null || shipSnap != null) EnsureGeneratedEdges(genSnap, shipSnap);
 
         bool debug = NpcLog.Level >= 2;
 
@@ -1982,6 +1997,7 @@ public static partial class NavGraph
             Node? n = NodeById(id);
             if (n == null || !owners.IsLive(n)) continue;
             if (genSnap != null && n.Owner == genSnap.StationName && n.Id >= 0) continue;
+            if (shipSnap != null && n.Owner == ShipOwner && n.Id >= 0) continue;
 
             Vector3 w = owners.WorldOf(n);
             pathNodes[id] = (w, NodeFloorY(n, w, preview));
@@ -1991,6 +2007,17 @@ public static partial class NavGraph
             for (int i = 0; i < genSnap.StructuralNodeIndices.Count; i++)
             {
                 StationAutoNav.GeneratedNode gn = genSnap.Nodes[genSnap.StructuralNodeIndices[i]];
+                Node n = gn.GraphNode;
+                if (!owners.IsLive(n)) continue;
+                Vector3 w = owners.WorldOf(n);
+                pathNodes[n.Id] = (w, w.y - NodeHoverHeight);
+            }
+        }
+        if (shipSnap != null)
+        {
+            for (int i = 0; i < shipSnap.StructuralNodeIndices.Count; i++)
+            {
+                StationAutoNav.GeneratedNode gn = shipSnap.Nodes[shipSnap.StructuralNodeIndices[i]];
                 Node n = gn.GraphNode;
                 if (!owners.IsLive(n)) continue;
                 Vector3 w = owners.WorldOf(n);
@@ -2155,7 +2182,7 @@ public static partial class NavGraph
 
                 fellBack = true;
                 if (debug) LogSeeds();
-                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, mayGoOutside, pathNodes, genSnap,
+                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, mayGoOutside, pathNodes, genSnap, shipSnap,
                         out int fallback, out float fallbackG))
                 {
                     break;
@@ -2216,7 +2243,7 @@ public static partial class NavGraph
             List<Edge>? baseEdges = null;
             List<Edge>? genEdges = null;
             if (currentId >= 0) _edges.TryGetValue(currentId, out baseEdges);
-            if (genSnap != null) GeneratedEdges.TryGetValue(currentId, out genEdges);
+            if (genSnap != null || shipSnap != null) GeneratedEdges.TryGetValue(currentId, out genEdges);
             if (baseEdges == null && genEdges == null) continue;
 
             int baseCount = baseEdges?.Count ?? 0;
@@ -2376,7 +2403,7 @@ public static partial class NavGraph
     /// </summary>
     private static bool TryFallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
         HashSet<int>? excluded, bool mayGoOutside, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes,
-        StationAutoNav.Snapshot? genSnap, out int nearest, out float cost)
+        StationAutoNav.Snapshot? genSnap, StationAutoNav.Snapshot? shipSnap, out int nearest, out float cost)
     {
         bool found = false;
         nearest = 0;
@@ -2388,8 +2415,10 @@ public static partial class NavGraph
             if (!mayGoOutside && n.Type == NodeType.Outdoor) continue;
             if (n.Id < 0)
             {
-                // Generated station fallback: same deck, short distance, currently usable only.
-                if (genSnap == null || !IsUsableGeneratedNode(genSnap, n.Id)) continue;
+                // Generated station/ship fallback: same deck, short distance, currently usable only.
+                bool usable = (genSnap != null && IsUsableGeneratedNode(genSnap, n.Id)) ||
+                              (shipSnap != null && IsUsableGeneratedNode(shipSnap, n.Id));
+                if (!usable) continue;
                 if (Mathf.Abs(floorY - startFloorY) > SameLevelDeltaY) continue;
                 if ((position - start).sqrMagnitude > 6f * 6f) continue;
             }

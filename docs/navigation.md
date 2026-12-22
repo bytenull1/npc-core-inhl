@@ -216,9 +216,12 @@ route. In inspect mode, dark red marks unreachable nodes and rejected crossings.
    stair landings and airlock exterior exits, expands across the station's fenced exterior play
    area, validates each step with bidirectional passage clearance, and prunes any terrain nodes
    that cannot link back to the seed component.
-7. **Route-time diagonal path smoothing.** `FindPath` string-pulls flat runs across live-loaded
-   rooms whenever the direct shortcut passes full padded walker-capsule clearance, continuous flat
-   floor, and door/airlock checks, without skipping doorway approaches, docks, ramps, or stairs.
+7. **Route-time entry clearance and diagonal path smoothing.** `CanReachEntry` verifies walker-capsule
+   clearance (`GeneratedEntryClear`) on generated entry stretches so thin sight rays cannot seed
+   through narrow container-wall cracks that the NPC body cannot pass. `FindPath` string-pulls flat
+   runs across live-loaded rooms whenever the direct shortcut passes full padded walker-capsule
+   clearance, continuous flat floor, and door/airlock checks, without skipping doorway approaches,
+   docks, ramps, or stairs.
 
 `StationAutoNav.EnsureFresh` waits until `GameManager.Instance.SceneFullyLoaded` is true before
 building or caching a snapshot, preventing mid-load cache corruption when saving/reloading with the
@@ -227,25 +230,29 @@ so active routing keeps using the previous snapshot until the new one commits). 
 until invalidated by station change, placement change, save load (`SceneLoader.LoadGame` /
 `LoadScene`), undock (`Docker.Undock`), scene reset, feature disable, explicit
 `NavGraph.InvalidateGeneratedStation`, or a debounced room-scoped rebuild when furniture
-(`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds. Picking up or
-dropping `Grabbable` items never triggers a rebuild. Between rebuilds, `RefreshDynamicDoors`
-evaluates gate states in place and skips reachability BFS with zero allocations whenever no gate
-changed accessibility.
+(`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds (capturing the
+pre-move position in a `HarmonyPrefix` so cross-room moves rebuild both source and destination
+rooms). `Grabbable` items and small, low jumpable floor props (`<= 0.45 m` tall, `<= 0.65 m`
+footprint) are ignored during static sampling, link validation, and route smoothing, and never
+trigger rebuilds. Between rebuilds, `RefreshDynamicDoors` evaluates gate states in place and skips
+reachability BFS with zero allocations whenever no gate changed accessibility.
 
 #### Opt-in generated routing
 
 Agents opt in individually via `NpcAgentSettings.UseGeneratedStationNavigation` (default `false`).
-When enabled on any docked station (stock or Map Builder), `NavGraph.GeneratedStation.cs` serves the
-snapshot with negative temporary node IDs and bridges the ship airlock chamber to the station's
-verified dock entries. The generated snapshot resolves its walker envelope from standing defaults,
+When enabled on any docked station (stock or Map Builder) or the player ship (`EnsureFreshShip`),
+`NavGraph.GeneratedStation.cs` serves the unified generated station and ship snapshots with negative
+temporary node IDs and bridges the ship airlock chamber to the docked station's verified dock entries
+across `[ship.Airlock.OuterDoor, station.Docker.Door]` (tagged with `station.Docker`). The `F8 -> P`
+preview draws both snapshots and shows the dock bridge in cyan when passable and red when blocked,
+dropping cleanly on undock. The generated snapshot resolves its walker envelope from standing defaults,
 the player's controller, and all registered NPC controllers so crouching or seated players never
 shrink the envelope below standing NPCs. An agent whose controller still exceeds those clearance,
 step or slope limits falls back to authored routing with the exact mismatched dimension reported.
-Authored nodes, manual links, forked owners, and
-`nodegraph.json` are never mutated, replaced, or unforked. Disabling the flag immediately reverts
-routing to the original graph. `NpcAgent.NavigationSource` reports the active source or why
-generated routing is unavailable. `Pursue` refuses unsafe direct beelines when generated routing is
-active on the current station.
+Authored nodes, manual links, forked owners, and `nodegraph.json` are never mutated, replaced, or
+unforked. Disabling the flag immediately reverts routing to the original graph.
+`NpcAgent.NavigationSource` reports the active source or why generated routing is unavailable.
+`Pursue` refuses unsafe direct beelines when generated routing is active on the current station.
 
 #### Stair comparison
 

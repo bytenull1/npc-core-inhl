@@ -238,6 +238,10 @@ internal sealed partial class StationAutoNav
         roomContentRoots.Clear();
         visitedTiles.Clear();
 
+        CustomRoom? airlockRoom = ship.Airlock != null ? ship.Airlock.GetComponent<CustomRoom>() : null;
+        Gate? innerAl = ship.Airlock != null ? ship.Airlock.InnerDoor : null;
+        Gate? outerAl = ship.Airlock != null ? ship.Airlock.OuterDoor : null;
+
         for (int i = 0; i < roomsParent.childCount; i++)
         {
             Transform child = roomsParent.GetChild(i);
@@ -250,9 +254,12 @@ internal sealed partial class StationAutoNav
                 if (col == null || !col.enabled || col.isTrigger || col is CharacterController) continue;
                 if ((probeLayers & (1 << col.gameObject.layer)) == 0) continue;
                 if (room.ContentParent != null && col.transform.IsChildOf(room.ContentParent)) continue;
-                if (col.GetComponentInParent<Gate>() != null) continue;
+                if (col.GetComponentInParent<Gate>(true) != null || col.GetComponentInParent<Airlock>(true) != null) continue;
                 floors.Add(col.transform);
             }
+
+            // ShipAirlock is sampled explicitly by SampleShipAirlock (chamber + InnerDoor approach).
+            if (room == airlockRoom) continue;
 
             // Use RoomParts centers as tile sampling anchors (or room bounds for Bridge3x1_0).
             ReadOnlyArray<RoomPart> parts = room.RoomParts;
@@ -279,8 +286,6 @@ internal sealed partial class StationAutoNav
         }
 
         // Discover interior passage gates on the ship (excluding the ship airlock doors).
-        Gate? innerAl = ship.Airlock != null ? ship.Airlock.InnerDoor : null;
-        Gate? outerAl = ship.Airlock != null ? ship.Airlock.OuterDoor : null;
         IReadOnlyList<Gate> allGates = NavProbe.Gates;
         for (int i = 0; i < allGates.Count; i++)
         {
@@ -297,7 +302,7 @@ internal sealed partial class StationAutoNav
 
         roomContentRoots.Clear();
         visitedTiles.Clear();
-        return tiles.Count > 0;
+        return tiles.Count > 0 || ship.Airlock != null;
     }
 
     private static Guid SyntheticId(Transform root, Vector3 worldPos, byte tag)

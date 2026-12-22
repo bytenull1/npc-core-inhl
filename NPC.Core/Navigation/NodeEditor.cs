@@ -393,107 +393,51 @@ internal sealed partial class NodeEditor : MonoBehaviour
             preview.Compare(agent);
             shipSummary += "\n" + preview.Summary;
             StationAutoNav.Snapshot? snap = preview.Snapshot;
-            Transform? st = null;
-            if (snap != null && snap.Available)
-            {
-                st = snap.IsShip
-                    ? (snap.Ship != null ? snap.Ship.transform : null)
-                    : (snap.Station != null ? snap.Station.transform : null);
-            }
-            if (snap == null || st == null) return;
+            StationAutoNav.Snapshot? shipSnap = preview.ShipSnapshot;
             Vector3 lift = Vector3.up * 0.35f;
             float maxNodeSqr = MaxDrawnNodePlayerDist * MaxDrawnNodePlayerDist;
             float maxEdgeSqr = MaxDrawnEdgePlayerDist * MaxDrawnEdgePlayerDist;
-            Color violet = new(0.65f, 0.25f, 1f);
-            Color rampColor = new(0.1f, 0.85f, 0.95f);
-            Color stairColor = new(1f, 0.35f, 0.85f);
-            Color dockColor = new(0.7f, 1f, 0.7f);
-            Color outdoorColor = new(0.2f, 0.85f, 0.7f);
-            Color unreachColor = new(0.45f, 0.25f, 0.25f);
-            Color rejectColor = new(0.6f, 0.15f, 0.15f);
             Color activeRouteColor = new(0.55f, 1f, 0.25f);
 
-            for (int i = 0; i < snap.Nodes.Count; i++)
+            if (snap != null && snap.Available)
             {
-                StationAutoNav.GeneratedNode node = snap.Nodes[i];
-                StationNavLayout.ReachState state = i < snap.Reach.States.Length
-                    ? snap.Reach.States[i]
-                    : StationNavLayout.ReachState.Unreachable;
-                if (state == StationNavLayout.ReachState.Unreachable && !inspectPreview) continue;
-
-                Vector3 world = st.TransformPoint(node.LocalFeet) + lift;
-                if ((world - lastPlayerPos).sqrMagnitude > maxNodeSqr) continue;
-
-                Color color = state == StationNavLayout.ReachState.Unreachable ? unreachColor
-                    : state == StationNavLayout.ReachState.OutdoorUsable ? outdoorColor
-                    : node.Kind == StationAutoNav.NodeKind.DockEntry ? dockColor
-                    : node.Kind == StationAutoNav.NodeKind.Stair ? stairColor
-                    : node.Kind == StationAutoNav.NodeKind.Ramp ? rampColor
-                    : violet;
-                float size = node.Kind is StationAutoNav.NodeKind.DockEntry or StationAutoNav.NodeKind.Stair ? 0.16f : 0.09f;
-                DrawCross(ref markers, world, size, color);
+                Transform? st = snap.IsShip
+                    ? (snap.Ship != null ? snap.Ship.transform : null)
+                    : (snap.Station != null ? snap.Station.transform : null);
+                if (st != null) DrawPreviewSnapshot(snap, st, lift, maxNodeSqr, maxEdgeSqr, ref markers, ref lines);
             }
 
-            for (int i = 0; i < snap.Links.Count; i++)
+            if (shipSnap != null && shipSnap.Available && shipSnap != snap && shipSnap.Ship != null)
             {
-                StationAutoNav.GeneratedLink link = snap.Links[i];
-                StationNavLayout.ReachState stateA = link.A < snap.Reach.States.Length
-                    ? snap.Reach.States[link.A]
-                    : StationNavLayout.ReachState.Unreachable;
-                StationNavLayout.ReachState stateB = link.B < snap.Reach.States.Length
-                    ? snap.Reach.States[link.B]
-                    : StationNavLayout.ReachState.Unreachable;
-                if (stateA == StationNavLayout.ReachState.Unreachable &&
-                    stateB == StationNavLayout.ReachState.Unreachable &&
-                    !inspectPreview)
-                {
-                    continue;
-                }
+                DrawPreviewSnapshot(shipSnap, shipSnap.Ship.transform, lift, maxNodeSqr, maxEdgeSqr, ref markers, ref lines);
 
-                Vector3 worldA = st.TransformPoint(snap.Nodes[link.A].LocalFeet) + lift;
-                Vector3 worldB = st.TransformPoint(snap.Nodes[link.B].LocalFeet) + lift;
-                if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
-                    (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+                // Draw dock bridge link(s) between ship airlock chamber and docked station dock entries.
+                if (snap != null && snap.Available && !snap.IsShip && snap.Station != null)
                 {
-                    continue;
-                }
-
-                Color tint = link.Blocked ? Color.red
-                    : link.IsDoor ? Color.cyan
-                    : link.IsStair ? stairColor
-                    : link.IsRamp ? rampColor
-                    : stateA == StationNavLayout.ReachState.Unreachable || stateB == StationNavLayout.ReachState.Unreachable
-                        ? unreachColor
-                        : stateA == StationNavLayout.ReachState.OutdoorUsable || stateB == StationNavLayout.ReachState.OutdoorUsable
-                            ? outdoorColor
-                            : violet;
-                DrawLine(connVisLines, lines++, ConnectionWidth, tint, worldA, worldB);
-            }
-
-            if (inspectPreview)
-            {
-                string? nearestReject = null;
-                float bestRejectSqr = 3f * 3f;
-                for (int i = 0; i < snap.Rejected.Count; i++)
-                {
-                    StationAutoNav.RejectedCrossing rej = snap.Rejected[i];
-                    Vector3 worldA = st.TransformPoint(rej.LocalA) + lift;
-                    Vector3 worldB = st.TransformPoint(rej.LocalB) + lift;
-                    if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
-                        (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+                    SpaceStation station = snap.Station;
+                    SpaceShip ship = shipSnap.Ship;
+                    if (station.Docker != null && station.Docker.DockedShip == ship &&
+                        station.Docker.Door != null && ship.Airlock != null && ship.Airlock.OuterDoor != null &&
+                        shipSnap.DockEntries.Count > 0 && snap.DockEntries.Count > 0)
                     {
-                        continue;
-                    }
-                    DrawLine(connVisLines, lines++, ConnectionWidth * 0.8f, rejectColor, worldA, worldB);
-                    Vector3 mid = (worldA + worldB) * 0.5f;
-                    float distSqr = (mid - lastPlayerPos).sqrMagnitude;
-                    if (distSqr < bestRejectSqr)
-                    {
-                        bestRejectSqr = distSqr;
-                        nearestReject = rej.Reason;
+                        bool dockBlocked = !station.Docker.IsDocked ||
+                            !ship.Airlock.OuterDoor.gameObject.activeInHierarchy ||
+                            !ship.Airlock.OuterDoor.FullyOpened ||
+                            !station.Docker.Door.gameObject.activeInHierarchy ||
+                            !station.Docker.Door.FullyOpened;
+                        Color bridgeColor = dockBlocked ? Color.red : Color.cyan;
+                        Vector3 shipWorld = ship.transform.TransformPoint(shipSnap.Nodes[shipSnap.DockEntries[0]].LocalFeet) + lift;
+                        for (int i = 0; i < snap.DockEntries.Count; i++)
+                        {
+                            Vector3 stationWorld = station.transform.TransformPoint(snap.Nodes[snap.DockEntries[i]].LocalFeet) + lift;
+                            if ((shipWorld - lastPlayerPos).sqrMagnitude <= maxEdgeSqr &&
+                                (stationWorld - lastPlayerPos).sqrMagnitude <= maxEdgeSqr)
+                            {
+                                DrawLine(connVisLines, lines++, ConnectionWidth, bridgeColor, shipWorld, stationWorld);
+                            }
+                        }
                     }
                 }
-                if (nearestReject != null) shipSummary += "\nNearest rejected: " + nearestReject;
             }
 
             // Draw nearest active NPC's current route on top so the live path is unmistakable.
@@ -513,6 +457,101 @@ internal sealed partial class NodeEditor : MonoBehaviour
             previewEnabled = false;
             preview = null;
             NpcLog.Log.LogError($"[editor] Disabled campaign preview: {error}");
+        }
+    }
+
+    private void DrawPreviewSnapshot(StationAutoNav.Snapshot snap, Transform st, Vector3 lift,
+        float maxNodeSqr, float maxEdgeSqr, ref int markers, ref int lines)
+    {
+        Color violet = new(0.65f, 0.25f, 1f);
+        Color rampColor = new(0.1f, 0.85f, 0.95f);
+        Color stairColor = new(1f, 0.35f, 0.85f);
+        Color dockColor = new(0.7f, 1f, 0.7f);
+        Color outdoorColor = new(0.2f, 0.85f, 0.7f);
+        Color unreachColor = new(0.45f, 0.25f, 0.25f);
+        Color rejectColor = new(0.6f, 0.15f, 0.15f);
+
+        for (int i = 0; i < snap.Nodes.Count; i++)
+        {
+            StationAutoNav.GeneratedNode node = snap.Nodes[i];
+            StationNavLayout.ReachState state = i < snap.Reach.States.Length
+                ? snap.Reach.States[i]
+                : StationNavLayout.ReachState.Unreachable;
+            if (state == StationNavLayout.ReachState.Unreachable && !inspectPreview) continue;
+
+            Vector3 world = st.TransformPoint(node.LocalFeet) + lift;
+            if ((world - lastPlayerPos).sqrMagnitude > maxNodeSqr) continue;
+
+            Color color = state == StationNavLayout.ReachState.Unreachable ? unreachColor
+                : state == StationNavLayout.ReachState.OutdoorUsable ? outdoorColor
+                : node.Kind == StationAutoNav.NodeKind.DockEntry ? dockColor
+                : node.Kind == StationAutoNav.NodeKind.Stair ? stairColor
+                : node.Kind == StationAutoNav.NodeKind.Ramp ? rampColor
+                : violet;
+            float size = node.Kind is StationAutoNav.NodeKind.DockEntry or StationAutoNav.NodeKind.Stair ? 0.16f : 0.09f;
+            DrawCross(ref markers, world, size, color);
+        }
+
+        for (int i = 0; i < snap.Links.Count; i++)
+        {
+            StationAutoNav.GeneratedLink link = snap.Links[i];
+            StationNavLayout.ReachState stateA = link.A < snap.Reach.States.Length
+                ? snap.Reach.States[link.A]
+                : StationNavLayout.ReachState.Unreachable;
+            StationNavLayout.ReachState stateB = link.B < snap.Reach.States.Length
+                ? snap.Reach.States[link.B]
+                : StationNavLayout.ReachState.Unreachable;
+            if (stateA == StationNavLayout.ReachState.Unreachable &&
+                stateB == StationNavLayout.ReachState.Unreachable &&
+                !inspectPreview)
+            {
+                continue;
+            }
+
+            Vector3 worldA = st.TransformPoint(snap.Nodes[link.A].LocalFeet) + lift;
+            Vector3 worldB = st.TransformPoint(snap.Nodes[link.B].LocalFeet) + lift;
+            if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
+                (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+            {
+                continue;
+            }
+
+            Color tint = link.Blocked ? Color.red
+                : link.IsDoor ? Color.cyan
+                : link.IsStair ? stairColor
+                : link.IsRamp ? rampColor
+                : stateA == StationNavLayout.ReachState.Unreachable || stateB == StationNavLayout.ReachState.Unreachable
+                    ? unreachColor
+                    : stateA == StationNavLayout.ReachState.OutdoorUsable || stateB == StationNavLayout.ReachState.OutdoorUsable
+                        ? outdoorColor
+                        : violet;
+            DrawLine(connVisLines, lines++, ConnectionWidth, tint, worldA, worldB);
+        }
+
+        if (inspectPreview)
+        {
+            string? nearestReject = null;
+            float bestRejectSqr = 3f * 3f;
+            for (int i = 0; i < snap.Rejected.Count; i++)
+            {
+                StationAutoNav.RejectedCrossing rej = snap.Rejected[i];
+                Vector3 worldA = st.TransformPoint(rej.LocalA) + lift;
+                Vector3 worldB = st.TransformPoint(rej.LocalB) + lift;
+                if ((worldA - lastPlayerPos).sqrMagnitude > maxEdgeSqr ||
+                    (worldB - lastPlayerPos).sqrMagnitude > maxEdgeSqr)
+                {
+                    continue;
+                }
+                DrawLine(connVisLines, lines++, ConnectionWidth * 0.8f, rejectColor, worldA, worldB);
+                Vector3 mid = (worldA + worldB) * 0.5f;
+                float distSqr = (mid - lastPlayerPos).sqrMagnitude;
+                if (distSqr < bestRejectSqr)
+                {
+                    bestRejectSqr = distSqr;
+                    nearestReject = rej.Reason;
+                }
+            }
+            if (nearestReject != null) shipSummary += "\nNearest rejected: " + nearestReject;
         }
     }
 

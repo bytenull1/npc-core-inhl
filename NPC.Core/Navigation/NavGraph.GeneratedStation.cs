@@ -11,6 +11,7 @@ public static partial class NavGraph
     private static readonly Dictionary<int, List<Edge>> GeneratedEdges = [];
     private static readonly Dictionary<int, Node> GeneratedNodesById = [];
     private static int _genEdgesRev = -1;
+    private static int _genEdgesShipRev = -1;
     private static int _genEdgesChamberId;
     private static EntityId _genEdgesStationId;
     private static bool _genEdgesDockLinked;
@@ -219,8 +220,9 @@ public static partial class NavGraph
                 {
                     continue;
                 }
-                Door? swing = hit.GetComponentInParent<Door>();
+                Door? swing = hit.GetComponentInParent<Door>(true);
                 if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
+                if (StationAutoNav.IsSmallIgnorableObstacle(hit)) continue;
                 return false;
             }
             previousY = hitY;
@@ -235,8 +237,22 @@ public static partial class NavGraph
     {
         float distance = Vector3.Distance(start, goal);
         if (distance > StationNavLayout.Tile * 2.0f) return false;
+        return GeneratedCapsuleSweepClear(snap, start, goal, distance);
+    }
+
+    // Require walker-capsule clearance on generated entry stretches so ThinLos cannot seed
+    // through narrow container-wall cracks that the NPC's body cannot squeeze through.
+    private static bool GeneratedEntryClear(StationAutoNav.Snapshot snap, Vector3 start, Vector3 entryFeet)
+    {
+        float distance = Vector3.Distance(start, entryFeet);
+        if (distance <= 0.25f) return true;
+        return GeneratedCapsuleSweepClear(snap, start, entryFeet, distance);
+    }
+
+    private static bool GeneratedCapsuleSweepClear(StationAutoNav.Snapshot snap, Vector3 start, Vector3 goal, float distance)
+    {
         float radius = snap.WalkerRadius;
-        float bottom = radius + 0.06f;
+        float bottom = radius + Mathf.Clamp(snap.WalkerStep * 0.65f, 0.10f, 0.15f);
         float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius);
         int samples = Mathf.Max(1, Mathf.CeilToInt(distance / (radius * 0.5f)));
         for (int i = 1; i <= samples; i++)
@@ -250,6 +266,10 @@ public static partial class NavGraph
                 Collider hit = GeneratedFinishHits[j];
                 if (hit is CharacterController || NpcRegistry.IsNpcBody(hit.transform) ||
                     (NpcPlayer.Pilot != null && hit.transform.IsChildOf(NpcPlayer.Pilot.transform))) continue;
+                Door? swing = hit.GetComponentInParent<Door>(true);
+                if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
+                if (StationAutoNav.IsSmallIgnorableObstacle(hit)) continue;
+                if (hit.bounds.max.y <= feet.y + snap.WalkerStep + 0.02f) continue;
                 return false;
             }
         }
@@ -266,6 +286,7 @@ public static partial class NavGraph
         GeneratedEdges.Clear();
         GeneratedNodesById.Clear();
         _genEdgesRev = -1;
+        _genEdgesShipRev = -1;
         _genEdgesChamberId = 0;
         _genEdgesDockLinked = false;
     }
@@ -297,6 +318,30 @@ public static partial class NavGraph
         snap = null;
         if (!UseGeneratedStationForCaller()) return false;
         return TryBuildActiveGeneratedSnapshot(out snap);
+    }
+
+    internal static bool TryActiveGeneratedShip([NotNullWhen(true)] out StationAutoNav.Snapshot? shipSnap)
+    {
+        shipSnap = null;
+        if (!UseGeneratedStationForCaller()) return false;
+        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+        if (ship == null) return false;
+        StationAutoNav.Snapshot candidate = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
+        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0 ||
+            NpcRegistry.ActingNpc is not NpcAgent agent || !candidate.FitsWalker(agent.Controller))
+        {
+            return false;
+        }
+        shipSnap = candidate;
+        return true;
+    }
+
+    internal static StationAutoNav.Snapshot? FindGeneratedSnapshotForNode(int nodeId)
+    {
+        if (nodeId >= 0) return null;
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? st) && st.NodesById.ContainsKey(nodeId)) return st;
+        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? sh) && sh.NodesById.ContainsKey(nodeId)) return sh;
+        return null;
     }
 
     private static bool TryBuildActiveGeneratedSnapshot([NotNullWhen(true)] out StationAutoNav.Snapshot? snap)
@@ -349,14 +394,22 @@ public static partial class NavGraph
         return hasBundled ? $"bundled ({stationName})" : $"none ({stationName})";
     }
 
-    private static void EnsureGeneratedEdges(StationAutoNav.Snapshot snap)
+    private static void EnsureGeneratedEdges(StationAutoNav.Snapshot? stationSnap, StationAutoNav.Snapshot? shipSnap)
     {
-        Node? chamberNode = FindShipChamberNode();
-        int chamberId = chamberNode != null ? chamberNode.Id : 0;
-        if (_genEdgesRev == snap.GenerationRevision &&
+        Node? shipChamberNode = shipSnap != null && shipSnap.DockEntries.Count > 0
+            ? shipSnap.Nodes[shipSnap.DockEntries[0]].GraphNode
+            : FindShipChamberNode();
+        int chamberId = shipChamberNode != null ? shipChamberNode.Id : 0;
+        int stationRev = stationSnap != null ? stationSnap.GenerationRevision : -1;
+        int shipRev = shipSnap != null ? shipSnap.GenerationRevision : -1;
+        EntityId stationId = stationSnap != null ? stationSnap.StationId : default;
+        bool dockLinked = stationSnap != null && stationSnap.DockLinked;
+
+        if (_genEdgesRev == stationRev &&
+            _genEdgesShipRev == shipRev &&
             _genEdgesChamberId == chamberId &&
-            _genEdgesStationId.Equals(snap.StationId) &&
-            _genEdgesDockLinked == snap.DockLinked &&
+            _genEdgesStationId.Equals(stationId) &&
+            _genEdgesDockLinked == dockLinked &&
             GeneratedEdges.Count > 0)
         {
             return;
@@ -364,11 +417,50 @@ public static partial class NavGraph
 
         GeneratedEdges.Clear();
         GeneratedNodesById.Clear();
-        _genEdgesRev = snap.GenerationRevision;
+        _genEdgesRev = stationRev;
+        _genEdgesShipRev = shipRev;
         _genEdgesChamberId = chamberId;
-        _genEdgesStationId = snap.StationId;
-        _genEdgesDockLinked = snap.DockLinked;
+        _genEdgesStationId = stationId;
+        _genEdgesDockLinked = dockLinked;
 
+        if (stationSnap != null) AppendSnapshotToGeneratedEdges(stationSnap);
+        if (shipSnap != null) AppendSnapshotToGeneratedEdges(shipSnap);
+
+        // Bridge ship airlock chamber to the docked station's verified dock entry nodes.
+        SpaceStation? station = stationSnap?.Station;
+        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+        if (stationSnap != null && shipChamberNode != null && station != null && ship != null &&
+            ship.Airlock != null && ship.Airlock.OuterDoor != null &&
+            station.Docker != null && station.Docker.DockedShip == ship && station.Docker.Door != null)
+        {
+            Docker dock = station.Docker;
+            Gate outer = ship.Airlock.OuterDoor;
+            Gate dockDoor = dock.Door;
+            Transform st = station.transform;
+            Vector3 chamberWorld = shipChamberNode.TemplateTransform != null
+                ? shipChamberNode.TemplateTransform.TransformPoint(shipChamberNode.LocalPos)
+                : shipChamberNode.LocalPos;
+
+            if (!GeneratedEdges.TryGetValue(shipChamberNode.Id, out List<Edge>? chamberEdges))
+            {
+                chamberEdges = [];
+                GeneratedEdges[shipChamberNode.Id] = chamberEdges;
+            }
+            for (int i = 0; i < stationSnap.DockEntries.Count; i++)
+            {
+                StationAutoNav.GeneratedNode entry = stationSnap.Nodes[stationSnap.DockEntries[i]];
+                if (!GeneratedEdges.TryGetValue(entry.GraphNode.Id, out List<Edge>? entryEdges)) continue;
+                Vector3 entryWorld = st.TransformPoint(entry.GraphNode.LocalPos);
+                float dist = Vector3.Distance(chamberWorld, entryWorld);
+                Gate[] gates = [outer, dockDoor];
+                chamberEdges.Add(new Edge(entry.GraphNode.Id, dist, gates, dock));
+                entryEdges.Add(new Edge(shipChamberNode.Id, dist, gates, dock));
+            }
+        }
+    }
+
+    private static void AppendSnapshotToGeneratedEdges(StationAutoNav.Snapshot snap)
+    {
         for (int i = 0; i < snap.StructuralNodeIndices.Count; i++)
         {
             StationAutoNav.GeneratedNode gn = snap.Nodes[snap.StructuralNodeIndices[i]];
@@ -388,35 +480,6 @@ public static partial class NavGraph
             }
             edgesA.Add(new Edge(b.GraphNode.Id, link.Cost, link.Gates));
             if (link.Bidirectional) edgesB.Add(new Edge(a.GraphNode.Id, link.Cost, link.Gates));
-        }
-
-        // Bridge ship airlock chamber to the station's verified dock entry nodes.
-        SpaceStation? station = snap.Station;
-        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
-        if (chamberNode != null && station != null && ship != null &&
-            ship.Airlock != null && ship.Airlock.OuterDoor != null &&
-            station.Docker != null && station.Docker.DockedShip == ship && station.Docker.Door != null)
-        {
-            Docker dock = station.Docker;
-            Gate outer = ship.Airlock.OuterDoor;
-            Gate dockDoor = dock.Door;
-            Transform st = station.transform;
-            Vector3 chamberWorld = chamberNode.TemplateTransform != null
-                ? chamberNode.TemplateTransform.TransformPoint(chamberNode.LocalPos)
-                : chamberNode.LocalPos;
-
-            List<Edge> chamberEdges = [];
-            GeneratedEdges[chamberNode.Id] = chamberEdges;
-            for (int i = 0; i < snap.DockEntries.Count; i++)
-            {
-                StationAutoNav.GeneratedNode entry = snap.Nodes[snap.DockEntries[i]];
-                if (!GeneratedEdges.TryGetValue(entry.GraphNode.Id, out List<Edge>? entryEdges)) continue;
-                Vector3 entryWorld = st.TransformPoint(entry.GraphNode.LocalPos);
-                float dist = Vector3.Distance(chamberWorld, entryWorld);
-                Gate[] gates = [outer, dockDoor];
-                chamberEdges.Add(new Edge(entry.GraphNode.Id, dist, gates, dock));
-                entryEdges.Add(new Edge(chamberNode.Id, dist, gates, dock));
-            }
         }
     }
 

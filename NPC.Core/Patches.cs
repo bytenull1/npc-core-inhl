@@ -869,14 +869,23 @@ internal static class Patches
     internal static class StationObstacles
     {
         [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
+        [HarmonyPrefix]
+        public static void Furniture_Move_Prefix(Furniture __instance, bool __runOriginal, out Vector3? __state)
+        {
+            __state = null;
+            if (!__runOriginal || __instance == null) return;
+            __state = __instance.transform.position;
+        }
+
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
         [HarmonyPostfix]
-        public static void Furniture_Move_Postfix(Furniture __instance, Vector3 position, bool __runOriginal)
+        public static void Furniture_Move_Postfix(Furniture __instance, Vector3 position, Vector3? __state, bool __runOriginal)
         {
             if (!__runOriginal) return;
 
             try
             {
-                NotifyFurniture(__instance, position);
+                NotifyFurniture(__instance, __state, position);
             }
             catch (Exception ex)
             {
@@ -892,7 +901,7 @@ internal static class Patches
 
             try
             {
-                NotifyFurniture(__instance, null);
+                NotifyFurniture(__instance, null, null);
             }
             catch (Exception ex)
             {
@@ -900,11 +909,16 @@ internal static class Patches
             }
         }
 
-        private static void NotifyFurniture(Furniture furniture, Vector3? destination)
+        private static void NotifyFurniture(Furniture furniture, Vector3? previous, Vector3? destination)
         {
             if (furniture == null) return;
-            StationAutoNav.NotifyObstacleChanged(furniture.transform.position, furniture.gameObject);
-            if (destination.HasValue) StationAutoNav.NotifyObstacleChanged(destination.Value, furniture.gameObject);
+            if (previous.HasValue) StationAutoNav.NotifyObstacleChanged(previous.Value, furniture.gameObject);
+            Vector3 current = furniture.transform.position;
+            StationAutoNav.NotifyObstacleChanged(current, furniture.gameObject);
+            if (destination.HasValue && (destination.Value - current).sqrMagnitude > 0.01f)
+            {
+                StationAutoNav.NotifyObstacleChanged(destination.Value, furniture.gameObject);
+            }
         }
     }
 }

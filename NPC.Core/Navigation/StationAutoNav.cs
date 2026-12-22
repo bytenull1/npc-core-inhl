@@ -235,6 +235,7 @@ internal sealed partial class StationAutoNav
     private static int _currentShipLayoutSig;
     private static float _pendingObstacleRebuildAt;
     private static readonly StationAutoNav Builder = new();
+    private static readonly StationAutoNav ShipBuilder = new();
     private static readonly Stopwatch Timer = new();
 
     internal static int Revision => _globalRevision;
@@ -576,7 +577,7 @@ internal sealed partial class StationAutoNav
         bool ok;
         try
         {
-            ok = Builder.BuildShip(ship, snap);
+            ok = ShipBuilder.BuildShip(ship, snap);
         }
         catch (Exception ex)
         {
@@ -587,7 +588,7 @@ internal sealed partial class StationAutoNav
         }
         finally
         {
-            Builder.ClearReferences();
+            ShipBuilder.ClearReferences();
         }
         Timer.Stop();
 

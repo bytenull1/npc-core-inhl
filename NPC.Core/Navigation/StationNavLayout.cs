@@ -30,6 +30,10 @@ internal static class StationNavLayout
     internal const float MaxShallowJogOffset = 0.45f;
     internal const float SliverChordMaxPerp = 0.35f;
     internal const float SliverChordMaxRatio = 1.10f;
+    internal const float StairUndersideSlab = 0.25f;
+    internal const float MinOpenDiagonalDist = 1.1f * Tile;
+    internal const float MaxOpenDiagonalDist = 2.3f * Tile;
+    internal const float MinOpenDiagonalAspect = 0.45f;
 
     /// <summary>
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
@@ -611,4 +615,71 @@ internal static class StationNavLayout
         if (forCornerBridge) return straight * 2.2f + Tile;
         return 0f;
     }
+
+    /// <summary>
+    /// Returns true when a floor point lies directly underneath a sloped BlockStairs flight
+    /// whose base sits below standing <paramref name="headroom"/> (prevents cramped under-stair
+    /// dead-end pockets without blocking landings or higher overhead flights).
+    /// </summary>
+    internal static bool IsUnderLowStair(Vector3 point, Vector3 flightCenter, Vector3 flightForward,
+        float headroom, float bodyRadius)
+    {
+        float dy = flightCenter.y - point.y;
+        if (dy < -0.15f || dy >= headroom) return false;
+
+        Vector3 fwd = new(flightForward.x, 0f, flightForward.z);
+        float fwdLenSqr = fwd.sqrMagnitude;
+        if (fwdLenSqr < 1e-4f) return false;
+        fwd /= MathF.Sqrt(fwdLenSqr);
+        Vector3 right = new(fwd.z, 0f, -fwd.x);
+
+        Vector3 delta = point - flightCenter;
+        float along = delta.x * fwd.x + delta.z * fwd.z;
+        float across = delta.x * right.x + delta.z * right.z;
+        float halfFootprint = Tile * 0.52f + bodyRadius * 0.5f;
+        return MathF.Abs(along) <= halfFootprint && MathF.Abs(across) <= halfFootprint;
+    }
+
+    /// <summary>
+    /// Returns true when two flat points form a clean octilinear diagonal candidate in open space
+    /// (bounded length, clearly diagonal rather than nearly cardinal).
+    /// </summary>
+    internal static bool IsCleanOpenDiagonal(Vector3 a, Vector3 b)
+    {
+        if (MathF.Abs(b.y - a.y) > MaxFlatDeltaY) return false;
+        float dx = MathF.Abs(b.x - a.x);
+        float dz = MathF.Abs(b.z - a.z);
+        float maxAxis = MathF.Max(dx, dz);
+        float minAxis = MathF.Min(dx, dz);
+        if (maxAxis < 1e-4f || minAxis < maxAxis * MinOpenDiagonalAspect) return false;
+        float distSqr = dx * dx + dz * dz;
+        return distSqr >= MinOpenDiagonalDist * MinOpenDiagonalDist &&
+               distSqr <= MaxOpenDiagonalDist * MaxOpenDiagonalDist;
+    }
+
+    /// <summary>
+    /// Returns true when 2D XZ segments <paramref name="a"/>-<paramref name="b"/> and
+    /// <paramref name="c"/>-<paramref name="d"/> strictly cross at an interior point (ignoring shared endpoints).
+    /// </summary>
+    internal static bool SegmentsCross2D(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        if (SameXZ(a, c) || SameXZ(a, d) || SameXZ(b, c) || SameXZ(b, d)) return false;
+        float d1 = Cross2D(c, d, a);
+        float d2 = Cross2D(c, d, b);
+        float d3 = Cross2D(a, b, c);
+        float d4 = Cross2D(a, b, d);
+        const float eps = 1e-4f;
+        return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+               ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+    }
+
+    private static bool SameXZ(Vector3 a, Vector3 b)
+    {
+        float dx = a.x - b.x;
+        float dz = a.z - b.z;
+        return dx * dx + dz * dz < 1e-4f;
+    }
+
+    private static float Cross2D(Vector3 o, Vector3 a, Vector3 b) =>
+        (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
 }

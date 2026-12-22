@@ -500,6 +500,7 @@ internal sealed partial class StationAutoNav
                 candWorld.y = hitY;
                 Vector3 candLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
                 if (FindRoomIndex(snap, candWorld) != node.RoomIndex || InsideDoorThreshold(snap, candLocal)) continue;
+                if (IsUnderLowStair(candWorld)) continue;
                 if (HasNearbyNode(snap, candLocal, MinBridgeClearDist, ignoreIndex: origin.NodeIndex)) continue;
                 ClearanceRank rank = EvaluateClearance(candWorld, candLocal, crossingGate: null);
                 if (rank == ClearanceRank.Blocked) continue;
@@ -694,7 +695,132 @@ internal sealed partial class StationAutoNav
             if (!changed) break;
         }
 
+        // 4. Add clean, non-crossing open-space diagonal links (zero X-webs, zero ramp/door clutter).
+        AddOpenSpaceDiagonals(snap, incident, removed);
+
         return removed;
+    }
+
+    private readonly record struct FlatSegment2D(Vector3 P, Vector3 Q, int Room, bool Outdoor,
+        float MinX, float MaxX, float MinZ, float MaxZ);
+
+    private void AddOpenSpaceDiagonals(Snapshot snap, List<int>[] incident, bool[] removed)
+    {
+        const int maxDiagsPerNode = 2;
+        const int maxTotalDegree = 6;
+
+        int count = snap.Nodes.Count;
+        List<NeighborPair> candidates = [];
+        int bucketRadius = Mathf.CeilToInt(MaxOpenDiagonalDist / BucketSize);
+
+        for (int i = 0; i < count; i++)
+        {
+            if (removed[i]) continue;
+            GeneratedNode a = snap.Nodes[i];
+            if (a.Kind != NodeKind.Flat || a.Clearance != ClearanceRank.Preferred) continue;
+            Vector2Int key = Bucket(a.LocalFeet);
+            for (int dx = -bucketRadius; dx <= bucketRadius; dx++)
+            {
+                for (int dz = -bucketRadius; dz <= bucketRadius; dz++)
+                {
+                    if (!nodeBuckets.TryGetValue(new Vector2Int(key.x + dx, key.y + dz), out List<int>? bucket)) continue;
+                    foreach (int j in bucket)
+                    {
+                        if (j <= i || removed[j]) continue;
+                        GeneratedNode b = snap.Nodes[j];
+                        if (b.Kind != NodeKind.Flat || b.Clearance != ClearanceRank.Preferred) continue;
+                        if (b.RoomIndex != a.RoomIndex || b.IsOutdoor != a.IsOutdoor) continue;
+                        if (!IsCleanOpenDiagonal(a.LocalFeet, b.LocalFeet)) continue;
+                        if (HasAnyEdge(snap, i, j, incident[i])) continue;
+                        Vector3 d = b.LocalFeet - a.LocalFeet;
+                        d.y = 0f;
+                        candidates.Add(new NeighborPair(i, j, d.sqrMagnitude));
+                    }
+                }
+            }
+        }
+
+        if (candidates.Count == 0) return;
+        candidates.Sort(ComparePairs);
+
+        List<FlatSegment2D> activeEdges = new(snap.Links.Count);
+        for (int i = 0; i < snap.Links.Count; i++)
+        {
+            GeneratedLink link = snap.Links[i];
+            if (link.A < 0 || link.B < 0 || removed[link.A] || removed[link.B] || !IsFlatLink(link)) continue;
+            GeneratedNode na = snap.Nodes[link.A];
+            GeneratedNode nb = snap.Nodes[link.B];
+            if (na.RoomIndex != nb.RoomIndex || na.IsOutdoor != nb.IsOutdoor) continue;
+            Vector3 p = na.LocalFeet;
+            Vector3 q = nb.LocalFeet;
+            activeEdges.Add(new FlatSegment2D(p, q, na.RoomIndex, na.IsOutdoor,
+                Mathf.Min(p.x, q.x), Mathf.Max(p.x, q.x), Mathf.Min(p.z, q.z), Mathf.Max(p.z, q.z)));
+        }
+
+        int[] diagCount = new int[count];
+        foreach (NeighborPair pair in candidates)
+        {
+            if (diagCount[pair.A] >= maxDiagsPerNode || diagCount[pair.B] >= maxDiagsPerNode) continue;
+            if (ActiveDegree(snap, pair.A, incident[pair.A], removed) >= maxTotalDegree ||
+                ActiveDegree(snap, pair.B, incident[pair.B], removed) >= maxTotalDegree) continue;
+
+            GeneratedNode a = snap.Nodes[pair.A];
+            GeneratedNode b = snap.Nodes[pair.B];
+            float dist = Mathf.Sqrt(pair.Distance);
+            if (HasShortFlatPath(snap, incident, removed, pair.A, pair.B, dist * 1.25f)) continue;
+
+            float minX = Mathf.Min(a.LocalFeet.x, b.LocalFeet.x);
+            float maxX = Mathf.Max(a.LocalFeet.x, b.LocalFeet.x);
+            float minZ = Mathf.Min(a.LocalFeet.z, b.LocalFeet.z);
+            float maxZ = Mathf.Max(a.LocalFeet.z, b.LocalFeet.z);
+            bool crosses = false;
+            for (int e = 0; e < activeEdges.Count; e++)
+            {
+                FlatSegment2D seg = activeEdges[e];
+                if (seg.Room != a.RoomIndex || seg.Outdoor != a.IsOutdoor) continue;
+                if (seg.MaxX < minX || seg.MinX > maxX || seg.MaxZ < minZ || seg.MinZ > maxZ) continue;
+                if (Mathf.Abs((seg.P.y + seg.Q.y) * 0.5f - (a.LocalFeet.y + b.LocalFeet.y) * 0.5f) > MaxFlatDeltaY * 2f)
+                    continue;
+                if (SegmentsCross2D(a.LocalFeet, b.LocalFeet, seg.P, seg.Q))
+                {
+                    crosses = true;
+                    break;
+                }
+            }
+            if (crosses) continue;
+            if (!CanWalkBothWays(snap, a, b)) continue;
+
+            AddFlatLinkTracked(snap, incident, pair.A, pair.B);
+            diagCount[pair.A]++;
+            diagCount[pair.B]++;
+            activeEdges.Add(new FlatSegment2D(a.LocalFeet, b.LocalFeet, a.RoomIndex, a.IsOutdoor, minX, maxX, minZ, maxZ));
+        }
+    }
+
+    private bool HasShortFlatPath(Snapshot snap, List<int>[] incident, bool[] removed, int start, int goal, float budget)
+    {
+        localSearch.Clear();
+        localCosts.Clear();
+        localSearch.Enqueue(start);
+        localCosts.Add(start, 0f);
+        while (localSearch.Count > 0)
+        {
+            int cur = localSearch.Dequeue();
+            float cost = localCosts[cur];
+            foreach (int edgeIdx in incident[cur])
+            {
+                GeneratedLink link = snap.Links[edgeIdx];
+                if (link.A < 0 || link.B < 0 || !IsFlatLink(link)) continue;
+                int nextNode = link.A == cur ? link.B : link.A;
+                if (removed[nextNode]) continue;
+                float nextCost = cost + link.Cost;
+                if (nextCost > budget || (localCosts.TryGetValue(nextNode, out float prev) && nextCost >= prev)) continue;
+                if (nextNode == goal) return true;
+                localCosts[nextNode] = nextCost;
+                localSearch.Enqueue(nextNode);
+            }
+        }
+        return false;
     }
 
     private void MergeNearDuplicates(Snapshot snap, List<int>[] incident, bool[] removed)

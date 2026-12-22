@@ -170,9 +170,11 @@ red marks unreachable nodes and rejected crossings.
 #### Generation and room streaming
 
 1. **Tile centres.** A clear centre stays in place even when its clearance is tight. Blocked
-   centres try cardinal and diagonal offsets inside the tile. After initial linking, any isolated
-   interior flat tile node tries alternate offsets in its tile to recover reachable corners around
-   furniture. Modules use a stable ID order.
+   centres try cardinal and diagonal offsets inside the tile. Floor samples directly beneath low
+   `BlockStairs` flights (within standing headroom) are excluded so cramped under-stair dead-end
+   pockets are not sampled. After initial linking, any isolated interior flat tile node tries
+   alternate offsets in its tile to recover reachable corners around furniture. Modules use a
+   stable ID order.
 2. **Explicit approaches.** Ramps try the adjacent on-grid landing first, then nearer and lateral
    fallbacks. Each linked interior door has a pair of threshold approaches. Neighboring tiles
    connect to the approach on their side, and the crossing between the two approaches carries the
@@ -189,34 +191,41 @@ red marks unreachable nodes and rejected crossings.
    link before inserting a right-angle corner bridge, keeping open cardinal squares diagonal-free.
    Passage checks use floor continuity, the capsule, slope, step height and gate clearance in both
    directions, including along ramps and validated stair flights.
-5. **Detour-bounded simplification.** Near-duplicate unpinned nodes within 0.45 m merge when the
-   survivor can safely inherit every neighbor link. Open-grid centres collapse only when both
-   direct cardinal cross-edges pass clearance, preventing hollow-square perimeter detours.
-   Narrow sliver-triangle chords and collinear overlapping edges are pruned before collinear runs
-   and shallow aisle jogs collapse iteratively up to three tiles after a new bidirectional
-   clearance check. The simplifier keeps genuine corners, dead ends, special approaches and room
-   boundaries.
+5. **Detour-bounded simplification and open-space diagonals.** Near-duplicate unpinned nodes
+   within 0.45 m merge when the survivor can safely inherit every neighbor link. Open-grid centres
+   collapse only when both direct cardinal cross-edges pass clearance, preventing hollow-square
+   perimeter detours. Narrow sliver-triangle chords and collinear overlapping edges are pruned
+   before collinear runs and shallow aisle jogs collapse iteratively up to three tiles after a new
+   bidirectional clearance check. The simplifier keeps genuine corners, dead ends, special
+   approaches and room boundaries. Finally, `AddOpenSpaceDiagonals` adds clean, non-crossing
+   octilinear diagonal links between preferred-clearance flat nodes (capped per node, zero
+   diagonal X-webs, zero ramp/door clutter).
 6. **Dock-rooted reachability, EVA airlocks, and outdoor separation.** Each EVA airlock links
    `indoor approach <-> airlock chamber (Ground) <-> exterior approach (Outdoor)` with its
    `InnerDoor` and `OuterDoor` gates attached, so `NpcDoors.BlocksRouting` and `NodeType.Outdoor`
    enforce [an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)
-   at runtime. `ClassifyReachability` runs one structural BFS across dock and airlock entries
-   (classifying airlock chambers and airlock-separated indoor rooms as `DoorGated` instead of
-   `Unreachable`), one live-accessible indoor BFS from verified dock entries (never picking the
-   largest component or entering `Outdoor` nodes), and one exterior BFS from EVA airlock outer
-   exits for `OutdoorUsable` (`NodeType.Outdoor`). Bounded exterior terrain discovery seeds only
-   from ground-level exterior stair landings and airlock exterior exits, validates each step with
-   bidirectional passage clearance, and prunes any terrain nodes that cannot link back to the
-   seed component.
-7. **Route-time diagonal path smoothing.** The static graph stays cardinal-first, and `FindPath`
-   string-pulls flat runs across live-loaded rooms whenever the direct shortcut passes full padded
-   walker-capsule clearance, continuous flat floor, and door/airlock checks, without skipping
-   doorway approaches, docks, ramps, or stairs.
+   at runtime. Stair validation and stair-landing clearance exempt airlock gate colliders so open
+   airlock door leaves cannot disconnect exterior staircases. `ClassifyReachability` runs one
+   structural BFS across dock and airlock entries (classifying airlock chambers and
+   airlock-separated indoor rooms as `DoorGated` instead of `Unreachable`), one live-accessible
+   indoor BFS from verified dock entries (never picking the largest component or entering
+   `Outdoor` nodes), and one exterior BFS from EVA airlock outer exits for `OutdoorUsable`
+   (`NodeType.Outdoor`). Bounded exterior terrain discovery seeds only from ground-level exterior
+   stair landings and airlock exterior exits, expands across the station's fenced exterior play
+   area, validates each step with bidirectional passage clearance, and prunes any terrain nodes
+   that cannot link back to the seed component.
+7. **Route-time diagonal path smoothing.** `FindPath` string-pulls flat runs across live-loaded
+   rooms whenever the direct shortcut passes full padded walker-capsule clearance, continuous flat
+   floor, and door/airlock checks, without skipping doorway approaches, docks, ramps, or stairs.
 
-The snapshot caches until invalidated by station change, placement change, save switch, undock
-(`Docker.Undock`), scene reset, feature disable, or explicit `NavGraph.InvalidateGeneratedStation`.
-Between rebuilds, `RefreshDynamicDoors` updates door access states in place without re-sampling
-geometry.
+`StationAutoNav.EnsureFresh` waits until `GameManager.Instance.SceneFullyLoaded` is true before
+building or caching a snapshot, preventing mid-load cache corruption when saving/reloading with the
+preview open. The snapshot caches until invalidated by station change, placement change, save load
+(`SceneLoader.LoadGame` / `LoadScene`), undock (`Docker.Undock`), scene reset, feature disable,
+explicit `NavGraph.InvalidateGeneratedStation`, or a debounced rebuild when furniture or crates
+(`Furniture.Move`/`Destroy`, `Grabbable.Grab`/`Release`/`Carry`/`Uncarry`/`Destroy`) move or are
+removed inside the docked station's bounds. Between rebuilds, `RefreshDynamicDoors` updates door
+access states in place without re-sampling geometry.
 
 #### Opt-in generated routing
 

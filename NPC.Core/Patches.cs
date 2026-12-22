@@ -93,6 +93,34 @@ internal static class Patches
             }
         }
 
+        [HarmonyPatch(typeof(SceneLoader), nameof(SceneLoader.LoadGame))]
+        [HarmonyPrefix]
+        public static void SceneLoader_LoadGame_Prefix()
+        {
+            try
+            {
+                StationAutoNav.Invalidate("Loading save");
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(SceneLoader), nameof(SceneLoader.LoadScene))]
+        [HarmonyPrefix]
+        public static void SceneLoader_LoadScene_Prefix()
+        {
+            try
+            {
+                StationAutoNav.Invalidate("Loading scene");
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
         private static void StartScene()
         {
             SaveData? save = SceneLoader.Instance != null ? SceneLoader.Instance.SaveData : null;
@@ -834,6 +862,75 @@ internal static class Patches
                 if (value) agent.UnparkFromShip();
                 else agent.ParkWithShip();
             }
+        }
+    }
+
+    [HarmonyPatch, Description("automatic station navigation invalidation when furniture or crates move")]
+    internal static class StationObstacles
+    {
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
+        [HarmonyPostfix]
+        public static void Furniture_Move_Postfix(Furniture __instance, Vector3 position, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+
+            try
+            {
+                NotifyFurniture(__instance, position);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Destroy))]
+        [HarmonyPostfix]
+        public static void Furniture_Destroy_Postfix(Furniture __instance, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+
+            try
+            {
+                NotifyFurniture(__instance, null);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Grab))]
+        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Release))]
+        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Carry))]
+        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Uncarry))]
+        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Destroy))]
+        [HarmonyPostfix]
+        public static void Grabbable_Changed_Postfix(Grabbable __instance, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+
+            try
+            {
+                NotifyGrabbable(__instance);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        private static void NotifyFurniture(Furniture furniture, Vector3? destination)
+        {
+            if (furniture == null) return;
+            StationAutoNav.NotifyObstacleChanged(furniture.transform.position, furniture.gameObject);
+            if (destination.HasValue) StationAutoNav.NotifyObstacleChanged(destination.Value, furniture.gameObject);
+        }
+
+        private static void NotifyGrabbable(Grabbable item)
+        {
+            if (item == null) return;
+            StationAutoNav.NotifyObstacleChanged(item.transform.position, item.gameObject);
         }
     }
 }

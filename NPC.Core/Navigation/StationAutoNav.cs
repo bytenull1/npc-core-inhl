@@ -116,6 +116,9 @@ internal sealed partial class StationAutoNav
         public float WalkerHeight;
         public float WalkerStep;
         public float WalkerSlope;
+        public bool HasBounds;
+        public Vector3 BoundsMinLocal;
+        public Vector3 BoundsMaxLocal;
 
         public readonly List<GeneratedNode> Nodes = [];
         public readonly Dictionary<int, GeneratedNode> NodesById = [];
@@ -163,10 +166,16 @@ internal sealed partial class StationAutoNav
             BridgeNodeCount = 0;
             PrunedNodeCount = 0;
             StairSummary = null;
+            HasBounds = false;
+            BoundsMinLocal = Vector3.zero;
+            BoundsMaxLocal = Vector3.zero;
         }
     }
 
     private delegate bool VisitModules(SpaceStation station, Action<Guid, string, Transform?, Gate?> read);
+
+    private const float ObstacleDebounceSeconds = 0.35f;
+    private const float ObstacleBoundsMargin = 2.5f;
 
     private static VisitModules? _visit;
     private static bool _eventsBound;
@@ -174,6 +183,7 @@ internal sealed partial class StationAutoNav
     private static int _globalRevision;
     private static int _nextGeneratedId = -1;
     private static Snapshot? _current;
+    private static float _pendingObstacleRebuildAt;
     private static readonly StationAutoNav Builder = new();
     private static readonly Stopwatch Timer = new();
     private static float _lastUnavailableLogAt = -999f;
@@ -183,6 +193,7 @@ internal sealed partial class StationAutoNav
 
     internal static void Invalidate(string reason)
     {
+        _pendingObstacleRebuildAt = 0f;
         if (_current != null)
         {
             _current.Station = null;
@@ -196,9 +207,46 @@ internal sealed partial class StationAutoNav
 
     internal static void ResetScene()
     {
-        _eventsBound = false;
         _visit = null;
         Invalidate("Scene reset");
+    }
+
+    internal static void NotifyObstacleChanged(Vector3 worldPos, GameObject? obj = null)
+    {
+        if (GameManager.Instance == null || !GameManager.Instance.SceneFullyLoaded) return;
+        Snapshot? snap = _current;
+        if (snap == null || !snap.Available || snap.Station == null) return;
+
+        Vector3 local = snap.Station.transform.InverseTransformPoint(worldPos);
+        bool relevant = snap.HasBounds &&
+            local.x >= snap.BoundsMinLocal.x - ObstacleBoundsMargin &&
+            local.x <= snap.BoundsMaxLocal.x + ObstacleBoundsMargin &&
+            local.y >= snap.BoundsMinLocal.y - ObstacleBoundsMargin &&
+            local.y <= snap.BoundsMaxLocal.y + ObstacleBoundsMargin &&
+            local.z >= snap.BoundsMinLocal.z - ObstacleBoundsMargin &&
+            local.z <= snap.BoundsMaxLocal.z + ObstacleBoundsMargin;
+
+        if (!relevant)
+        {
+            float nearSqr = ObstacleBoundsMargin * ObstacleBoundsMargin;
+            for (int i = 0; i < snap.Rejected.Count; i++)
+            {
+                RejectedCrossing r = snap.Rejected[i];
+                if ((r.LocalA - local).sqrMagnitude <= nearSqr || (r.LocalB - local).sqrMagnitude <= nearSqr)
+                {
+                    relevant = true;
+                    break;
+                }
+            }
+        }
+        if (!relevant) return;
+
+        _pendingObstacleRebuildAt = Time.unscaledTime + ObstacleDebounceSeconds;
+        if (NpcLog.Level >= 2)
+        {
+            string label = obj != null ? obj.name : "obstacle";
+            NpcLog.Core.LogInfo($"[autonav] Queued debounced rebuild for moved/removed '{label}' at {local:F2}");
+        }
     }
 
     internal static void NotifyRoomLoaded(Room room)
@@ -298,6 +346,12 @@ internal sealed partial class StationAutoNav
 
     internal static Snapshot EnsureFresh(SpaceStation? station, bool forceRebuild = false, bool forPreview = false)
     {
+        if (GameManager.Instance == null || !GameManager.Instance.SceneFullyLoaded ||
+            (SceneLoader.Instance != null && SceneLoader.Instance.initializationStage))
+        {
+            return EmptySnapshot("Scene still loading");
+        }
+
         if (station == null)
         {
             return EmptySnapshot("Dock at one campaign station");
@@ -322,15 +376,20 @@ internal sealed partial class StationAutoNav
             return EmptySnapshot("Station geometry is optimized (too far)");
         }
 
-        if (sameStation && _current != null && !forceRebuild && !_current.PendingRoomRefinements && _current.Available)
+        bool obstacleRebuildDue = sameStation && _current != null && _pendingObstacleRebuildAt > 0f &&
+            Time.unscaledTime >= _pendingObstacleRebuildAt;
+
+        if (sameStation && _current != null && !forceRebuild && !obstacleRebuildDue &&
+            !_current.PendingRoomRefinements && _current.Available)
         {
             _current.LastWasCacheHit = true;
             RefreshDynamicDoors(_current, NpcRegistry.ActingNpc as NpcAgent, force: false);
             return _current;
         }
 
+        _pendingObstacleRebuildAt = 0f;
         Snapshot snap = sameStation && _current != null ? _current : new Snapshot();
-        bool wasRefine = sameStation && snap.PendingRoomRefinements && !forceRebuild && snap.Available;
+        bool wasRefine = sameStation && snap.PendingRoomRefinements && !forceRebuild && !obstacleRebuildDue && snap.Available;
         if (!sameStation)
         {
             snap.LiveMeasuredRooms.Clear();

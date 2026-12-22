@@ -382,4 +382,56 @@ public sealed class StationNavLayoutTests
         Assert.Equal(RampApproachOffset, lower[1].z, 2);
         Assert.Equal(-RampApproachOffset, upper[1].z, 2);
     }
+
+    [Fact]
+    public void IsUnderLowStair_ExcludesCrampedUndersideAndAllowsHighFlightOrLandings()
+    {
+        Vector3 flight0 = new(0f, 0f, 0f);
+        Vector3 flight1 = new(0f, Tile, 0f);
+        Vector3 flight2 = new(0f, 2f * Tile, 0f);
+        Vector3 fwd = new(0f, 0f, 1f);
+
+        // Directly under flight 0 and anywhere inside flight 1's footprint (even slid toward the high edge): cramped.
+        Assert.True(IsUnderLowStair(new(0f, 0f, 0f), flight0, fwd, 1.85f, 0.22f));
+        Assert.True(IsUnderLowStair(new(0f, 0f, 0f), flight1, fwd, 1.85f, 0.22f));
+        Assert.True(IsUnderLowStair(new(0f, 0f, -0.4f), flight1, fwd, 1.85f, 0.22f));
+        Assert.True(IsUnderLowStair(new(0f, 0f, 0.4f), flight1, fwd, 1.85f, 0.22f));
+
+        // Directly under flight 2 (2.5 m up): full standing headroom (>= 1.85 m).
+        Assert.False(IsUnderLowStair(new(0f, 0f, 0f), flight2, fwd, 1.85f, 0.22f));
+
+        // Foot landing (1 tile behind) and head landing (1 tile ahead): outside flight footprint.
+        Assert.False(IsUnderLowStair(new(0f, 0f, -Tile), flight0, fwd, 1.85f, 0.22f));
+        Assert.False(IsUnderLowStair(new(0f, Tile, Tile), flight0, fwd, 1.85f, 0.22f));
+    }
+
+    [Fact]
+    public void IsCleanOpenDiagonal_AcceptsOctilinearSquaresAndRejectsCardinalOrOverlong()
+    {
+        // 1x1 square diagonal (1.768 m) and 2x1 / 1.5x1.5 open diagonal accepted.
+        Assert.True(IsCleanOpenDiagonal(Vector3.zero, new(Tile, 0f, Tile)));
+        Assert.True(IsCleanOpenDiagonal(Vector3.zero, new(2f * Tile, 0f, Tile)));
+
+        // Cardinal, too short, too long, or elevation step rejected.
+        Assert.False(IsCleanOpenDiagonal(Vector3.zero, new(Tile, 0f, 0f)));
+        Assert.False(IsCleanOpenDiagonal(Vector3.zero, new(0.5f, 0f, 0.5f)));
+        Assert.False(IsCleanOpenDiagonal(Vector3.zero, new(3f * Tile, 0f, 3f * Tile)));
+        Assert.False(IsCleanOpenDiagonal(Vector3.zero, new(Tile, 0.4f, Tile)));
+    }
+
+    [Fact]
+    public void SegmentsCross2D_DetectsXWebsAndIgnoresSharedEndpoints()
+    {
+        Vector3 a = new(0f, 0f, 0f);
+        Vector3 b = new(Tile, 0f, Tile);
+        Vector3 c = new(Tile, 0f, 0f);
+        Vector3 d = new(0f, 0f, Tile);
+
+        // Opposite diagonals of a square cross -> X-web prevented.
+        Assert.True(SegmentsCross2D(a, b, c, d));
+        // Edges sharing a corner endpoint do not cross.
+        Assert.False(SegmentsCross2D(a, b, a, c));
+        // Parallel non-intersecting edges do not cross.
+        Assert.False(SegmentsCross2D(a, c, d, b));
+    }
 }

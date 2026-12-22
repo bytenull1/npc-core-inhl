@@ -175,7 +175,7 @@ internal sealed partial class StationAutoNav
         private static Vector2Int Cell(Vector3 p) => new(Mathf.FloorToInt(p.x / CellSize), Mathf.FloorToInt(p.z / CellSize));
 
         internal bool IntersectsCapsule(Vector3 bottom, Vector3 top, Vector3 localFeet, float radius, Gate? gate,
-            bool ignoreCrates = false)
+            bool ignoreCrates = false, bool ignoreAirlockGates = false)
         {
             if (capsule == null) return false;
             Vector3 min = localFeet - new Vector3(radius, 0f, radius);
@@ -196,6 +196,11 @@ internal sealed partial class StationAutoNav
                         Collider col = shape.Source;
                         if (col == null || (gate != null && col.transform.IsChildOf(gate.transform))) continue;
                         if (ignoreCrates && IsMovableCrate(col)) continue;
+                        if (ignoreAirlockGates)
+                        {
+                            Gate? parentGate = col.GetComponentInParent<Gate>();
+                            if (parentGate != null && NPC.Core.World.NpcDoors.IsAirlockGate(parentGate)) continue;
+                        }
                         if (Physics.ComputePenetration(capsule, center, Quaternion.identity, shape.Probe,
                             col.transform.position, col.transform.rotation, out _, out _)) return true;
                     }

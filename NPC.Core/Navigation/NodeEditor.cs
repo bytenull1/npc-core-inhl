@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using BepInEx.Configuration;
 using NPC.Core.Agents;
@@ -10,26 +9,22 @@ using UnityEngine;
 namespace NPC.Core.Navigation;
 
 /// <summary>
-/// In-game node editor: pooled LineRenderers for the 3D overlay, IMGUI for the
-/// panel. Toggle with 'node_editor' or the configured key (default F8); all keys
-/// live in the BepInEx config section "NodeEditor". docs/reference.md §3
+/// In-game generated navigation overlay: pooled LineRenderers for the 3D overlay and
+/// IMGUI for the summary panel. Toggle with 'node_editor' or the configured key (default F8);
+/// keys live in the BepInEx config section "NodeEditor". docs/reference.md#3-node-editor
 /// </summary>
-internal sealed partial class NodeEditor : MonoBehaviour
+internal sealed class NodeEditor : MonoBehaviour
 {
-    private int? selectedNode;
-    private int? lastSelectedNode;
-    private int? markedNode; // first node of a pending link
     private readonly StringBuilder hudText = new();
     private readonly GUIContent hudContent = new();
-    private float lastPlaceTime = 0f;
-    private float lastDeleteTime = 0f;
     private float visUpdateTimer = 0f;
     private bool active;
     private bool previewEnabled;
     private bool inspectPreview;
-    private bool showLegacyOverlay;
     private CampaignPreview? preview;
-    private bool showConnections = false;
+    private Vector3 lastPlayerPos = Vector3.zero;
+    private string shipSummary = "";
+    private GUIStyle? hudStyle;
 
     internal bool InspectPreview
     {
@@ -41,28 +36,17 @@ internal sealed partial class NodeEditor : MonoBehaviour
         }
     }
 
-    // Cached node positions (refreshed each frame while editor is active)
-    private List<Vector3>? cachedNodes = null;
-    private float cacheRefreshAt = 0f;
-    private Vector3 lastPlayerPos = Vector3.zero;
-
-    // Markers and edges only draw near the player, so a large graph does not paint
-    // off-screen crosshairs and long-haul lines across the whole sector.
     private const float ConnectionWidth = 0.025f;
-    private static readonly Vector3 ConnectionLift = Vector3.up * 0.5f;
-
     private const float MaxDrawnEdgePlayerDist = 80f;
     private const float MaxDrawnNodePlayerDist = 80f;
 
     private readonly List<LineRenderer> nodeVisLines = [];
     private readonly List<LineRenderer> connVisLines = [];
-    // A node is drawn as a cross along these.
     private static readonly Vector3[] CrossAxes = [Vector3.up, Vector3.right, Vector3.forward];
-    private readonly List<(Vector3 a, Vector3 b)> edgeLines = [];
     private Material? lrMaterial = null;
 
     /// <summary>
-    /// Toggle the editor on/off.
+    /// Toggle the overlay on/off.
     /// </summary>
     internal bool Active
     {
@@ -77,24 +61,9 @@ internal sealed partial class NodeEditor : MonoBehaviour
 
     private void OnEditorOpened()
     {
-        showLegacyOverlay = NpcCorePlugin.ConfigEditorShowLegacy != null && NpcCorePlugin.ConfigEditorShowLegacy.Value;
-        if (AnyAgentUsesGeneratedNav()) previewEnabled = true;
+        previewEnabled = true;
         visUpdateTimer = 0f;
     }
-
-    private static bool AnyAgentUsesGeneratedNav()
-    {
-        bool sawAny = false;
-        foreach (INpc npc in NpcRegistry.All)
-        {
-            if (npc is not NpcAgent agent || agent == null || npc.IsDead || !npc.IsActive) continue;
-            sawAny = true;
-            if (agent.Settings.UseGeneratedStationNavigation) return true;
-        }
-        return !sawAny;
-    }
-
-    private bool DrawLegacyActive => !previewEnabled || showLegacyOverlay;
 
     private static bool KeyDown(ConfigEntry<KeyboardShortcut> entry)
     {
@@ -116,11 +85,10 @@ internal sealed partial class NodeEditor : MonoBehaviour
         StationAutoNav.Tick();
         bool consoleOpen = NpcConsole.IsOpen;
 
-        // Toggle key works even while the editor is closed (F8 by default).
         if (!consoleOpen && KeyDown(NpcCorePlugin.ConfigEditorToggleKey))
         {
             Active = !Active;
-            NpcLog.Log.LogInfo("[editor] Editor " + (Active ? "opened" : "closed"));
+            NpcLog.Log.LogInfo("[editor] Overlay " + (Active ? "opened" : "closed"));
         }
 
         Player? player = Active && GameManager.Instance != null && !consoleOpen ? NpcPlayer.Pilot : null;
@@ -132,111 +100,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
             return;
         }
 
-        Vector3 playerPos = player.Controller.CachedTransform.position;
-        lastPlayerPos = playerPos;
-
-        bool drawLegacy = DrawLegacyActive;
-
-        // Refresh cached legacy node positions only when the legacy overlay/editor is active.
-        if (drawLegacy && (cachedNodes == null || Time.time >= cacheRefreshAt))
-        {
-            cachedNodes = NavGraph.GetAllNodesWorld();
-            cacheRefreshAt = Time.time + 0.2f;
-
-            // Nearest to the player on the same deck: without the height filter,
-            // nodes a floor away steal the selection and Delete removes the wrong
-            // one. docs/invariants.md#floor-to-floor
-            selectedNode = null;
-            float bestDistanceSquared = 3f * 3f;
-            for (int i = 0; i < cachedNodes.Count; i++)
-            {
-                Vector3 p = cachedNodes[i];
-                if (Mathf.Abs(p.y - playerPos.y) > 2.5f) continue;
-                // A node in a room not built sits where that room will stand, often on top of a live one.
-                if (!NavGraph.IsNodeActive(i)) continue;
-
-                float distanceSquared = (p - playerPos).sqrMagnitude;
-                if (distanceSquared < bestDistanceSquared)
-                {
-                    bestDistanceSquared = distanceSquared;
-                    selectedNode = i;
-                }
-            }
-        }
-        else if (!drawLegacy)
-        {
-            selectedNode = null;
-            markedNode = null;
-        }
-
-        if (drawLegacy)
-        {
-            // Key: Place (Insert by default, or Numpad0) a node at player position
-            if ((KeyDown(NpcCorePlugin.ConfigEditorPlaceKey) || Input.GetKeyDown(KeyCode.Keypad0)) &&
-                Time.time - lastPlaceTime > 0.3f)
-            {
-                lastPlaceTime = Time.time;
-                NpcLog.Log.LogInfo("[editor] " + NavGraph.AddNode(playerPos));
-                cachedNodes = NavGraph.GetAllNodesWorld();
-            }
-
-            // Key: Delete (by default) removes the nearest node
-            if (KeyDown(NpcCorePlugin.ConfigEditorDeleteKey) && selectedNode is { } deleteIndex &&
-                Time.time - lastDeleteTime > 0.3f)
-            {
-                lastDeleteTime = Time.time;
-                Vector3 removed = NavGraph.GetNodeWorld(deleteIndex);
-                string? removedOwner = NavGraph.GetNodeOwner(deleteIndex);
-                NavGraph.RemoveNode(deleteIndex);
-                cachedNodes = NavGraph.GetAllNodesWorld();
-                selectedNode = null;
-                NpcLog.Log.LogInfo($"[editor] Node removed at {removed.ToString("0.00", CultureInfo.InvariantCulture)} owner '{removedOwner}' (total {NavGraph.AuthoredNodeCount})");
-            }
-
-            // Key: L (by default) toggles connection line rendering
-            if (KeyDown(NpcCorePlugin.ConfigEditorLinksKey))
-            {
-                showConnections = !showConnections;
-                visUpdateTimer = 0f;
-            }
-
-            // Key: K (by default) - two-phase linking. First press marks the selected
-            // node; the second press (at another node) creates or removes the link
-            // between the marked and the currently selected node.
-            HandleLinkKey(NpcCorePlugin.ConfigEditorForceLinkKey);
-
-            // Key: U (by default) removes every link of the selected node in one go.
-            if (KeyDown(NpcCorePlugin.ConfigEditorClearLinksKey) && selectedNode is { } clearIndex)
-            {
-                int cleared = NavGraph.ClearLinks(clearIndex);
-                NpcLog.Log.LogInfo(cleared > 0
-                    ? $"[editor] Node #{clearIndex}: {cleared} link(s) removed"
-                    : $"[editor] Node #{clearIndex} has no links");
-                UpdateVisualization();
-            }
-
-            // Key: T (by default) cycles the selected node's type Ground <-> Stair <-> Outdoor.
-            if (KeyDown(NpcCorePlugin.ConfigEditorTypeKey) && selectedNode is { } typeIndex)
-            {
-                NodeType current = NavGraph.GetNodeType(typeIndex);
-                NodeType next = current switch
-                {
-                    NodeType.Stair => NodeType.Outdoor,
-                    NodeType.Outdoor => NodeType.Ground,
-                    _ => NodeType.Stair,
-                };
-                NavGraph.SetNodeType(typeIndex, next);
-                NpcLog.Log.LogInfo($"[editor] Node #{typeIndex} type: {next}");
-                UpdateVisualization();
-            }
-
-            // Key: F6 (by default) saves. F5 is the game's QuickSave - never bind it here.
-            if (KeyDown(NpcCorePlugin.ConfigEditorSaveKey))
-            {
-                NavGraph.Save();
-                NpcLog.Log.LogInfo("[editor] Nodes saved (" + NavGraph.AuthoredNodeCount + " nodes)");
-            }
-        }
+        lastPlayerPos = player.Controller.CachedTransform.position;
 
         if (KeyDown(NpcCorePlugin.ConfigEditorPreviewKey))
         {
@@ -249,55 +113,30 @@ internal sealed partial class NodeEditor : MonoBehaviour
             inspectPreview = !inspectPreview;
             visUpdateTimer = 0f;
         }
-        if (KeyDown(NpcCorePlugin.ConfigEditorLegacyKey))
-        {
-            showLegacyOverlay = !showLegacyOverlay;
-            visUpdateTimer = 0f;
-        }
+
         visUpdateTimer -= Time.unscaledDeltaTime;
-        if (visUpdateTimer <= 0f || selectedNode != lastSelectedNode)
+        if (visUpdateTimer <= 0f)
         {
             visUpdateTimer = 0.2f;
-            lastSelectedNode = selectedNode;
             UpdateVisualization();
         }
     }
 
-    /// <summary>
-    /// Two-phase linking: mark a node, walk to another one, press again to link them
-    /// (or to remove the link, if pressed at an already-linked pair).
-    /// </summary>
-    private void HandleLinkKey(ConfigEntry<KeyboardShortcut> entry)
+    private NpcAgent? NearestAgent()
     {
-        if (!KeyDown(entry)) return;
-
-        if (markedNode is not { } marked)
+        NpcAgent? nearest = null;
+        float best = MaxDrawnNodePlayerDist * MaxDrawnNodePlayerDist;
+        foreach (INpc npc in NpcRegistry.All)
         {
-            if (selectedNode is not { } toMark)
-            {
-                NpcLog.Log.LogWarning("[editor] No node selected - stand closer to one first");
-                return;
-            }
-            markedNode = toMark;
-            NpcLog.Log.LogInfo($"[editor] Marked node #{toMark} - now stand at another node and press {KeyName(entry)} to link (press on the same node to cancel)");
-            UpdateVisualization();
-            return;
-        }
+            if (npc is not NpcAgent agent || agent == null || npc.IsDead || !npc.IsActive) continue;
 
-        if (selectedNode is not { } selected || selected == marked)
-        {
-            markedNode = null;
-            NpcLog.Log.LogInfo("[editor] Link mark cancelled");
-            UpdateVisualization();
-            return;
-        }
+            float distance = (npc.Transform.position - lastPlayerPos).sqrMagnitude;
+            if (distance >= best) continue;
 
-        bool created = NavGraph.ToggleLink(marked, selected);
-        NpcLog.Log.LogInfo(!created
-            ? $"[editor] Link removed between #{marked} and #{selected}"
-            : $"[editor] Link created: #{marked} <-> #{selected}");
-        markedNode = null;
-        UpdateVisualization();
+            nearest = agent;
+            best = distance;
+        }
+        return nearest;
     }
 
     private void DrawCross(ref int index, Vector3 point, float size, Color color)
@@ -305,9 +144,6 @@ internal sealed partial class NodeEditor : MonoBehaviour
         foreach (Vector3 axis in CrossAxes)
             DrawLine(nodeVisLines, index++, 0.05f, color, point - axis * size, point + axis * size);
     }
-
-    private void DrawConnection(ref int index, Color color, Vector3 from, Vector3 to) =>
-        DrawLine(connVisLines, index++, ConnectionWidth, color, from + ConnectionLift, to + ConnectionLift);
 
     private void DrawLine(List<LineRenderer> pool, int index, float width, Color color, Vector3 from, Vector3 to)
     {
@@ -351,26 +187,6 @@ internal sealed partial class NodeEditor : MonoBehaviour
         }
     }
 
-    private static string NodeTypeLabel(NodeType type) => type switch
-    {
-        NodeType.Stair => ", stair",
-        NodeType.Outdoor => ", outdoor",
-        _ => "",
-    };
-
-    private Color NodeColor(int index)
-    {
-        if (index == markedNode) return new Color(1f, 0.4f, 1f); // magenta: marked for a link
-        if (index == selectedNode) return Color.red;
-        if (!NavGraph.IsNodeActive(index)) return new Color(0.45f, 0.45f, 0.45f); // inactive or unbuilt
-        return NavGraph.GetNodeType(index) switch
-        {
-            NodeType.Stair => new Color(1f, 0.55f, 0.1f),
-            NodeType.Outdoor => Color.cyan,
-            _ => Color.green,
-        };
-    }
-
     private void OnDestroy()
     {
         if (lrMaterial != null) Destroy(lrMaterial);
@@ -390,43 +206,6 @@ internal sealed partial class NodeEditor : MonoBehaviour
         int connVisIndex = 0;
         shipSummary = "";
 
-        if (DrawLegacyActive)
-        {
-            for (int i = 0; cachedNodes != null && i < cachedNodes.Count; i++)
-            {
-                Vector3 p = cachedNodes[i];
-                // Skip distant nodes, which would bloat the LineRenderer pool with
-                // off-screen markers. Selected and marked nodes are always nearby.
-                if ((p - lastPlayerPos).sqrMagnitude > MaxDrawnNodePlayerDist * MaxDrawnNodePlayerDist) continue;
-
-                Color color = NodeColor(i);
-                float size = i == selectedNode ? 0.25f : 0.12f;
-                DrawCross(ref nodeVisIndex, p, size, color);
-            }
-
-            if (showConnections)
-            {
-                // Draw the actual graph. Edges are only drawn near the player - long-haul
-                // connections to a station across the sector would otherwise paint lines
-                // everywhere.
-                edgeLines.Clear();
-                NavGraph.GetEdgeVisuals(edgeLines);
-
-                foreach ((Vector3 a, Vector3 b) in edgeLines)
-                {
-                    if ((a - lastPlayerPos).sqrMagnitude > MaxDrawnEdgePlayerDist * MaxDrawnEdgePlayerDist ||
-                        (b - lastPlayerPos).sqrMagnitude > MaxDrawnEdgePlayerDist * MaxDrawnEdgePlayerDist)
-                    {
-                        continue;
-                    }
-
-                    DrawConnection(ref connVisIndex, Color.yellow, a, b);
-                }
-            }
-
-            DrawRoutingOverlay(ref nodeVisIndex, ref connVisIndex);
-        }
-
         if (previewEnabled) DrawPreview(ref nodeVisIndex, ref connVisIndex);
         HideUnusedLines(nodeVisLines, nodeVisIndex);
         HideUnusedLines(connVisLines, connVisIndex);
@@ -443,7 +222,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
             NpcAgent? agent = NearestAgent();
             preview ??= new CampaignPreview();
             preview.Compare(agent);
-            shipSummary = shipSummary.Length > 0 ? shipSummary + "\n" + preview.Summary : preview.Summary;
+            shipSummary = preview.Summary;
             StationAutoNav.Snapshot? snap = preview.Snapshot;
             StationAutoNav.Snapshot? shipSnap = preview.ShipSnapshot;
             Vector3 lift = Vector3.up * 0.35f;
@@ -508,7 +287,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
         {
             previewEnabled = false;
             preview = null;
-            NpcLog.Log.LogError($"[editor] Disabled campaign preview: {error}");
+            NpcLog.Log.LogError($"[editor] Disabled navigation overlay: {error}");
         }
     }
 
@@ -609,72 +388,21 @@ internal sealed partial class NodeEditor : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!Active || shipSummary.Length == 0) return;
+        if (!Active) return;
 
         // Draw-only panel: docs/invariants.md#read-only-panels-build-on-repaint
         if (UnityEngine.Event.current.type != EventType.Repaint) return;
 
-        bool drawLegacy = DrawLegacyActive;
         hudText.Clear();
-
-        if (drawLegacy)
+        if (shipSummary.Length > 0) hudText.Append(shipSummary).Append("\n\n");
+        hudText.Append(KeyName(NpcCorePlugin.ConfigEditorToggleKey)).Append(": Toggle overlay")
+            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Generated navigation ")
+            .Append(previewEnabled ? "[ON]" : "[OFF]");
+        if (previewEnabled)
         {
-            hudText.Append("Legacy saved nodes: ").Append(NavGraph.DescribeNodes());
-
-            if (markedNode is { } marked)
-                hudText.Append("\nMarked: #").Append(marked).Append(" (magenta) - select another node, then K");
-
-            if (selectedNode is { } selected && cachedNodes != null && selected < cachedNodes.Count)
-            {
-                Player? player = NpcPlayer.Pilot;
-                float dist = player != null && player.Controller != null
-                    ? Vector3.Distance(player.Controller.CachedTransform.position, cachedNodes[selected])
-                    : 0f;
-                hudText.Append("\nNearest legacy: #").Append(selected)
-                    .Append(" (").Append(dist.ToString("0.0", CultureInfo.CurrentCulture)).Append("m) [")
-                    .Append(NavGraph.GetNodeOwner(selected))
-                    .Append(NodeTypeLabel(NavGraph.GetNodeType(selected)))
-                    .Append(']');
-            }
-            else
-            {
-                hudText.Append("\nNearest legacy: none (walk closer)");
-            }
-
-            hudText.Append("\n\n").Append(shipSummary)
-                .Append('\n')
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorToggleKey)).Append(": Toggle overlay")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPlaceKey)).Append("/Numpad0: Place legacy node")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorDeleteKey)).Append(": Remove nearest legacy node")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorLinksKey)).Append(": Legacy connections ").Append(showConnections ? "[ON]" : "[OFF]")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorForceLinkKey)).Append(": Link legacy nodes (2 presses)")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorClearLinksKey)).Append(": Clear legacy node's links")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorTypeKey)).Append(": Legacy node type ground/stair/outdoor")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorSaveKey)).Append(": Save legacy nodes")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Generated navigation ")
-                .Append(previewEnabled ? "[ON]" : "[OFF]");
-            if (previewEnabled)
-            {
-                hudText.Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorInspectKey)).Append(": Inspect rejected/unreachable ")
-                    .Append(inspectPreview ? "[ON]" : "[OFF]");
-            }
-            hudText.Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorLegacyKey)).Append(": Legacy manual/template overlay ")
-                .Append(showLegacyOverlay ? "[ON]" : "[OFF]");
+            hudText.Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorInspectKey)).Append(": Inspect rejected/unreachable ")
+                .Append(inspectPreview ? "[ON]" : "[OFF]");
         }
-        else
-        {
-            hudText.Append(shipSummary)
-                .Append('\n')
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorToggleKey)).Append(": Toggle overlay")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Generated navigation [ON]")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorInspectKey)).Append(": Inspect rejected/unreachable ")
-                .Append(inspectPreview ? "[ON]" : "[OFF]")
-                .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorLegacyKey)).Append(": Legacy manual/template overlay [OFF]");
-        }
-
-        string title = previewEnabled
-            ? (drawLegacy ? "Navigation Overlay (Generated + Legacy)" : "Navigation Overlay (Generated)")
-            : "Node Editor (Legacy)";
 
         float boxW = Mathf.Min(490f, Screen.width - 20f);
         const float y = 10f;
@@ -682,7 +410,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
         hudStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
         hudContent.text = hudText.ToString();
         float textHeight = hudStyle.CalcHeight(hudContent, boxW - 20f);
-        GUI.Box(new Rect(x, y, boxW, textHeight + 30f), title);
+        GUI.Box(new Rect(x, y, boxW, textHeight + 30f), "Navigation Overlay");
         GUI.Label(new Rect(x + 10f, y + 22f, boxW - 20f, textHeight), hudContent, hudStyle);
     }
 }

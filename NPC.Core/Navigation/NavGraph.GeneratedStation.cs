@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using NPC.Core.Agents;
@@ -10,6 +11,12 @@ public static partial class NavGraph
 {
     private static readonly Dictionary<int, List<Edge>> GeneratedEdges = [];
     private static readonly Dictionary<int, Node> GeneratedNodesById = [];
+    private static readonly Dictionary<(int A, int B), float> BlockedLinkLogAt = [];
+    private static readonly HashSet<Gate> ShipWallGates = [];
+    private static Airlock? _shipAirlock;
+    private static Gate? _shipDockGate;
+    private static Vector3 _airlockAxis;
+    private static bool _shipBarriersDirty = true;
     private static int _genEdgesRev = -1;
     private static int _genEdgesShipRev = -1;
     private static int _genEdgesChamberId;
@@ -278,25 +285,28 @@ public static partial class NavGraph
 
     /// <summary>
     /// Invalidates the cached generated station navigation graph so it rebuilds on next use.
-    /// Safe to call at any time; never modifies player graphs or nodegraph.json.
+    /// Safe to call at any time.
     /// </summary>
     public static void InvalidateGeneratedStation(string? reason = null)
     {
         StationAutoNav.Invalidate(reason ?? "manual invalidation");
         GeneratedEdges.Clear();
         GeneratedNodesById.Clear();
+        BlockedLinkLogAt.Clear();
+        ShipWallGates.Clear();
+        _shipAirlock = null;
+        _shipDockGate = null;
+        _airlockAxis = Vector3.zero;
+        _shipBarriersDirty = true;
         _genEdgesRev = -1;
         _genEdgesShipRev = -1;
         _genEdgesChamberId = 0;
         _genEdgesDockLinked = false;
     }
 
-    internal static bool UseGeneratedStationForCaller() =>
-        NpcRegistry.ActingNpc is NpcAgent agent && agent != null && agent.Settings.UseGeneratedStationNavigation;
-
     internal static bool IsGeneratedStationActiveFor(NpcAgent agent, Vector3 worldPos)
     {
-        if (agent == null || !agent.Settings.UseGeneratedStationNavigation) return false;
+        if (agent == null) return false;
         using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
         if (!TryActiveGeneratedStation(out StationAutoNav.Snapshot? snap) || snap.Station == null) return false;
         if (NpcVessels.FloorOwner(worldPos, out string? owner, out _) == FloorOwnership.Elsewhere && owner == snap.StationName)
@@ -316,22 +326,29 @@ public static partial class NavGraph
     internal static bool TryActiveGeneratedStation([NotNullWhen(true)] out StationAutoNav.Snapshot? snap)
     {
         snap = null;
-        if (!UseGeneratedStationForCaller()) return false;
-        return TryBuildActiveGeneratedSnapshot(out snap);
+        SpaceStation? station = PreviewStation();
+        if (station == null) return false;
+        StationAutoNav.Snapshot candidate = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: false);
+        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0)
+            return false;
+        if (NpcRegistry.ActingNpc is NpcAgent agent && agent != null && !candidate.FitsWalker(agent.Controller))
+            return false;
+
+        snap = candidate;
+        return true;
     }
 
     internal static bool TryActiveGeneratedShip([NotNullWhen(true)] out StationAutoNav.Snapshot? shipSnap)
     {
         shipSnap = null;
-        if (!UseGeneratedStationForCaller()) return false;
         SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
         if (ship == null) return false;
         StationAutoNav.Snapshot candidate = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
-        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0 ||
-            NpcRegistry.ActingNpc is not NpcAgent agent || !candidate.FitsWalker(agent.Controller))
-        {
+        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0)
             return false;
-        }
+        if (NpcRegistry.ActingNpc is NpcAgent agent && agent != null && !candidate.FitsWalker(agent.Controller))
+            return false;
+
         shipSnap = candidate;
         return true;
     }
@@ -344,84 +361,56 @@ public static partial class NavGraph
         return null;
     }
 
-    private static bool TryBuildActiveGeneratedSnapshot([NotNullWhen(true)] out StationAutoNav.Snapshot? snap)
-    {
-        snap = null;
-        SpaceStation? station = PreviewStation();
-        if (station == null) return false;
-        StationAutoNav.Snapshot candidate = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: false);
-        if (!candidate.Available || candidate.StructuralNodeIndices.Count == 0 || candidate.DockEntries.Count == 0 ||
-            NpcRegistry.ActingNpc is not NpcAgent agent || !candidate.FitsWalker(agent.Controller))
-            return false;
-
-        snap = candidate;
-        return true;
-    }
-
     internal static string DescribeNavigationSource(INpc? npc)
     {
-        EnsureLoaded();
-        if (npc is not NpcAgent agent || agent == null) return "authored/bundled";
-
+        NpcAgent? agent = npc as NpcAgent;
         SpaceStation? station = PreviewStation();
         if (station == null)
         {
-            if (agent.Settings.UseGeneratedStationNavigation &&
-                GameManager.Instance != null && GameManager.Instance.PlayerShip != null)
+            SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+            if (ship == null) return "unavailable (no player ship)";
+            using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
+            StationAutoNav.Snapshot shipSnap = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
+            bool fits = agent == null || shipSnap.FitsWalker(agent.Controller);
+            if (fits && shipSnap.Available && shipSnap.StructuralNodeIndices.Count > 0 && shipSnap.DockEntries.Count > 0)
             {
-                using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
-                StationAutoNav.Snapshot shipSnap = StationAutoNav.EnsureFreshShip(GameManager.Instance.PlayerShip, forceRebuild: false);
-                bool fits = shipSnap.FitsWalker(agent.Controller);
-                if (fits && shipSnap.Available && shipSnap.StructuralNodeIndices.Count > 0 && shipSnap.DockEntries.Count > 0)
-                {
-                    return "generated (ship)";
-                }
-                string reason = shipSnap.Available && !fits ? shipSnap.DescribeWalkerMismatch(agent.Controller) : shipSnap.Status;
-                return $"legacy ship templates (generated unavailable: {reason})";
+                return "generated (ship)";
             }
-            return "legacy ship templates";
+            string reason = shipSnap.Available && !fits && agent != null
+                ? shipSnap.DescribeWalkerMismatch(agent.Controller)
+                : shipSnap.Status;
+            return $"unavailable ({reason})";
         }
 
         string stationName = station.gameObject.name;
-        if (agent.Settings.UseGeneratedStationNavigation)
+        using (NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent))
         {
-            using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
             StationAutoNav.Snapshot snap = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true);
-            bool fits = snap.FitsWalker(agent.Controller);
+            bool fits = agent == null || snap.FitsWalker(agent.Controller);
             if (fits && snap.Available && snap.StructuralNodeIndices.Count > 0 && snap.DockEntries.Count > 0)
             {
                 return $"generated ({stationName})";
             }
-            string fallback = HasPlayerGraph(stationName) ? "player fork" : "fallback";
-            string reason = snap.Available && !fits ? snap.DescribeWalkerMismatch(agent.Controller) : snap.Status;
-            return $"{fallback} ({stationName}; generated unavailable: {reason})";
+            string reason = snap.Available && !fits && agent != null
+                ? snap.DescribeWalkerMismatch(agent.Controller)
+                : snap.Status;
+            return $"unavailable ({reason})";
         }
-
-        if (HasPlayerGraph(stationName)) return $"player fork ({stationName})";
-        bool hasBundled = false;
-        for (int i = 0; i < Nodes.Count; i++)
-        {
-            if (Nodes[i].Owner == stationName && Nodes[i].Bundled)
-            {
-                hasBundled = true;
-                break;
-            }
-        }
-        return hasBundled ? $"bundled ({stationName})" : $"none ({stationName})";
     }
 
     private static void EnsureGeneratedEdges(StationAutoNav.Snapshot? stationSnap, StationAutoNav.Snapshot? shipSnap)
     {
         Node? shipChamberNode = shipSnap != null && shipSnap.DockEntries.Count > 0
             ? shipSnap.Nodes[shipSnap.DockEntries[0]].GraphNode
-            : FindShipChamberNode();
+            : null;
         int chamberId = shipChamberNode != null ? shipChamberNode.Id : 0;
         int stationRev = stationSnap != null ? stationSnap.GenerationRevision : -1;
         int shipRev = shipSnap != null ? shipSnap.GenerationRevision : -1;
         EntityId stationId = stationSnap != null ? stationSnap.StationId : default;
         bool dockLinked = stationSnap != null && stationSnap.DockLinked;
 
-        if (_genEdgesRev == stationRev &&
+        if (!_shipBarriersDirty &&
+            _genEdgesRev == stationRev &&
             _genEdgesShipRev == shipRev &&
             _genEdgesChamberId == chamberId &&
             _genEdgesStationId.Equals(stationId) &&
@@ -431,8 +420,10 @@ public static partial class NavGraph
             return;
         }
 
+        RefreshShipBarriers(shipSnap);
         GeneratedEdges.Clear();
         GeneratedNodesById.Clear();
+        BlockedLinkLogAt.Clear();
         _genEdgesRev = stationRev;
         _genEdgesShipRev = shipRev;
         _genEdgesChamberId = chamberId;
@@ -453,9 +444,7 @@ public static partial class NavGraph
             Gate outer = ship.Airlock.OuterDoor;
             Gate dockDoor = dock.Door;
             Transform st = station.transform;
-            Vector3 chamberWorld = shipChamberNode.TemplateTransform != null
-                ? shipChamberNode.TemplateTransform.TransformPoint(shipChamberNode.LocalPos)
-                : shipChamberNode.LocalPos;
+            Vector3 chamberWorld = NodeWorld(shipChamberNode);
 
             if (!GeneratedEdges.TryGetValue(shipChamberNode.Id, out List<Edge>? chamberEdges))
             {
@@ -471,6 +460,43 @@ public static partial class NavGraph
                 Gate[] gates = [outer, dockDoor];
                 chamberEdges.Add(new Edge(entry.GraphNode.Id, dist, gates, dock));
                 entryEdges.Add(new Edge(shipChamberNode.Id, dist, gates, dock));
+            }
+        }
+    }
+
+    private static void RefreshShipBarriers(StationAutoNav.Snapshot? shipSnap)
+    {
+        _shipBarriersDirty = false;
+        ShipWallGates.Clear();
+        _shipAirlock = null;
+        _shipDockGate = null;
+        _airlockAxis = Vector3.zero;
+
+        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+        if (ship == null) return;
+
+        _shipAirlock = ship.Airlock;
+        Gate? inner = _shipAirlock != null ? _shipAirlock.InnerDoor : null;
+        Gate? outer = _shipAirlock != null ? _shipAirlock.OuterDoor : null;
+        if (inner != null && outer != null)
+        {
+            _airlockAxis = outer.transform.position - inner.transform.position;
+            _airlockAxis.y = 0f;
+        }
+
+        SpaceStation? station = PreviewStation();
+        if (station != null && station.Docker != null && station.Docker.DockedShip == ship)
+        {
+            _shipDockGate = station.Docker.Door;
+        }
+
+        if (shipSnap == null) return;
+        for (int i = 0; i < shipSnap.Gates.Count; i++)
+        {
+            Gate? gate = shipSnap.Gates[i].Gate;
+            if (gate != null && gate != inner && gate != outer)
+            {
+                ShipWallGates.Add(gate);
             }
         }
     }
@@ -499,18 +525,76 @@ public static partial class NavGraph
         }
     }
 
-    private static Node? FindShipChamberNode()
+    private readonly record struct LinkBlock(Gate? Gate, string Reason, bool DoorBlocked = true)
     {
-        if (_templateAirlock == null) return null;
-        CustomRoom? chamber = _templateAirlock.GetComponent<CustomRoom>();
-        if (chamber == null) return null;
-        Transform chamberTransform = chamber.transform;
-        for (int i = 0; i < TemplateNodes.Count; i++)
+        public override string ToString() => Gate != null ? $"{Gate.name}: {Reason}" : Reason;
+    }
+
+    private static LinkBlock? GeneratedLinkBlock(Edge edge, Vector3 from, Vector3 to)
+    {
+        if (edge.Dock != null && edge.Dock.DockedShip != GameManager.Instance.PlayerShip)
+            return new LinkBlock(null, "ship undocked", false);
+
+        if (edge.Gates != null)
         {
-            Node n = TemplateNodes[i];
-            if (n.TemplateTransform == chamberTransform) return n;
+            foreach (Gate gate in edge.Gates)
+            {
+                if (gate == null) return new LinkBlock(null, "gate missing");
+                if (!gate.gameObject.activeInHierarchy) return new LinkBlock(gate, "gate inactive");
+                string? reason = edge.Dock != null
+                    ? (PassageOpen(gate) ? null : "dock passage waiting for gate to open fully")
+                    : NpcDoors.RoutingBlockReason(gate);
+                if (reason != null) return new LinkBlock(gate, reason);
+            }
+        }
+
+        Gate? barrier = ShipBarrierGate(from, to);
+        if (barrier != null) return new LinkBlock(barrier, "ship passage blocked");
+
+        Gate? crossing = SegmentDoorBlocker?.Invoke(from, to);
+        return crossing != null
+            ? new LinkBlock(crossing, NpcDoors.RoutingBlockReason(crossing) ?? "gate blocked in routing cache")
+            : null;
+    }
+
+    private static bool RejectGeneratedLink(int fromId, Edge edge, Vector3 from, Vector3 to)
+    {
+        if (GeneratedLinkBlock(edge, from, to) is not { } block) return false;
+
+        if (block.DoorBlocked) LastPathBlockedByDoor = true;
+        if (NpcLog.Level >= 2)
+        {
+            var key = (Math.Min(fromId, edge.To), Math.Max(fromId, edge.To));
+            if (!BlockedLinkLogAt.TryGetValue(key, out float nextLog) || Time.time >= nextLog)
+            {
+                BlockedLinkLogAt[key] = Time.time + 3f;
+                NpcLog.Log.LogInfo($"[nav] Link #{fromId} -> #{edge.To} ({from:0.00} to {to:0.00}) blocked by {block}");
+            }
+        }
+        return true;
+    }
+
+    private static bool PassageOpen(Gate gate) =>
+        gate != null && gate.gameObject.activeInHierarchy && gate.FullyOpened;
+
+    private static Gate? ShipBarrierGate(Vector3 a, Vector3 b)
+    {
+        if (_shipAirlock != null)
+        {
+            if (ClosedAcross(_shipAirlock.InnerDoor)) return _shipAirlock.InnerDoor;
+            if (ClosedAcross(_shipAirlock.OuterDoor)) return _shipAirlock.OuterDoor;
+        }
+        if (ClosedAcross(_shipDockGate)) return _shipDockGate;
+
+        foreach (Gate gate in ShipWallGates)
+        {
+            if (gate == null || (gate.gameObject.activeInHierarchy && !NpcDoors.BlocksRouting(gate))) continue;
+
+            if (NavProbe.SegmentCrossesGate(gate, a, b, 0f)) return gate;
         }
         return null;
+
+        bool ClosedAcross(Gate? gate) => gate != null && !PassageOpen(gate) && NavProbe.CrossesPassagePlane(gate, a, b, _airlockAxis);
     }
 
     private static bool IsUsableGeneratedNode(StationAutoNav.Snapshot snap, int nodeId)

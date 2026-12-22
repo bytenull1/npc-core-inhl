@@ -26,9 +26,6 @@ Before changing any height threshold, read
 | `ApproachRouteWeight` | 0.1 | tie-break on route length among approach nodes |
 | `BacktrackRadius` / `BacktrackPenalty` | 1.5 m / 3 | anti-backtrack around the last departed node |
 | `AvoidEntryRadius` | 0.5 m | how near counts as *that* node for `avoidEntry` |
-| `UserIdBase` | 100000 | first id for nodes you place |
-| `NodeHoverTtl` | 3 s | age at which a node's floor offset is probed again |
-| `HoverReprobesPerFrame` | 16 | aged floor offsets probed again per frame; the rest keep theirs a frame longer |
 
 ### Probes - `NavProbe.cs`
 
@@ -250,10 +247,10 @@ Registered in `CoreCommands.cs` through `NpcConsole`, which every NPC mod shares
 
 | Command | Arguments | Does |
 |---|---|---|
-| `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>` (alias `delete`), `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | edits the nav graph ([navigation.md](navigation.md#1-the-model)) |
+| `npc_node` | `count`, `list` | inspects the active generated ship and docked-station nodes ([navigation.md](navigation.md#1-the-model)) |
 | `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | inspects or rebuilds the generated station/ship graph ([navigation.md](navigation.md#generated-ship-and-station-navigation)) |
 | `npc_gates` | - | every gate and the doorway carve-out it was given ([probes.md](probes.md#the-audit)) |
-| `node_editor` | - | toggles the editor (§3) |
+| `node_editor` | - | toggles the navigation overlay (§3) |
 | `debug_level` | `<0-3>` | log verbosity of every NPC mod ([logging.md](logging.md#1-levels)) |
 | `ai_disable` | `[npc\|monster\|all] [on\|off]` | switches the AI of every NPC mod, the Breathless, or both off; a flip without `on`/`off`. `buddy` is taken for `npc` |
 | `ai_notarget` | `[on\|off]` | the Breathless ignores the **player** only; NPCs stay fair game |
@@ -273,30 +270,16 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
-**P** toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
-(auto-enabled when generated routing is active).
-**I** (`EditorInspectKey` in `NodeEditor`) toggles inspection of unreachable nodes and rejected
-crossings, showing the nearest rejection reason within 3 m in the panel.
-**O** (`EditorLegacyKey` in `NodeEditor`) toggles the legacy manual/bundled nodes and blue
-ship-template overlay on top of generated navigation (controlled at startup by
-`NodeEditor.ShowLegacyOverlay`, default `false`).
+**P** (`EditorPreviewKey`) toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
+(on by default when opened).
+**I** (`EditorInspectKey`) toggles inspection of unreachable nodes and rejected crossings, showing
+the nearest rejection reason within 3 m in the panel.
 Generated overlay colours: violet indoor, teal/cyan ramp, magenta stair, light green dock entry,
 sea-green outdoor, cyan passable door/dock bridge link, red blocked door/dock bridge link, dark red
 unreachable/rejected (inspect mode), lime active NPC route.
 
-When the legacy overlay is active (either generated navigation is toggled off with **P**, or legacy
-overlay is toggled on with **O** / `ShowLegacyOverlay`), blue crosses mark legacy ship-template
-waypoints and **L** draws legacy manual and ship-template connections (green usable, red blocked).
-Insert, Numpad0, Delete, K, U, T, F6, and `npc_node add` edit legacy manual nodes on a docked
-station's floor and are ignored while viewing the generated-only overlay.
-
-- **F6 saves, never F5** - F5 is the game's QuickSave.
-- `U` removes every manual link of the selected node. It forks only that node's owner.
-- Node colours: green normal, orange stair, red selected, magenta pending link, grey inactive
-  (other station - cannot be selected).
 - The console-open check is `NpcConsole.IsOpen`, read from `PlayerOverlay.ConsoleMenu.Opened`.
   Never reflect for it.
 
-Nodes are saved per owner in owner-local coordinates in
-`BepInEx/config/NPC.Core/nodegraph.json` (20 s after a change; F6 forces it). The shipped
-graph and how the two files combine: [navigation.md §1](navigation.md#where-the-nodes-come-from).
+All navigation graphs are generated in memory from the ship and docked station and are not written
+to disk.

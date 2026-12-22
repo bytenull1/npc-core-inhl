@@ -394,10 +394,9 @@ public sealed partial class NpcAgent
             }
         }
 
-        // Direct fallback if no node path available. Under generated campaign navigation,
+        // Direct fallback if no node path available. Under generated navigation,
         // refuse unsafe direct beelines through obstacles, locked doors or decks.
-        if (settings.UseGeneratedStationNavigation &&
-            NavGraph.IsGeneratedStationActiveFor(this, transform.position) &&
+        if (NavGraph.IsGeneratedStationActiveFor(this, transform.position) &&
             NavGraph.HasUnsafeDirectLine(FloorUnderNpc(), goal))
         {
             LogDoorBlockedRoute();

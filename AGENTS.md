@@ -19,8 +19,7 @@ Build and release instructions live in [CONTRIBUTING.md](CONTRIBUTING.md).
   stale documentation alongside the change. Treat violations of documented rules as bugs.
 - Keep `LAST_SESSION.md` as an uncommitted local handoff with the latest work, relevant commits,
   pending verification, and what the next session needs to read or check.
-- **Evidence in the game folder.** Use `BepInEx/LogOutput.log` and the player and bundled graphs,
-  `nodegraph.json` and `nodegraph.bundled.json`, in `BepInEx/config/NPC.Core/`.
+- **Evidence in the game folder.** Use `BepInEx/LogOutput.log`.
 - Keep game exports, decompiled code, reference DLLs, saves, logs, and test evidence local.
   [Game sources](docs/game-sources.md) explains how to generate the exports and read the scene
   with `tools/unityscene.py`.
@@ -103,7 +102,7 @@ the user requests it. Limit the run to the relevant harnesses unless broader res
   use installed game references. CI runs the documented [offline checks](CONTRIBUTING.md#making-a-change).
 - Run `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning changes.
 - Run `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for preloader patcher changes.
-- Run `python tools/bundle_nodegraph.py --check` for graph changes. Doccheck also verifies reference constants.
+- Run `python tools/doccheck.py` for doc changes. Doccheck also verifies reference constants.
 - Never run `dotnet format` or other formatting/lint tools on `decompiled/`, `assetripper/`, or `dist/`.
   Pass `--exclude decompiled assetripper dist` when running `dotnet format whitespace . --folder`.
 - Rebuild YourBuddy against changes to the public API.

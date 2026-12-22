@@ -31,7 +31,7 @@ internal static class Patches
     private static void Failed(Exception ex, [CallerMemberName] string patch = "") =>
         FailureLog.Report(patch, $"Patch {patch}", ex);
 
-    [HarmonyPatch, Description("the shared tick: nav-graph autosave, registry upkeep, body collision pairs, the airlocks, the trail outside, NpcEvents.Tick")]
+    [HarmonyPatch, Description("the shared tick: registry upkeep, body collision pairs, the airlocks, the trail outside, NpcEvents.Tick")]
     internal static class Tick
     {
         /// <summary>
@@ -55,7 +55,6 @@ internal static class Patches
         {
             NpcRegistry.PruneDestroyed();
             ShipRebuild.CheckLayout();
-            NavGraph.TickSave();
             CoreSidecar.Tick();
             if (NpcMonster.PlayerIgnored) NpcMonster.Apply();
             NpcLifecare.Tick();

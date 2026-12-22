@@ -9,29 +9,25 @@ Rules live in [invariants.md](invariants.md).
 
 ## 1. The model
 
-NPC.Core's primary navigation system is unified generated ship and station navigation
-([`StationAutoNav`](#generated-ship-and-station-navigation)). Hand-placed manual/bundled nodes (`F8` legacy
-editor, `nodegraph.json` / `nodegraph.bundled.json`, see [reference.md](reference.md#3-node-editor))
-and room-local ship templates (`ShipTemplates`) are kept intact as **Legacy** navigation graphs for
-API compatibility and fallback when generated navigation is disabled or unavailable. The Breathless
-uses the game's own graph for patrol and pursuit. NPC.Core keeps its own graph so station forks and
-the NPC's stair, door, and spacewalk rules continue to apply. Use the game's `debug` command to see
-its graph and the NPC.Core `F8` overlay to inspect the nodes used by NPC mods.
+NPC.Core navigates exclusively with unified generated ship and station navigation
+([`StationAutoNav`](#generated-ship-and-station-navigation)). Every node is built in memory in its
+owner's local space — never written to disk — and the **F8** overlay draws the exact same snapshot
+that NPCs walk. The Breathless uses the game's own graph for patrol and pursuit; NPC.Core keeps its
+own graph so station, ship, stair, door, and spacewalk rules continue to apply.
 
 Every node has an `Owner`:
 
 | Owner | Stored in | Active when |
 |---|---|---|
-| `"ship"` | room-local templates in memory | their room is installed and the ship is active |
-| station name (e.g. `ShipyardStation`) | that station's local space | the ship is docked to it |
-| `"world"` | `WorldObjects` space | always |
+| `"ship"` | player ship local space in memory | the ship is active |
+| station name (e.g. `ShipyardStation`) | that station's local space in memory | the ship is docked to it |
 
 Owner-local storage survives flight, docking and saves: the game moves the world around the ship
 ([never-cache-node-world-positions](invariants.md#never-cache-node-world-positions)).
 
 ### Node types
 
-Nodes are `Ground`, `Stair` or `Outdoor` (editor key `T` cycles them). `Stair` raises the
+Nodes are `Ground`, `Stair` or `Outdoor`. `Stair` raises the
 off-level entry cap (`MaxStairDeltaY`) and is the one exception to
 [entry-seeds-on-own-deck](invariants.md#entry-seeds-on-own-deck).
 
@@ -48,85 +44,25 @@ Which side an NPC may walk on is a second question: a shut airlock door blocks r
 agent passes its own `IsOutside`. The airlock is crossed by the player's cycle, never planned through
 ([an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)).
 
-FuelStation points are relative to the station object when docked. Some older graphs carry a
-21.25 m offset on both X and Z. NPC.Core corrects inherited points whose IDs and coordinates
-match those displaced points. It preserves individually placed points, node IDs, types, and links.
-For a wholly custom fork, use `npc_node migrate_fuelstation` only if the entire graph shows that
-offset in the editor. NPC.Core writes a `nodegraph.legacy-fuelstation.json` backup before saving
-corrected coordinates.
-
-### Stock station coverage
-
-In Isolated Inhale 0.9.1, the game uses authored station nodes for its navigation graph.
-NPC.Core routes through its bundled graph or the player's fork for each station.
-
-| Station | NPC.Core bundle | Game nodes | Spatial coverage |
-|---|---:|---:|---|
-| Shipyard | 57 | 73 | Both graphs have points near the main rooms and loft. The game's graph has three points inside the secret room's bounds, where the bundle has none. |
-| Solar | 22 | 53 | Both have points in all seven indoor room bounds. The game's graph has denser room and doorway coverage. |
-| Oxygen | 69 | 119 | Both have points in the observatory, conservatories, and connectors. Nine game stair points are within 2 m of bundled points. |
-| Fuel | 108 | 178 | Both have points near the refinery, airlocks, and backyard. The game has 137 points under FuelBackyard. NPC.Core classifies 86 points as Outdoor. |
-
-The counts come from the bundled graph and the game's serialized scene. Positions are compared in
-the docked station frame. Nearby points can sit on opposite sides of a gate or on different decks.
-Reaching an interaction target such as the Shipyard sell zone also requires a valid approach from
-the graph. Map Builder stations have their own layouts, so these stock counts cannot describe
-their coverage.
-
-NPCs must stay out of Shipyard's secret room while its door is locked. Any use of its three
-game waypoints must preserve the locked-door rule for route entry, graph links, and direct
-approaches. See [locked-doors-block-edges](invariants.md#locked-doors-block-edges).
-
 ### Ship nodes follow the ship's upgrades
 
 The ship editor can sell, place and flip rooms and swap wall schemes
 ([game-model.md](game-model.md#the-players-ship-is-built-from-editor-rooms)).
-Ship waypoints are generated in memory from installed rooms; any legacy `"ship"` records and links
-to them in an older `nodegraph.json` are ignored for routing. Before the first save that omits
-them, NPC.Core copies the original file to `nodegraph.legacy-ship.json` beside it. If that name
-already exists, the new backup gets a unique suffix.
-Templates use the prefab name and the room structure's cell positions. Each instance transforms
-the points with its room, including both mirror axes. Both three-cell corridors supply one
-walkable center cell. Their hidden end cells reserve hull space in the editor. The bridge has no
-room parts and uses hand-placed floor positions.
-The graph refreshes edges and gate references after edits. Room content can unload without
-removing the structure's graph. The [indexed read API](api.md#3-navigation---npccorenavigation) includes these waypoints.
+Ship waypoints are generated in memory from the ship's live geometry and room layout.
+When the layout signature or dock membership changes, the graph invalidates cached gate checks,
+rebuilds the ship barriers (`_shipAirlock`, `_shipDockGate`, `ShipWallGates`), and updates the
+bridged edges between the ship airlock chamber and the docked station's dock entries.
+The [indexed read API](api.md#3-navigation---npccorenavigation) exposes ship structural nodes
+first, followed by docked-station structural nodes.
 See [a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room).
 
 ### Links
 
-Station and world nodes use hand-drawn links. New manual nodes can be placed on a docked station's floor. Ship templates link adjacent cells through their
-current wall schemes and retain the gates on each border. The cockpit waypoint uses the entry
-landing clear of the pilot seat. Both graph edges and direct walks check
-the current gates with NPC.Core's door policy.
-The airlock chamber uses the ship's actual gates. The dock passage joins the chamber to an existing
-station waypoint and is usable once both passage gates open. Undocking drops routes that still
-cross the passage.
-
-### Where the nodes come from
-
-Both live in `BepInEx/config/NPC.Core/`:
-
-| File | Written by | Lifecycle |
-|---|---|---|
-| `nodegraph.bundled.json` | NPC.Core, from a resource in its DLL | refreshed when `BundleVersion` changes. The embedded graph still loads if the cache cannot be written |
-| `nodegraph.json` | F6, `npc_node save`, 20 s autosave | stores player edits and migrations |
-
-The loader ignores player files with a missing version, a version below 4, or a missing or null `Graphs` list.
-
-A graph edited while it lived in YourBuddy (`BepInEx/config/YourBuddyRoutes/nodegraph.json`) is copied
-over once, while `NPC.Core/` has none; the old file is never written or deleted.
-
-**Per owner:** your nodes replace the bundled ones for that station; owners you never
-touched come from the bundle. Editing a bundled owner *forks* it - the whole owner is copied into
-your file and stops following updates. `npc_node bundled` shows the split; `npc_node unfork
-<owner>` hands one back. Forked owners are listed explicitly, so "I want no nodes here" differs
-from "I never touched this". Anything finer than per-owner would make updates unpredictable.
-
-Your nodes are numbered from `UserIdBase` (100000) so bundle ids never collide. Regenerate the
-bundle with [`tools/bundle_nodegraph.py`](../tools/bundle_nodegraph.py). It takes your forked
-owners and keeps every other owner, with its links, from the current bundle, since your file holds
-only what you forked. To drop an owner, fork it and empty it.
+Generated links connect walkable nodes across both indoor rooms and exterior terrain, keeping
+indoor and outdoor subgraphs separated across airlock gates. Every link and direct walk checks the
+current gates with NPC.Core's door policy. The dock passage joins the ship airlock chamber to the
+docked station's verified dock entries and is usable once both passage gates open. Undocking drops
+routes that still cross the passage.
 
 > **A link only acts while A\* traverses edges.** If one seems ignored, check the route chains at
 > `debug_level 2`. A one-hop route (`via #99 -> goal`) never used an edge - that is a seeding
@@ -139,10 +75,8 @@ which nodes stand in each. A room has no volume, so a node belongs to the room w
 nearest. `TryResolve` matches free text ("go to the library", a shared prefix left out) to a room;
 a mod passes its own filler words, such as what players call its NPC.
 
-The list is rebuilt when the docked station or the node count changes. A station's rooms do not move.
-Otherwise it is rebuilt every 60 s, to catch moved furniture, or every 3 s while the node editor is
-open. A rebuild walks every transform in every room, so a short timer made each wander pick near the
-docking corridor a frame spike.
+The list is rebuilt when the docked station or `StationAutoNav.Revision` changes. Otherwise it is
+rebuilt every 60 s, to catch moved furniture, or every 3 s while the overlay is open.
 
 ---
 
@@ -154,20 +88,15 @@ docking corridor a frame spike.
 `StationAutoNav.Discover.cs`, `StationAutoNav.TimeSlice.cs`, `StationAutoNav.InactiveColliders.cs`,
 `StationAutoNav.Links.cs`) and `StationNavLayout` (`Navigation/StationNavLayout.cs`)
 build one cached, local-space navigation snapshot for any docked station (stock or Map Builder)
-and for the player ship (`EnsureFreshShip`). The **F8** generated overlay and generated routing read
-the exact same snapshot, so what is drawn always matches what an NPC can walk.
+and for the player ship (`EnsureFreshShip`). The **F8** overlay and routing read the exact same
+snapshot, so what is drawn always matches what an NPC can walk.
 
-Dock at any station (or stand aboard the player ship) and open the overlay with **F8**. When
-generated routing is active (the default), **F8** opens directly into the unified generated
-ship+station overlay and hides legacy manual/bundled nodes and blue ship-template crosses/links.
-Press **P** (`EditorPreviewKey`) to toggle generated navigation, **I** (`EditorInspectKey`) to
-toggle inspection of unreachable nodes and rejected crossings (printing the nearest rejection reason
-within 3 m), and **O** (`EditorLegacyKey`) to toggle the legacy manual/template overlay (controlled
-at startup by `NodeEditor.ShowLegacyOverlay`, default `false`). Closing the editor resets the
-preview toggle. Generated navigation works with or without Map Builder installed and leaves legacy
-authored graphs and player forks untouched. Use
-`npc_station_nav [status|rebuild|inspect|rooms|components|rejected]` from the console to inspect
-or force a rebuild without keeping the editor open.
+Dock at any station (or stand aboard the player ship) and open the overlay with **F8**.
+Press **P** (`EditorPreviewKey`) to toggle rendering of generated navigation and **I**
+(`EditorInspectKey`) to toggle inspection of unreachable nodes and rejected crossings (printing the
+nearest rejection reason within 3 m). Generated navigation works with or without Map Builder
+installed. Use `npc_station_nav [status|rebuild|inspect|rooms|components|rejected]` from the
+console to inspect or force a rebuild without keeping the overlay open.
 
 Violet crosses and lines mark reachable indoor nodes and links (including rooms behind closed
 doors). Teal/cyan crosses and lines mark ramps; magenta marks stair flights; light green marks
@@ -245,34 +174,22 @@ footprint) are ignored during static sampling, link validation, and route smooth
 trigger rebuilds. Between rebuilds, `RefreshDynamicDoors` evaluates gate states in place and skips
 reachability BFS with zero allocations whenever no gate changed accessibility.
 
-#### Generated routing and legacy fallback
+#### Generated routing at runtime
 
-`NpcAgentSettings.UseGeneratedStationNavigation` defaults to `true` (mods may override it to `false`
-to fall back to legacy manual/bundled station graphs and ship templates; `Navigation.BundledGraph`
-controls the legacy bundled fallback). When enabled on any docked station (stock or Map Builder) or
-the player ship (`EnsureFreshShip`), `NavGraph.GeneratedStation.cs` serves the unified generated
-station and ship snapshots with negative temporary node IDs and bridges the ship airlock chamber to
-the docked station's verified dock entries across `[ship.Airlock.OuterDoor, station.Docker.Door]`
-(tagged with `station.Docker`). The `F8` generated overlay draws both snapshots and shows the dock
-bridge in cyan when passable and red when blocked, dropping cleanly on undock. The generated
-snapshot resolves its walker envelope from standing defaults, the player's controller, and all
-registered NPC controllers so crouching or seated players never shrink the envelope below standing
-NPCs. An agent whose controller still exceeds those clearance, step or slope limits falls back to
-legacy authored routing with the exact mismatched dimension reported. Authored nodes, manual links,
-forked owners, `ShipTemplates`, and `nodegraph.json` are preserved intact and never mutated,
-replaced, or unforked. Disabling the flag immediately reverts routing to the legacy graph.
-`NpcAgent.NavigationSource` reports the active source (`generated (...)`, `generated (ship)`,
-`player fork`, `bundled`, or `legacy ship templates`) or why generated routing is unavailable.
-`Pursue` refuses unsafe direct beelines when generated routing is active on the current station.
+On any docked station (stock or Map Builder) and on the player ship (`EnsureFreshShip`),
+`NavGraph.GeneratedStation.cs` serves the unified generated station and ship snapshots with
+negative temporary node IDs and bridges the ship airlock chamber to the docked station's verified
+dock entries across `[ship.Airlock.OuterDoor, station.Docker.Door]` (tagged with
+`station.Docker`). The **F8** overlay draws both snapshots and shows the dock bridge in cyan when
+passable and red when blocked, dropping cleanly on undock. The generated snapshot resolves its
+walker envelope from standing defaults, the player's controller, and all registered NPC controllers
+so crouching or seated players never shrink the envelope below standing NPCs. An agent whose
+controller exceeds those clearance, step, or slope limits reports `unavailable (<reason>)` in
+`NpcAgent.NavigationSource` and receives no generated route. Without an acting agent, snapshot
+queries accept any valid generated snapshot. `Pursue` refuses unsafe direct beelines when
+generated routing is active on the current station.
 
 #### Stair comparison
-
-The panel compares Core and proposed plans uphill and downhill between the same two tile
-centres. Both use an indoor walker with ordinary door access. A partial plan stops short.
-A snapped plan ends at a nearby marker. An exact plan includes the requested endpoint.
-Only a walk can establish arrival on the correct floor. Violet crosses and links show the
-proposal. Red marks a rejected chain and the panel gives the first failure.
-Stair chains are drawn separately from the floor groups. A failed stair check leaves the floor overlay visible.
 
 The stair builder handles both the five-rise switchback layout (`BlockStairs`) and general single-
 and multi-flight straight runs across single- and multi-stair stations. Each flight is validated
@@ -283,28 +200,6 @@ rest of the floor graph.
 Each snapshot belongs to that save and placement only. Draft undo and redo affect the workspace.
 A campaign placement keeps its own snapshot until replaced or invalidated. See
 [preview ownership](invariants.md#preview-ownership).
-
-#### Before replacing manually authored graphs
-
-Generated routing remains experimental and opt-in. Manual navigation, the node editor, stock
-graphs, and player forks stay intact. Before automatic generation could replace manually authored
-graphs (including on stock stations), it would still need:
-
-- **Non-Map-Builder geometry discovery:** replace the Map Builder module visitor with a general
-  mesh/collider floor discovery pass that works on stock stations and arbitrary custom layouts.
-- **General stair and multi-deck coverage:** support staircases beyond the current 5-flight layout,
-  including angled flights, multi-stair stations, and exterior/EVA routes (FuelStation backyard).
-- **Exact mesh clearance in culled rooms:** `InactiveRoomColliders` currently uses OBBs around
-  mesh bounds, which can provisionally block tight ramps or doorways until a room loads live.
-- **Pathfinding cost parity:** `FindPath` over ~280 generated nodes takes more time than over a
-  small manual graph; spatial seeding or hierarchical/region routing may be needed for multi-NPC
-  frames.
-- **Interaction reach parity:** full verification across every errand (sell pens, resource loaders,
-  trash bins, airlock cycles, hiding spots, hiding behind locked/pin-code doors) and stock station
-  secret-room rules.
-- **Long-term physical playtest validation:** sustained multi-NPC runs with real door cycles,
-  save/reload, undock/redock, room streaming, and rendered UI checks across every stock station
-  and representative Map Builder stations.
 
 ## 2. Nodes are not on the floor
 
@@ -502,8 +397,8 @@ At `debug_level 2`:
 
 ### Log coordinates are world, stored ones are owner-local
 
-A node's stored `P` is local to its owner (`OwnerSnapshot.WorldOf` puts it through
-`OwnerTransform`); every log line prints world. **The offset between the two is not the one the
+A node's stored `LocalPos` is local to its owner (`NodeWorld` transforms it via
+`Node.Root`); every log line prints world. **The offset between the two is not the one the
 scene file was authored with** - captures taken at a station disagree with the authored placement,
 and with each other. Never map a capture onto scene or node coordinates by assuming it.
 

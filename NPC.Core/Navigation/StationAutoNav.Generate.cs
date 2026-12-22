@@ -1656,8 +1656,7 @@ internal sealed partial class StationAutoNav
                 Owner = snap.StationName,
                 LocalPos = node.LocalFeet + Vector3.up * NavGraph.NodeHoverHeight,
                 Type = node.IsOutdoor ? NodeType.Outdoor : (node.Kind == NodeKind.Stair ? NodeType.Stair : NodeType.Ground),
-                Bundled = false,
-                TemplateTransform = stationTransform
+                Root = stationTransform
             };
             kept.Add(node);
         }

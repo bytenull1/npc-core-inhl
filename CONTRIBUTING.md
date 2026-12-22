@@ -60,7 +60,7 @@ The decompile and exports are the game developer's work and must never be commit
 - **Run the checks** that cover your change. See the [verification rules](AGENTS.md#3-code-conventions)
   for when to run the full suite or Stryker.
 
-  CI runs `python tools/doccheck.py` and `python tools/bundle_nodegraph.py --check`. It also runs
+  CI runs `python tools/doccheck.py`. It also runs
   `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning against stubs
   and `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for the preloader
   patcher. When `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`.
@@ -125,11 +125,3 @@ For an NPC.Core release, set `NpcCorePlugin.Version` and the project `<Version>`
 value. Keep `AssemblyVersion` stable across binary-compatible releases so existing consumers
 retain the same assembly identity. BepInEx checks the plugin version for dependencies.
 Follow the [public API release steps](docs/api.md#9-changing-the-api).
-
-### Changing the shipped nav graph
-
-1. Edit the graph in game (F8 editor, see the [README](README.md#the-node-editor)). It saves to
-   `BepInEx/config/NPC.Core/nodegraph.json`.
-2. Regenerate the bundled copy - this also bumps `BundleVersion`, without which no one gets the update:
-   `python tools/bundle_nodegraph.py`
-3. Rebuild and commit `NPC.Core/Resources/nodegraph.bundled.json`.

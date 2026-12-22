@@ -30,9 +30,7 @@ public static class StationRooms
     private static string _station = "";
     private static float _builtAt = float.NegativeInfinity;
     private static Room[]? _builtFor;
-    private static int _builtNodeCount = -1;
     private static int _builtGenRevision = -1;
-    private static bool _builtUseGenerated;
     private static string _lastLogged = "";
 
     /// <summary>
@@ -41,19 +39,14 @@ public static class StationRooms
     public static Entry[] Current(out string station)
     {
         bool docked = NavGraph.TryDockedStation(out string owner, out Room[]? rooms);
-        int nodeCount = NavGraph.AuthoredNodeCount;
-        bool useGen = NavGraph.UseGeneratedStationForCaller();
-        int genRev = useGen ? StationAutoNav.Revision : -1;
+        int genRev = StationAutoNav.Revision;
         var editor = NpcCorePlugin.NodeEditor;
         float ttl = editor != null && editor.Active ? EditorCacheSeconds : CacheSeconds;
-        if (!ReferenceEquals(rooms, _builtFor) || nodeCount != _builtNodeCount ||
-            useGen != _builtUseGenerated || genRev != _builtGenRevision ||
+        if (!ReferenceEquals(rooms, _builtFor) || genRev != _builtGenRevision ||
             Time.unscaledTime >= _builtAt + ttl)
         {
             _builtAt = Time.unscaledTime;
             _builtFor = rooms;
-            _builtNodeCount = nodeCount;
-            _builtUseGenerated = useGen;
             _builtGenRevision = genRev;
             Rebuild(docked, owner, rooms);
         }

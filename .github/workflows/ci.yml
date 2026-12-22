@@ -22,15 +22,6 @@ jobs:
           python-version: "3.x"
       - name: Doc links and reference constants
         run: python tools/doccheck.py --verbose
-      - name: Bundled nav graph
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            python tools/bundle_nodegraph.py --check --base "$BASE"
-          else
-            python tools/bundle_nodegraph.py --check
-          fi
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json

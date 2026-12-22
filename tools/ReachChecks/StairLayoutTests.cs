@@ -16,7 +16,7 @@ public sealed class StairLayoutTests
     [Theory]
     [InlineData(1)]
     [InlineData(-1)]
-    public void RotatedMirroredPlacementUsesLocalSockets(int sign)
+    public void UsesLocalSockets(int sign)
     {
         Vector3 origin = new(102, 17, 84), forward = new(1, 0, 0), side = new(0, 0, sign);
         var flights = Flights(origin, forward, side);
@@ -49,7 +49,7 @@ public sealed class StairLayoutTests
     [InlineData(2, 3, "missing landing")]
     [InlineData(5, 6, "wall")]
     [InlineData(11, 10, "locked gate")]
-    public void AnyRejectedDirectionVetoesWholeFlight(int from, int to, string reason)
+    public void RejectedDirectionVetoesFlight(int from, int to, string reason)
     {
         List<Point> points = [];
         Assert.Null(Build(Flights(default, new(0, 0, 1), new(1, 0, 0)), points));
@@ -75,7 +75,7 @@ public sealed class StairLayoutTests
     [InlineData(0, 1.25f, 1.25f, true, false)]
     [InlineData(1.25f, 0, 1.25f, false, false)]
     [InlineData(0, 0, 0, false, false)]
-    public void RejectsCoincidentPointsCornersAndUnrelatedDecks(float x, float y, float z, bool ramp, bool expected)
+    public void RejectsInvalidNeighbors(float x, float y, float z, bool ramp, bool expected)
     {
         Vector3 delta = new(x, y, z);
         Assert.Equal(expected, Adjacent(default, delta, ramp));
@@ -83,7 +83,7 @@ public sealed class StairLayoutTests
     }
 
     [Fact]
-    public void OnlySupportedStockModulesSupplyGeometry()
+    public void ClassifiesStockModules()
     {
         Assert.Equal(Kind.Stairs, Classify("original:path/BlockStairs%20%288%29[0]"));
         Assert.Equal(Kind.Stairs, Classify("original:path/BlockStairs[0]"));
@@ -96,7 +96,7 @@ public sealed class StairLayoutTests
     }
 
     [Fact]
-    public void OnlyOppositeCenteredDoorSidesOnTheSameDeckQualify()
+    public void ChecksAcrossDoorSides()
     {
         Vector3 back = new(0, 0, -1), front = new(0, 0, 1);
         Assert.True(AcrossDoor(back, front, 0.2f));
@@ -111,7 +111,7 @@ public sealed class StairLayoutTests
     }
 
     [Fact]
-    public void AdjacentRisesNeedOneTileOfLateralSeparation()
+    public void RequiresLateralRiseSeparation()
     {
         List<Point> points = [];
         foreach (Vector3 side in new Vector3[] { default, new(0, 0, 1), new(1.1f, 0, 0) })
@@ -122,7 +122,7 @@ public sealed class StairLayoutTests
     }
 
     [Fact]
-    public void InvalidRevisionClearsPreviousSocketsAndRestoringPoseRecoversThem()
+    public void ClearsSocketsOnInvalidPose()
     {
         var flights = Flights(default, new(0, 0, 1), new(1, 0, 0));
         List<Point> points = [];
@@ -150,7 +150,7 @@ public sealed class StairLayoutTests
     }
 
     [Fact]
-    public void BuildRuns_SupportsStraightMultiFlightSingleFlightAndMultiStairLayouts()
+    public void BuildRuns_MultiFlightLayouts()
     {
         // 3-flight straight loft staircase (like ShipyardStation) + 1 separate single-flight stair.
         Vector3 right = new(1, 0, 0);

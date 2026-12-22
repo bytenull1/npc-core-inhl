@@ -10,7 +10,7 @@ namespace ReachChecks;
 public sealed class StationNavLayoutTests
 {
     [Fact]
-    public void PickBestTileOffset_TakesCenterImmediatelyWhenPreferredClear()
+    public void PickBestTileOffset_TakesPreferredCenter()
     {
         int calls = 0;
         int picked = PickBestTileOffset(offset =>
@@ -41,7 +41,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void PickBestTileOffset_FindsNarrowEdgeAisleWhenCenterBlocked()
+    public void PickBestTileOffset_FindsEdgeAisle()
     {
         int picked = PickBestTileOffset(offset =>
         {
@@ -55,7 +55,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void PickBestTileOffset_ReturnsNegativeWhenAllBlocked()
+    public void PickBestTileOffset_ReturnsNegativeWhenBlocked()
     {
         int picked = PickBestTileOffset(_ => default, out CandidateScore best);
         Assert.Equal(-1, picked);
@@ -67,7 +67,7 @@ public sealed class StationNavLayoutTests
     [InlineData(0f, 0.894f, -0.447f, 0f, -1f)]
     [InlineData(0.447f, 0.894f, 0f, 1f, 0f)]
     [InlineData(-0.447f, 0.894f, 0f, -1f, 0f)]
-    public void EmitRampApproaches_FollowsDownhillDirectionAcrossRotations(
+    public void EmitRampApproaches_FollowsDownhill(
         float nx, float ny, float nz, float expectedDx, float expectedDz)
     {
         Vector3 normal = new(nx, ny, nz);
@@ -91,7 +91,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void AcrossDoor_AllowsOffsetWithinOpeningAndRejectsJamb()
+    public void AcrossDoor_ChecksOpeningBounds()
     {
         // Clear half-width 0.5625, body radius 0.22 -> max lateral 0.3425.
         Assert.True(AcrossDoor(new Vector3(0.20f, 0f, -0.50f), new Vector3(0.20f, 0f, 0.50f), 0.22f, 0.5625f));
@@ -102,7 +102,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void EmitOffsetBridgeCandidates_ProducesMidpointShifts()
+    public void EmitOffsetBridgeCandidates_ShiftsMidpoint()
     {
         List<Vector3> candidates = [];
         EmitOffsetBridgeCandidates(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f), candidates);
@@ -117,7 +117,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void EmitNudgedCornerCandidates_ProducesShiftedCorners()
+    public void EmitNudgedCornerCandidates_ShiftsCorners()
     {
         List<Vector3> candidates = [];
         EmitNudgedCornerCandidates(new Vector3(-2.5f, 0f, 23.13f), new Vector3(0f, 0.06f, 24.38f), candidates);
@@ -126,7 +126,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void IsRedundantSliverChord_DetectsNarrowSliversAndCollinearOverlaps_PreservesWideTriangles()
+    public void IsRedundantSliverChord_DetectsSlivers()
     {
         // Narrow sliver triangle beside a counter: (5.30,-14.70) -> (5.30,-13.75) -> (5.00,-12.50).
         Assert.True(IsRedundantSliverChord(new(5.30f, 0f, -14.70f), new(5.30f, 0f, -13.75f), new(5.00f, 0f, -12.50f)));
@@ -139,7 +139,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_ClassifiesOutdoorEntriesWithoutOverwritingIndoorOrCrossingAirlocks()
+    public void ClassifyReachability_KeepsOutdoorSeparate()
     {
         // 0 (dock) <-> 1 (indoor); 1 --airlock--> 2 (outdoor entry) <-> 3 (exterior terrain); 4 (isolated)
         List<List<ReachEdge>> adj =
@@ -162,7 +162,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_UsesDockNotLargestComponent_AndSeparatesDoorGated()
+    public void ClassifyReachability_UsesDockAndDoorGated()
     {
         // Nodes:
         // 0 (dock) <-> 1 (usable dead end)
@@ -203,7 +203,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_ModelsAirlockChambersAndOutdoorIsolation()
+    public void ClassifyReachability_AirlockChambers()
     {
         // 0: indoor dock -> 1: airlock1 chamber -> 2: exterior1 -> 3: exterior2 -> 4: airlock2 chamber -> 5: refinery
         List<List<ReachEdge>> adj =
@@ -254,7 +254,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void TryRampSide_DistinguishesUphillDownhillAndLateral()
+    public void TryRampSide_ClassifiesDirection()
     {
         // Ramp sloping down toward +X.
         Vector3 normal = new Vector3(0.5f, 0.866f, 0f).normalized;
@@ -273,7 +273,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void EmitDoorApproaches_EmitsMirroredNearFarAndLateralOffsets()
+    public void EmitDoorApproaches_EmitsOffsets()
     {
         Vector3 origin = new(2f, 0f, -3f);
         Vector3 forward = new(0f, 0f, 1f);
@@ -294,7 +294,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void IsBetterCandidate_TieBreaksByCenterDistanceAndHandlesInvalid()
+    public void IsBetterCandidate_TieBreaksByDistance()
     {
         CandidateScore strictFar = new(true, ClearanceRank.Strict, 0.5f);
         CandidateScore strictNear = new(true, ClearanceRank.Strict, 0.3f);
@@ -306,7 +306,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void Adjacent_EnforcesVerticalAndHorizontalLimits()
+    public void Adjacent_EnforcesLimits()
     {
         Assert.True(Adjacent(Vector3.zero, new Vector3(1.25f, 0.15f, 0f), ramp: false));
         Assert.False(Adjacent(Vector3.zero, new Vector3(1.25f, 0.25f, 0f), ramp: false));
@@ -317,7 +317,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_HandlesEmptyAndInvalidDockEntries()
+    public void ClassifyReachability_HandlesEmptyOrInvalid()
     {
         ReachResult empty = ClassifyReachability(0, [], [0]);
         Assert.Equal(0, empty.UsableCount);
@@ -331,7 +331,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void CanMergeCardinalRun_PreservesTurnsElevationChangesAndLongRuns()
+    public void CanMergeCardinalRun_ChecksRunLimits()
     {
         Vector3 start = new(0f, 0f, 0.625f);
         Vector3 middle = new(1.25f, 0f, 0.625f);
@@ -343,7 +343,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void CanCollapseShallowTurn_CollapsesShallowAnglesAndSmallJogs_PreservesRealCorners()
+    public void CanCollapseShallowTurn_CollapsesSmallBends()
     {
         // Shallow bend (~160 deg interior) collapses.
         Assert.True(CanCollapseShallowTurn(new(0f, 0f, 0f), new(1.25f, 0f, 0.25f), new(2.5f, 0f, 0f)));
@@ -357,7 +357,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void LocalDetourBudget_RepairsCardinalDetoursAndKeepsOpenSquaresDiagonalFree()
+    public void LocalDetourBudget_BoundsDetours()
     {
         // Cardinal 2.5 m gap: 5.0 m perimeter detour exceeds budget -> repaired.
         float cardBudget = LocalDetourBudget(Vector3.zero, new(2.5f, 0f, 0f), cardinal: true);
@@ -373,7 +373,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void EmitRampApproaches_TriesOnGridTileCenterBeforeNearFallback()
+    public void EmitRampApproaches_PrefersGridCenter()
     {
         List<Vector3> lower = [], upper = [];
         EmitRampApproaches(new(0f, 0.3125f, 0f), new(0f, 0.894f, 0.447f), lower, upper);
@@ -384,7 +384,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void IsUnderLowStair_ExcludesCrampedUndersideAndAllowsHighFlightOrLandings()
+    public void IsUnderLowStair_ChecksHeadroom()
     {
         Vector3 flight0 = new(0f, 0f, 0f);
         Vector3 flight1 = new(0f, Tile, 0f);
@@ -406,7 +406,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void IsCleanOpenDiagonal_AcceptsOctilinearSquaresAndRejectsCardinalOrOverlong()
+    public void IsCleanOpenDiagonal_ChecksSquares()
     {
         // 1x1 square diagonal (1.768 m) and 2x1 / 1.5x1.5 open diagonal accepted.
         Assert.True(IsCleanOpenDiagonal(Vector3.zero, new(Tile, 0f, Tile)));
@@ -420,7 +420,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_OutdoorPassNeverFloodsIndoorNodes()
+    public void ClassifyReachability_SkipsIndoorInOutdoorPass()
     {
         // Node 0: outdoor entry. Node 1: outdoor neighbor.
         // Node 2: indoor node erroneously bridged to Node 1 by a non-airlock edge.
@@ -443,7 +443,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void SegmentsCross2D_DetectsXWebsAndIgnoresSharedEndpoints()
+    public void SegmentsCross2D_DetectsCrossings()
     {
         Vector3 a = new(0f, 0f, 0f);
         Vector3 b = new(Tile, 0f, Tile);

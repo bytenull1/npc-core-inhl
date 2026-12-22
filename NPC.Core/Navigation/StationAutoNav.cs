@@ -39,6 +39,7 @@ internal sealed partial class StationAutoNav
         public NodeKind Kind;
         public ClearanceRank Clearance;
         public bool Pinned;
+        public bool IsOutdoor;
         public NavGraph.Node GraphNode = null!; // set when snapshot is finalized
     }
 
@@ -121,15 +122,19 @@ internal sealed partial class StationAutoNav
         public readonly List<List<ReachEdge>> Adjacency = [];
         public readonly List<GateEntry> Gates = [];
         public readonly List<int> DockEntries = [];
+        public readonly List<int> OutdoorEntries = [];
+        public readonly List<(Gate Gate, Vector3 LocalMid)> RejectedDoorMidpoints = [];
         public readonly List<RejectedCrossing> Rejected = [];
         public readonly List<RoomStatus> Rooms = [];
         public readonly HashSet<EntityId> PendingRooms = [];
         public readonly HashSet<EntityId> LiveMeasuredRooms = [];
         public readonly List<int> StructuralNodeIndices = [];
         public readonly List<int> UsableNodeIndices = [];
+        public readonly List<int> OutdoorUsableNodeIndices = [];
         public readonly Dictionary<int, List<int>> UsableByRoom = [];
         public readonly Dictionary<string, RoomStatus> RoomByName = new(StringComparer.Ordinal);
         public ReachResult Reach = new();
+        public float LastRejectedDoorProbeAt = -999f;
 
         public bool FitsWalker(CharacterController? controller) =>
             controller != null && controller.radius <= WalkerRadius + 0.001f &&
@@ -144,9 +149,12 @@ internal sealed partial class StationAutoNav
             Adjacency.Clear();
             Gates.Clear();
             DockEntries.Clear();
+            OutdoorEntries.Clear();
+            RejectedDoorMidpoints.Clear();
             Rejected.Clear();
             StructuralNodeIndices.Clear();
             UsableNodeIndices.Clear();
+            OutdoorUsableNodeIndices.Clear();
             UsableByRoom.Clear();
             DockLinked = false;
             RampCount = 0;
@@ -495,10 +503,11 @@ internal sealed partial class StationAutoNav
             }
         }
 
-        ClassifyReachability(snap.Nodes.Count, snap.Adjacency, snap.DockEntries, snap.Reach);
+        ClassifyReachability(snap.Nodes.Count, snap.Adjacency, snap.DockEntries, snap.Reach, snap.OutdoorEntries);
 
         snap.StructuralNodeIndices.Clear();
         snap.UsableNodeIndices.Clear();
+        snap.OutdoorUsableNodeIndices.Clear();
         snap.UsableByRoom.Clear();
         for (int i = 0; i < snap.Rooms.Count; i++) snap.Rooms[i].ReachableFromDock = false;
 
@@ -508,8 +517,17 @@ internal sealed partial class StationAutoNav
             if (state == ReachState.Unreachable) continue;
             snap.StructuralNodeIndices.Add(i);
 
-            int roomIdx = snap.Nodes[i].RoomIndex;
+            GeneratedNode gn = snap.Nodes[i];
+            if (state == ReachState.OutdoorUsable)
+            {
+                gn.IsOutdoor = true;
+                gn.GraphNode.Type = NodeType.Outdoor;
+                snap.OutdoorUsableNodeIndices.Add(i);
+                continue;
+            }
+
             if (state != ReachState.Usable) continue;
+            int roomIdx = gn.RoomIndex;
             snap.UsableNodeIndices.Add(i);
             if (roomIdx >= 0 && roomIdx < snap.Rooms.Count)
             {
@@ -523,7 +541,55 @@ internal sealed partial class StationAutoNav
             }
         }
 
+        CheckRejectedDoorRecovery(snap);
         snap.LastDynamicMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
+    }
+
+    private static readonly Collider[] DoorRecoveryHits = new Collider[16];
+
+    // If a linked interior doorway was blocked by movable/breakable obstacles during Build
+    // (e.g. FuelStation crates), queue a refinement once the doorway midpoint clears.
+    private static void CheckRejectedDoorRecovery(Snapshot snap)
+    {
+        if (snap.RejectedDoorMidpoints.Count == 0 || snap.Station == null || snap.PendingRoomRefinements) return;
+        if (Time.unscaledTime < snap.LastRejectedDoorProbeAt + 1.0f) return;
+        snap.LastRejectedDoorProbeAt = Time.unscaledTime;
+
+        Transform st = snap.Station.transform;
+        float radius = snap.WalkerRadius;
+        float bottom = radius + 0.06f;
+        float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius + 0.02f);
+        for (int i = 0; i < snap.RejectedDoorMidpoints.Count; i++)
+        {
+            var (gate, localMid) = snap.RejectedDoorMidpoints[i];
+            if (gate == null || !gate.gameObject.activeInHierarchy) continue;
+            Vector3 worldMid = st.TransformPoint(localMid);
+            int count = Physics.OverlapCapsuleNonAlloc(worldMid + Vector3.up * bottom, worldMid + Vector3.up * top,
+                radius, DoorRecoveryHits, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
+            if (count == DoorRecoveryHits.Length) continue;
+            bool blocked = false;
+            for (int j = 0; j < count; j++)
+            {
+                Collider c = DoorRecoveryHits[j];
+                if (c is CharacterController || NpcRegistry.IsNpcBody(c.transform) ||
+                    (NpcPlayer.Pilot != null && c.transform.IsChildOf(NpcPlayer.Pilot.transform)) ||
+                    c.transform.IsChildOf(gate.transform))
+                {
+                    continue;
+                }
+                blocked = true;
+                break;
+            }
+            if (!blocked)
+            {
+                snap.PendingRoomRefinements = true;
+                if (NpcLog.Level >= 2)
+                {
+                    NpcLog.Core.LogInfo($"[autonav] Previously blocked doorway '{gate.name}' cleared; queued rebuild");
+                }
+                return;
+            }
+        }
     }
 
     internal static string FormatSummary(Snapshot snap, NpcAgent? acting)
@@ -543,6 +609,7 @@ internal sealed partial class StationAutoNav
         string cacheLabel = snap.LastWasCacheHit ? "cached" : (snap.RoomRefineCount > 0 ? "refined" : "rebuilt");
         StringBuilder sb = new(256);
         sb.Append($"Station auto-nav: {snap.Nodes.Count} nodes ({snap.Reach.UsableCount} usable, ")
+          .Append(snap.Reach.OutdoorUsableCount > 0 ? $"{snap.Reach.OutdoorUsableCount} outdoor, " : "")
           .Append($"{snap.Reach.DoorGatedCount} door-gated, {snap.Reach.UnreachableCount} unreachable)")
           .Append($"\nLinks {snap.Links.Count}, components {snap.Reach.StructuralComponentCount} (usable {snap.Reach.UsableComponentCount}), ")
           .Append($"dock {(snap.DockLinked ? "ok" : "missing")}")

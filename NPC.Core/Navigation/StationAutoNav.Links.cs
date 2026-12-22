@@ -39,17 +39,18 @@ internal sealed partial class StationAutoNav
                         GeneratedNode b = snap.Nodes[j];
                         Vector3 delta = a.LocalFeet - b.LocalFeet;
                         bool rampPair = a.Kind is NodeKind.Ramp or NodeKind.Stair || b.Kind is NodeKind.Ramp or NodeKind.Stair;
+                        bool terrainPair = a.IsOutdoor || b.IsOutdoor;
                         if (a.Kind == NodeKind.Stair && b.Kind == NodeKind.Stair) continue;
                         if (!CanTryBridge(a.LocalFeet, b.LocalFeet)) continue;
-                        bool near = Adjacent(a.LocalFeet, b.LocalFeet, rampPair);
+                        bool near = Adjacent(a.LocalFeet, b.LocalFeet, rampPair || terrainPair);
                         NeighborPair pair = new(i, j, delta.sqrMagnitude);
-                        if (!IsCardinal(delta))
-                        {
-                            turns.Add(pair);
-                        }
-                        else if (near)
+                        if (near && (IsCardinal(delta) || a.Kind == NodeKind.Ramp || b.Kind == NodeKind.Ramp))
                         {
                             TryLink(snap, i, j, reportRejection: true);
+                        }
+                        else if (!IsCardinal(delta))
+                        {
+                            turns.Add(pair);
                         }
                         else
                         {
@@ -97,20 +98,102 @@ internal sealed partial class StationAutoNav
                 TryBridge(snap, pair, new Vector3(q.x, height, p.z), minLeg);
         }
 
-        // Last resort for still-disconnected components: shifted midpoint bridge.
+        // Last resort for still-disconnected components: shifted midpoint & nudged corner bridges.
         foreach (NeighborPair pair in turns)
         {
             if (FindRoot(pair.A) == FindRoot(pair.B)) continue;
             GeneratedNode a = snap.Nodes[pair.A];
             GeneratedNode b = snap.Nodes[pair.B];
-            if (a.RoomIndex != b.RoomIndex || a.RoomIndex < 0 ||
+            if (a.RoomIndex != b.RoomIndex ||
                 a.Kind != NodeKind.Flat || b.Kind != NodeKind.Flat) continue;
+            bool bridged = false;
             EmitOffsetBridgeCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
             foreach (Vector3 point in tempBridge)
             {
-                if (TryBridge(snap, pair, point)) break;
+                if (TryBridge(snap, pair, point, minLeg: 0.25f))
+                {
+                    bridged = true;
+                    break;
+                }
+            }
+            if (bridged) continue;
+            EmitNudgedCornerCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
+            foreach (Vector3 point in tempBridge)
+            {
+                if (TryBridge(snap, pair, point, minLeg: 0.25f))
+                {
+                    bridged = true;
+                    break;
+                }
+            }
+            if (!bridged && a.RoomIndex >= 0 && Mathf.Abs(a.LocalFeet.y - b.LocalFeet.y) <= MaxFlatDeltaY)
+            {
+                TryTwoStepCornerBridge(snap, pair);
             }
         }
+    }
+
+    // Last resort for a disconnected same-room alcove behind U-shaped furniture (e.g. a reception desk):
+    // tries a 2-waypoint bend around an obstacle arm when a single corner bridge cannot clear both legs.
+    private bool TryTwoStepCornerBridge(Snapshot snap, NeighborPair pair)
+    {
+        GeneratedNode a = snap.Nodes[pair.A];
+        GeneratedNode b = snap.Nodes[pair.B];
+        Transform st = RequireStation();
+        float y = (a.LocalFeet.y + b.LocalFeet.y) * 0.5f;
+        float sx = b.LocalFeet.x >= a.LocalFeet.x ? 1f : -1f;
+        float sz = b.LocalFeet.z >= a.LocalFeet.z ? 1f : -1f;
+
+        (Vector3 P1, Vector3 P2)[] candidates =
+        [
+            (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z - sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z - sz * 0.18f)),
+            (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z + sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z + sz * 0.18f)),
+            (new(b.LocalFeet.x - sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x - sx * 0.18f, y, b.LocalFeet.z)),
+            (new(b.LocalFeet.x + sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x + sx * 0.18f, y, b.LocalFeet.z))
+        ];
+
+        for (int c = 0; c < candidates.Length; c++)
+        {
+            var (raw1, raw2) = candidates[c];
+            if ((raw1 - a.LocalFeet).sqrMagnitude < 0.09f || (raw2 - b.LocalFeet).sqrMagnitude < 0.01f ||
+                (raw2 - raw1).sqrMagnitude < 0.09f) continue;
+
+            Vector3 w1 = st.TransformPoint(raw1);
+            if (!GroundNear(w1, w1.y, 0.35f, 0.35f, out float y1, out Vector3 n1, out bool r1) || r1) continue;
+            w1.y = y1;
+            Vector3 l1 = QuantizeFeet(st.InverseTransformPoint(w1));
+            if (FindRoomIndex(snap, w1) != a.RoomIndex || InsideDoorThreshold(snap, l1)) continue;
+            ClearanceRank clr1 = EvaluateClearance(w1, l1, crossingGate: null);
+            if (clr1 == ClearanceRank.Blocked) continue;
+
+            Vector3 w2 = st.TransformPoint(raw2);
+            if (!GroundNear(w2, w2.y, 0.35f, 0.35f, out float y2, out Vector3 n2, out bool r2) || r2) continue;
+            w2.y = y2;
+            Vector3 l2 = QuantizeFeet(st.InverseTransformPoint(w2));
+            if (FindRoomIndex(snap, w2) != a.RoomIndex || InsideDoorThreshold(snap, l2)) continue;
+            ClearanceRank clr2 = EvaluateClearance(w2, l2, crossingGate: null);
+            if (clr2 == ClearanceRank.Blocked) continue;
+
+            GeneratedNode p1 = new() { LocalFeet = l1, Kind = NodeKind.Bridge };
+            GeneratedNode p2 = new() { LocalFeet = l2, Kind = NodeKind.Bridge };
+            if (!CanWalkBothWays(snap, a, p1) || !CanWalkBothWays(snap, p1, p2) || !CanWalkBothWays(snap, p2, b))
+                continue;
+
+            int idx1 = ForceInsertNode(snap, a.ModuleId, -1, a.RoomIndex, l1, st.InverseTransformDirection(n1),
+                NodeKind.Bridge, clr1, pinned: false);
+            ufParents.Add(idx1);
+            snap.Adjacency.Add([]);
+            int idx2 = ForceInsertNode(snap, a.ModuleId, -1, a.RoomIndex, l2, st.InverseTransformDirection(n2),
+                NodeKind.Bridge, clr2, pinned: false);
+            ufParents.Add(idx2);
+            snap.Adjacency.Add([]);
+            AddLink(snap, pair.A, idx1, Vector3.Distance(a.LocalFeet, l1), null, false, false, false, false, true);
+            AddLink(snap, idx1, idx2, Vector3.Distance(l1, l2), null, false, false, false, false, true);
+            AddLink(snap, idx2, pair.B, Vector3.Distance(l2, b.LocalFeet), null, false, false, false, false, true);
+            snap.BridgeNodeCount += 2;
+            return true;
+        }
+        return false;
     }
 
     private static bool IsFloorLike(NodeKind kind) =>
@@ -121,8 +204,14 @@ internal sealed partial class StationAutoNav
         if (FindRoot(pair.A) != FindRoot(pair.B)) return true;
         GeneratedNode a = snap.Nodes[pair.A];
         GeneratedNode b = snap.Nodes[pair.B];
-        if (a.RoomIndex < 0 || a.RoomIndex != b.RoomIndex || !IsFloorLike(a.Kind) || !IsFloorLike(b.Kind))
+        if (a.RoomIndex != b.RoomIndex || !IsFloorLike(a.Kind) || !IsFloorLike(b.Kind))
             return false;
+        // Keep doorways clean: avoid extra angled fan links around already-connected DoorApproach/DockEntry nodes.
+        if (!cardinal && (a.Kind is NodeKind.DoorApproach or NodeKind.DockEntry ||
+                          b.Kind is NodeKind.DoorApproach or NodeKind.DockEntry))
+        {
+            return false;
+        }
 
         float budget = LocalDetourBudget(a.LocalFeet, b.LocalFeet, cardinal, forCornerBridge);
         if (budget <= 0f) return false;
@@ -183,6 +272,73 @@ internal sealed partial class StationAutoNav
             AddLink(snap, j, i, cost, gatesBA, doorBA, ramp, isStair: false, airlockBA, bidirectional: false);
         }
         return true;
+    }
+
+    private bool HasNearbyDoorApproach(Snapshot snap, Vector3 local, float minDist)
+    {
+        float minSqr = minDist * minDist;
+        Vector2Int key = Bucket(local);
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (!nodeBuckets.TryGetValue(new Vector2Int(key.x + dx, key.y + dz), out List<int>? list)) continue;
+                foreach (int i in list)
+                {
+                    GeneratedNode n = snap.Nodes[i];
+                    if (n.Kind != NodeKind.DoorApproach) continue;
+                    Vector3 d = n.LocalFeet - local;
+                    if (Mathf.Abs(d.y) > MaxFlatDeltaY) continue;
+                    d.y = 0f;
+                    if (d.sqrMagnitude < minSqr) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void PruneRedundantSliverChords(Snapshot snap, List<int>[] incident, bool[] removed)
+    {
+        for (int i = 0; i < snap.Links.Count; i++)
+        {
+            GeneratedLink link = snap.Links[i];
+            if (link.A < 0 || link.B < 0 || !link.Bidirectional || link.IsDoor || link.IsAirlock || link.IsStair)
+                continue;
+            int u = link.A, w = link.B;
+            if (removed[u] || removed[w]) continue;
+            GeneratedNode nu = snap.Nodes[u], nw = snap.Nodes[w];
+            if (nu.RoomIndex != nw.RoomIndex) continue;
+
+            // Check if there is a shared neighbor v forming a narrow sliver or collinear overlap.
+            foreach (int eIdx in incident[u])
+            {
+                if (eIdx == i) continue;
+                GeneratedLink eu = snap.Links[eIdx];
+                if (eu.A < 0 || eu.B < 0 || !eu.Bidirectional || eu.IsDoor || eu.IsAirlock || eu.IsStair) continue;
+                int v = eu.A == u ? eu.B : eu.A;
+                if (v == w || removed[v]) continue;
+                GeneratedNode nv = snap.Nodes[v];
+                if (nv.RoomIndex != nu.RoomIndex) continue;
+                if (!HasActiveFlatOrRampEdge(snap, v, w, incident[v])) continue;
+                if (!IsRedundantSliverChord(nu.LocalFeet, nv.LocalFeet, nw.LocalFeet)) continue;
+
+                link.A = -1;
+                link.B = -1;
+                break;
+            }
+        }
+    }
+
+    private static bool HasActiveFlatOrRampEdge(Snapshot snap, int a, int b, List<int> edges)
+    {
+        foreach (int index in edges)
+        {
+            GeneratedLink link = snap.Links[index];
+            if (link.A < 0 || link.B < 0 || !link.Bidirectional || link.IsDoor || link.IsAirlock || link.IsStair)
+                continue;
+            if (link.A == a && link.B == b || link.A == b && link.B == a) return true;
+        }
+        return false;
     }
 
     private bool HasNearbyNode(Snapshot snap, Vector3 local, float minDist, int ignoreIndex = -1)
@@ -248,6 +404,7 @@ internal sealed partial class StationAutoNav
         local = QuantizeFeet(station.InverseTransformPoint(world));
         if (FindRoomIndex(snap, world) != a.RoomIndex || InsideDoorThreshold(snap, local)) return false;
         if (HasNearbyNode(snap, local, minLeg)) return false;
+        if (FindRoot(pair.A) == FindRoot(pair.B) && HasNearbyDoorApproach(snap, local, 0.85f)) return false;
         ClearanceRank clearance = EvaluateClearance(world, local, crossingGate: null);
         if (clearance == ClearanceRank.Blocked) return false;
 
@@ -471,6 +628,9 @@ internal sealed partial class StationAutoNav
             if (!hasB) AddFlatLinkTracked(snap, incident, b0, b1);
         }
 
+        // 2b. Prune redundant sliver-triangle / collinear overlapping chords.
+        PruneRedundantSliverChords(snap, incident, removed);
+
         // 3. Iteratively collapse collinear runs and shallow aisle jogs up to 3 tiles when
         // a direct segment passes full bidirectional clearance.
         for (int pass = 0; pass < 4; pass++)
@@ -592,6 +752,7 @@ internal sealed partial class StationAutoNav
         foreach (int index in edges)
         {
             GeneratedLink link = snap.Links[index];
+            if (link.A < 0 || link.B < 0) continue;
             int other = link.A == node ? link.B : link.A;
             if (!removed[other]) deg++;
         }
@@ -630,6 +791,7 @@ internal sealed partial class StationAutoNav
         foreach (int index in edges)
         {
             GeneratedLink link = snap.Links[index];
+            if (link.A < 0 || link.B < 0) continue;
             int other = link.A == node ? link.B : link.A;
             if (removed[other]) continue;
             if (!IsFlatLink(link) || snap.Nodes[other].RoomIndex != room) return false;
@@ -656,6 +818,7 @@ internal sealed partial class StationAutoNav
         foreach (int index in edges)
         {
             GeneratedLink link = snap.Links[index];
+            if (link.A < 0 || link.B < 0) continue;
             if (link.A == a && link.B == b || link.A == b && link.B == a) return true;
         }
         return false;

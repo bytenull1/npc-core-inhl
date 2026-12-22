@@ -86,6 +86,7 @@ public sealed class StairLayoutTests
     public void OnlySupportedStockModulesSupplyGeometry()
     {
         Assert.Equal(Kind.Stairs, Classify("original:path/BlockStairs%20%288%29[0]"));
+        Assert.Equal(Kind.Stairs, Classify("original:path/BlockStairs[0]"));
         Assert.Equal(Kind.Floor, Classify("original:path/BlockFloor[0]"));
         Assert.Equal(Kind.Other, Classify("original:path/BlockFloorSlope[0]"));
         Assert.Equal(Kind.Other, Classify("original:path/FenceShortStairs[0]"));
@@ -146,5 +147,33 @@ public sealed class StairLayoutTests
         Assert.Empty(points);
         Assert.Contains("five-rise", Build(flights.Take(4).ToList(), points));
         Assert.Contains("No stairs", Build([], points));
+    }
+
+    [Fact]
+    public void BuildRuns_SupportsStraightMultiFlightSingleFlightAndMultiStairLayouts()
+    {
+        // 3-flight straight loft staircase (like ShipyardStation) + 1 separate single-flight stair.
+        Vector3 right = new(1, 0, 0);
+        List<Flight> flights =
+        [
+            new(Guid.NewGuid(), new(6.25f, 0f, 25.625f), right),
+            new(Guid.NewGuid(), new(7.50f, 1.25f, 25.625f), right),
+            new(Guid.NewGuid(), new(8.75f, 2.50f, 25.625f), right),
+            new(Guid.NewGuid(), new(-7.50f, -1.25f, 19.375f), right)
+        ];
+        List<List<Point>> runs = [];
+        Assert.Null(BuildRuns(flights, runs));
+        Assert.Equal(2, runs.Count);
+        // Single-flight run sorted first by Y=-1.25: 2 points (Foot, Head).
+        Assert.Equal(2, runs[0].Count);
+        // 3-flight straight run: Foot + 2 chained midpoints + Head = 4 points.
+        Assert.Equal(4, runs[1].Count);
+        Assert.Equal(new Vector3(5.00f, 0f, 25.625f), runs[1][0].Feet);
+        Assert.Equal(new Vector3(10.00f, 3.75f, 25.625f), runs[1][^1].Feet);
+
+        // Classic 5-rise switchback still emits 12 points in a single run.
+        Assert.Null(BuildRuns(Flights(Vector3.zero, new(0, 0, 1), right), runs));
+        Assert.Single(runs);
+        Assert.Equal(12, runs[0].Count);
     }
 }

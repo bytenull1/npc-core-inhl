@@ -780,8 +780,9 @@ public static partial class NavGraph
             : null;
         if (genSnap != null && owner == genSnap.StationName)
         {
-            if (outdoors || genSnap.UsableNodeIndices.Count == 0) return Vector3.zero;
-            int pick = genSnap.UsableNodeIndices[UnityEngine.Random.Range(0, genSnap.UsableNodeIndices.Count)];
+            List<int> pool = outdoors ? genSnap.OutdoorUsableNodeIndices : genSnap.UsableNodeIndices;
+            if (pool.Count == 0) return Vector3.zero;
+            int pick = pool[UnityEngine.Random.Range(0, pool.Count)];
             return owners.WorldOf(genSnap.Nodes[pick].GraphNode);
         }
 
@@ -794,11 +795,12 @@ public static partial class NavGraph
 
             active.Add(node);
         }
-        if (genSnap != null && owner == null && !outdoors)
+        if (genSnap != null && owner == null)
         {
-            for (int i = 0; i < genSnap.UsableNodeIndices.Count; i++)
+            List<int> pool = outdoors ? genSnap.OutdoorUsableNodeIndices : genSnap.UsableNodeIndices;
+            for (int i = 0; i < pool.Count; i++)
             {
-                Node gn = genSnap.Nodes[genSnap.UsableNodeIndices[i]].GraphNode;
+                Node gn = genSnap.Nodes[pool[i]].GraphNode;
                 if (owners.IsLive(gn)) active.Add(gn);
             }
         }
@@ -2050,6 +2052,7 @@ public static partial class NavGraph
         foreach ((int id, (Vector3 position, float floorY)) in pathNodes)
         {
             if (excluded != null && excluded.Contains(id)) continue;
+            if (!mayGoOutside && NodeById(id)?.Type == NodeType.Outdoor) continue;
 
             float d = Vector3.Distance(start, position);
             if (d > MaxSeedDist) continue;
@@ -2152,7 +2155,7 @@ public static partial class NavGraph
 
                 fellBack = true;
                 if (debug) LogSeeds();
-                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, pathNodes, genSnap,
+                if (!TryFallbackEntry(owners, start, startFloorY, cameFromPos, excluded, mayGoOutside, pathNodes, genSnap,
                         out int fallback, out float fallbackG))
                 {
                     break;
@@ -2273,6 +2276,10 @@ public static partial class NavGraph
             nodeChain.Add(cur);
         }
         nodeChain.Reverse();
+        if (genSnap != null && nodeChain.Count >= 2)
+        {
+            SmoothGeneratedNodeChain(genSnap, start, startFloorY, mayGoOutside, pathNodes, nodeChain);
+        }
 
         if (debug)
         {
@@ -2368,7 +2375,7 @@ public static partial class NavGraph
     /// Ranked by GoalCost so the fallback cannot undo the level restriction seeding just applied.
     /// </summary>
     private static bool TryFallbackEntry(OwnerSnapshot owners, Vector3 start, float startFloorY, Vector3? cameFromPos,
-        HashSet<int>? excluded, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes,
+        HashSet<int>? excluded, bool mayGoOutside, Dictionary<int, (Vector3 Position, float FloorY)> pathNodes,
         StationAutoNav.Snapshot? genSnap, out int nearest, out float cost)
     {
         bool found = false;
@@ -2378,6 +2385,7 @@ public static partial class NavGraph
         {
             Node? n = NodeById(id);
             if (n == null || !owners.IsLive(n)) continue;
+            if (!mayGoOutside && n.Type == NodeType.Outdoor) continue;
             if (n.Id < 0)
             {
                 // Generated station fallback: same deck, short distance, currently usable only.

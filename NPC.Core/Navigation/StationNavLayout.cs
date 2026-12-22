@@ -28,6 +28,8 @@ internal static class StationNavLayout
     internal const float NearMergeDist = 0.45f;
     internal const float ShallowTurnMinCos = 0.707f; // <= 45 deg turn deflection (>= 135 deg interior)
     internal const float MaxShallowJogOffset = 0.45f;
+    internal const float SliverChordMaxPerp = 0.35f;
+    internal const float SliverChordMaxRatio = 1.10f;
 
     /// <summary>
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
@@ -240,14 +242,67 @@ internal static class StationNavLayout
             Vector3 perp = new(-flat.z / len, 0f, flat.x / len);
             candidates.Add(mid + perp * CornerMidShift);
             candidates.Add(mid - perp * CornerMidShift);
+            candidates.Add(mid);
+            candidates.Add(mid + perp * (CornerMidShift * 0.5f));
+            candidates.Add(mid - perp * (CornerMidShift * 0.5f));
         }
+    }
+
+    /// <summary>
+    /// Emits nudged right-angle corner candidates for joining disconnected components around
+    /// tight furniture alcoves or chamfered walls (e.g. a U-shaped reception desk).
+    /// </summary>
+    internal static void EmitNudgedCornerCandidates(Vector3 a, Vector3 b, List<Vector3> candidates)
+    {
+        candidates.Clear();
+        float height = (a.y + b.y) * 0.5f;
+        Vector3 c1 = new(a.x, height, b.z);
+        Vector3 c2 = new(b.x, height, a.z);
+        float sx = b.x >= a.x ? 1f : -1f;
+        float sz = b.z >= a.z ? 1f : -1f;
+        float[] shifts = [0.25f, 0.40f];
+        foreach (float s in shifts)
+        {
+            candidates.Add(c1 + new Vector3(sx * s, 0f, -sz * s * 0.5f));
+            candidates.Add(c1 + new Vector3(sx * s, 0f, 0f));
+            candidates.Add(c1 + new Vector3(0f, 0f, -sz * s));
+            candidates.Add(c2 + new Vector3(-sx * s * 0.5f, 0f, sz * s));
+            candidates.Add(c2 + new Vector3(0f, 0f, sz * s));
+            candidates.Add(c2 + new Vector3(-sx * s, 0f, 0f));
+        }
+    }
+
+    /// <summary>
+    /// Returns true when direct chord <paramref name="a"/>-&gt;<paramref name="b"/> forms a narrow
+    /// sliver triangle (or collinear overlap) over intermediate node <paramref name="mid"/>.
+    /// </summary>
+    internal static bool IsRedundantSliverChord(Vector3 a, Vector3 mid, Vector3 b)
+    {
+        Vector3 ab = b - a;
+        Vector3 am = mid - a;
+        Vector3 mb = b - mid;
+        ab.y = 0f;
+        am.y = 0f;
+        mb.y = 0f;
+        float abSqr = ab.sqrMagnitude;
+        float amSqr = am.sqrMagnitude;
+        float mbSqr = mb.sqrMagnitude;
+        if (abSqr < 0.04f || amSqr < 0.01f || mbSqr < 0.01f) return false;
+        if (Vector3.Dot(am, ab) <= 0f || Vector3.Dot(mb, ab) <= 0f) return false;
+
+        float abLen = MathF.Sqrt(abSqr);
+        float cross = MathF.Abs(ab.x * am.z - ab.z * am.x);
+        float perp = cross / abLen;
+        if (perp > SliverChordMaxPerp) return false;
+        return MathF.Sqrt(amSqr) + MathF.Sqrt(mbSqr) <= abLen * SliverChordMaxRatio;
     }
 
     internal enum ReachState : byte
     {
         Unreachable = 0,
         DoorGated = 1,
-        Usable = 2
+        Usable = 2,
+        OutdoorUsable = 3
     }
 
     internal readonly record struct ReachEdge(int To, float Cost, bool IsDoor, bool DoorAccessible, bool IsAirlock);
@@ -260,21 +315,26 @@ internal static class StationNavLayout
         public int StructuralComponentCount;
         public int UsableComponentCount;
         public int UsableCount;
+        public int OutdoorUsableCount;
         public int DoorGatedCount;
         public int UnreachableCount;
     }
 
     /// <summary>
-    /// Classifies every node via two dock-rooted breadth-first searches:
+    /// Classifies every node via dock-rooted breadth-first searches (plus optional exterior airlock
+    /// entries for OutdoorUsable classification):
     /// Pass 1 traverses all non-airlock links (including locked doors) for structural reachability.
-    /// Pass 2 traverses only currently accessible links for live usability.
+    /// Pass 2 traverses only currently accessible links for live indoor usability.
+    /// Pass 3 traverses exterior links from airlock outer exits for OutdoorUsable classification,
+    /// without ever overwriting indoor states or crossing airlocks.
     /// Never assumes the largest component is the dock component.
     /// </summary>
     internal static ReachResult ClassifyReachability(
         int nodeCount,
         IReadOnlyList<List<ReachEdge>> adjacency,
         IReadOnlyList<int> dockEntries,
-        ReachResult? reuse = null)
+        ReachResult? reuse = null,
+        IReadOnlyList<int>? outdoorEntries = null)
     {
         ReachResult result = reuse ?? new ReachResult();
         if (result.States.Length != nodeCount)
@@ -293,6 +353,7 @@ internal static class StationNavLayout
         result.StructuralComponentCount = 0;
         result.UsableComponentCount = 0;
         result.UsableCount = 0;
+        result.OutdoorUsableCount = 0;
         result.DoorGatedCount = 0;
         result.UnreachableCount = 0;
 
@@ -366,6 +427,31 @@ internal static class StationNavLayout
             }
         }
 
+        // Pass 3: exterior reachability from EVA airlock outer exits (never crosses airlocks or overwrites indoor).
+        if (outdoorEntries != null)
+        {
+            for (int i = 0; i < outdoorEntries.Count; i++)
+            {
+                int entry = outdoorEntries[i];
+                if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
+                result.States[entry] = ReachState.OutdoorUsable;
+                queue.Enqueue(entry);
+            }
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                List<ReachEdge> edges = adjacency[cur];
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    ReachEdge edge = edges[i];
+                    if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
+                    if (edge.To < 0 || edge.To >= nodeCount || result.States[edge.To] != ReachState.Unreachable) continue;
+                    result.States[edge.To] = ReachState.OutdoorUsable;
+                    queue.Enqueue(edge.To);
+                }
+            }
+        }
+
         // Usable connected components (excluding door-blocked edges).
         for (int start = 0; start < nodeCount; start++)
         {
@@ -393,6 +479,7 @@ internal static class StationNavLayout
             switch (result.States[i])
             {
                 case ReachState.Usable: result.UsableCount++; break;
+                case ReachState.OutdoorUsable: result.OutdoorUsableCount++; break;
                 case ReachState.DoorGated: result.DoorGatedCount++; break;
                 default: result.UnreachableCount++; break;
             }

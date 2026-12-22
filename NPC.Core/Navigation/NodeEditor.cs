@@ -403,6 +403,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
             Color rampColor = new(0.1f, 0.85f, 0.95f);
             Color stairColor = new(1f, 0.35f, 0.85f);
             Color dockColor = new(0.7f, 1f, 0.7f);
+            Color outdoorColor = new(0.2f, 0.85f, 0.7f);
             Color unreachColor = new(0.45f, 0.25f, 0.25f);
             Color rejectColor = new(0.6f, 0.15f, 0.15f);
             Color activeRouteColor = new(0.55f, 1f, 0.25f);
@@ -420,6 +421,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
 
                 Color color = state == StationNavLayout.ReachState.Unreachable ? unreachColor
                     : state == StationNavLayout.ReachState.DoorGated ? amber
+                    : state == StationNavLayout.ReachState.OutdoorUsable ? outdoorColor
                     : node.Kind == StationAutoNav.NodeKind.DockEntry ? dockColor
                     : node.Kind == StationAutoNav.NodeKind.Stair ? stairColor
                     : node.Kind == StationAutoNav.NodeKind.Ramp ? rampColor
@@ -458,9 +460,11 @@ internal sealed partial class NodeEditor : MonoBehaviour
                     : link.IsRamp ? rampColor
                     : stateA == StationNavLayout.ReachState.Unreachable || stateB == StationNavLayout.ReachState.Unreachable
                         ? unreachColor
-                        : stateA == StationNavLayout.ReachState.DoorGated || stateB == StationNavLayout.ReachState.DoorGated
-                            ? amber
-                            : violet;
+                        : stateA == StationNavLayout.ReachState.OutdoorUsable || stateB == StationNavLayout.ReachState.OutdoorUsable
+                            ? outdoorColor
+                            : stateA == StationNavLayout.ReachState.DoorGated || stateB == StationNavLayout.ReachState.DoorGated
+                                ? amber
+                                : violet;
                 DrawLine(connVisLines, lines++, ConnectionWidth, tint, worldA, worldB);
             }
 

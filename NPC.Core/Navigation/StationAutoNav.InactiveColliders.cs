@@ -43,6 +43,9 @@ internal sealed partial class StationAutoNav
                         (probeLayers & (1 << col.gameObject.layer)) == 0 ||
                         !IsActiveUnderContent(col.transform, content) ||
                         !TryGetShapeBounds(col, out Bounds bounds) || !indexed.Add(col)) continue;
+                    Door? swing = col.GetComponentInParent<Door>();
+                    if (swing != null && swing.gameObject.name.StartsWith("FenceGate", System.StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     Transform pose = col.transform;
                     Vector3 scale = pose.lossyScale;

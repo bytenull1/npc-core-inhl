@@ -190,13 +190,21 @@ red marks unreachable nodes and rejected crossings.
 5. **Detour-bounded simplification.** Near-duplicate unpinned nodes within 0.45 m merge when the
    survivor can safely inherit every neighbor link. Open-grid centres collapse only when both
    direct cardinal cross-edges pass clearance, preventing hollow-square perimeter detours.
-   Collinear runs and shallow aisle jogs collapse iteratively up to three tiles after a new
-   bidirectional clearance check. The simplifier keeps genuine corners, dead ends, special
-   approaches and room boundaries.
-6. **Dock-rooted dual BFS reachability.** `ClassifyReachability` runs one structural BFS and one
-   live-accessible BFS from verified dock entries (never picking the largest component). Nodes are
-   `Usable`, `DoorGated` (behind a closed/locked door), or `Unreachable` (e.g. exterior bays behind
-   barriers). Only `Usable` nodes are picked for wandering and fallback entry.
+   Narrow sliver-triangle chords and collinear overlapping edges are pruned before collinear runs
+   and shallow aisle jogs collapse iteratively up to three tiles after a new bidirectional
+   clearance check. The simplifier keeps genuine corners, dead ends, special approaches and room
+   boundaries.
+6. **Dock-rooted reachability and outdoor separation.** `ClassifyReachability` runs one structural
+   BFS and one live-accessible BFS from verified dock entries (never picking the largest component),
+   plus an airlock-separated exterior BFS from EVA airlock outer exits. Nodes are `Usable`,
+   `DoorGated` (behind a closed/locked door), `OutdoorUsable` (exterior walkways, exterior stairs,
+   and bounded walkable terrain outside airlocks, tagged `NodeType.Outdoor` so indoor-only agents
+   never enter them), or `Unreachable`. Bounded exterior terrain discovery floods from exterior
+   seeds over walkable non-module ground colliders while respecting slope and capsule clearance.
+7. **Route-time diagonal path smoothing.** The static graph stays cardinal-first, and `FindPath`
+   string-pulls flat runs across live-loaded rooms whenever the direct shortcut passes full padded
+   walker-capsule clearance, continuous flat floor, and door/airlock checks, without skipping
+   doorway approaches, docks, ramps, or stairs.
 
 The snapshot caches until invalidated by station change, placement change, save switch, undock
 (`Docker.Undock`), scene reset, feature disable, or explicit `NavGraph.InvalidateGeneratedStation`.
@@ -225,13 +233,11 @@ Only a walk can establish arrival on the correct floor. Violet crosses and links
 proposal. Red marks a rejected chain and the panel gives the first failure.
 Stair chains are drawn separately from the floor groups. A failed stair check leaves the floor overlay visible.
 
-The supported layout has five upright, unscaled original `BlockStairs` modules in alternating
-lanes, one approach tile before the first foot and three exit tiles beyond the last head.
-Each flight contributes a foot and head one tile behind and ahead of its pivot, one tile
-apart vertically. The editor checks both directions against live floor tiles, the sloping
-face, body clearance and linked door frames. An unlocked door the walker can open may
-still require a wait. Angled crossings, airlocks, multiple staircases and missing or
-ambiguous support are outside the preview. There is no shortcut, detour or partial fallback.
+The stair builder handles both the five-rise switchback layout (`BlockStairs`) and general single-
+and multi-flight straight runs across single- and multi-stair stations. Each flight is validated
+both ways against live floor or exterior terrain landings, stair treads, body clearance, and
+linked door frames. Angled flights and missing or ambiguous support are skipped without hiding the
+rest of the floor graph.
 
 Each snapshot belongs to that save and placement only. Draft undo and redo affect the workspace.
 A campaign placement keeps its own snapshot until replaced or invalidated. See

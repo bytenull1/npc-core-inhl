@@ -106,13 +106,59 @@ public sealed class StationNavLayoutTests
     {
         List<Vector3> candidates = [];
         EmitOffsetBridgeCandidates(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f), candidates);
-        Assert.Equal(2, candidates.Count);
+        Assert.Equal(5, candidates.Count);
         Assert.Equal(0.75f, (candidates[0].x + candidates[1].x) * 0.5f, 3);
         Assert.Equal(0.75f, (candidates[0].z + candidates[1].z) * 0.5f, 3);
         Assert.Equal(2f * CornerMidShift, Vector3.Distance(candidates[0], candidates[1]), 3);
+        Assert.Equal(new Vector3(0.75f, 0f, 0.75f), candidates[2]);
         Assert.True(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(1.5f, 0f, 1.5f)));
         Assert.False(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(0f, 1.5f, 1.0f)));
         Assert.False(CanTryBridge(new Vector3(0f, 0f, 0f), new Vector3(4.0f, 0f, 0f)));
+    }
+
+    [Fact]
+    public void EmitNudgedCornerCandidates_ProducesShiftedCorners()
+    {
+        List<Vector3> candidates = [];
+        EmitNudgedCornerCandidates(new Vector3(-2.5f, 0f, 23.13f), new Vector3(0f, 0.06f, 24.38f), candidates);
+        Assert.Equal(12, candidates.Count);
+        Assert.Contains(candidates, c => MathF.Abs(c.x - (-2.10f)) < 0.01f && MathF.Abs(c.z - 24.18f) < 0.01f);
+    }
+
+    [Fact]
+    public void IsRedundantSliverChord_DetectsNarrowSliversAndCollinearOverlaps_PreservesWideTriangles()
+    {
+        // Narrow sliver triangle beside a counter: (5.30,-14.70) -> (5.30,-13.75) -> (5.00,-12.50).
+        Assert.True(IsRedundantSliverChord(new(5.30f, 0f, -14.70f), new(5.30f, 0f, -13.75f), new(5.00f, 0f, -12.50f)));
+        // Collinear overlap along a ramp approach.
+        Assert.True(IsRedundantSliverChord(new(-2.50f, 0f, -13.75f), new(-2.50f, 0f, -13.10f), new(-2.50f, 0.31f, -12.50f)));
+        // Wide right-angle corner (perp = 0.88 m > 0.35 m) is NOT a sliver.
+        Assert.False(IsRedundantSliverChord(new(0f, 0f, 0f), new(1.25f, 0f, 0f), new(1.25f, 0f, 1.25f)));
+        // Midpoint outside segment projection is NOT a sliver.
+        Assert.False(IsRedundantSliverChord(new(0f, 0f, 0f), new(-0.5f, 0f, 0f), new(1.25f, 0f, 0f)));
+    }
+
+    [Fact]
+    public void ClassifyReachability_ClassifiesOutdoorEntriesWithoutOverwritingIndoorOrCrossingAirlocks()
+    {
+        // 0 (dock) <-> 1 (indoor); 1 --airlock--> 2 (outdoor entry) <-> 3 (exterior terrain); 4 (isolated)
+        List<List<ReachEdge>> adj =
+        [
+            [new ReachEdge(1, 1f, false, true, false)],
+            [new ReachEdge(0, 1f, false, true, false), new ReachEdge(2, 1f, true, false, true)],
+            [new ReachEdge(1, 1f, true, false, true), new ReachEdge(3, 1f, false, true, false)],
+            [new ReachEdge(2, 1f, false, true, false)],
+            []
+        ];
+        ReachResult res = ClassifyReachability(5, adj, [0], outdoorEntries: [2]);
+        Assert.Equal(ReachState.Usable, res.States[0]);
+        Assert.Equal(ReachState.Usable, res.States[1]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[2]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[3]);
+        Assert.Equal(ReachState.Unreachable, res.States[4]);
+        Assert.Equal(2, res.UsableCount);
+        Assert.Equal(2, res.OutdoorUsableCount);
+        Assert.Equal(1, res.UnreachableCount);
     }
 
     [Fact]

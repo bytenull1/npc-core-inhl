@@ -20,7 +20,8 @@ internal static class StairLayout
         bool original = asset.StartsWith("original:", StringComparison.Ordinal);
         if (original && (asset.IndexOf("BlockFloor%", start, StringComparison.Ordinal) == start ||
             asset.IndexOf("BlockFloor[", start, StringComparison.Ordinal) == start)) return Kind.Floor;
-        if (original && asset.IndexOf("BlockStairs%", start, StringComparison.Ordinal) == start) return Kind.Stairs;
+        if (original && (asset.IndexOf("BlockStairs%", start, StringComparison.Ordinal) == start ||
+            asset.IndexOf("BlockStairs[", start, StringComparison.Ordinal) == start)) return Kind.Stairs;
         if (asset.IndexOf("Fence", start, StringComparison.Ordinal) == start) return Kind.Other;
         return asset.IndexOf("Stair", start, StringComparison.OrdinalIgnoreCase) >= 0 ? Kind.Unsupported : Kind.Other;
     }
@@ -81,6 +82,91 @@ internal static class StairLayout
         }
         points.Add(new(flights[^1].Id, Role.Exit, points[^1].Feet + across * 3));
         return null;
+    }
+
+    /// <summary>
+    /// Generalizes staircase layout beyond the single 5-rise switchback: supports single flights,
+    /// straight multi-flight runs (e.g. 3-flight lofts, 5-flight steep exterior stairs), parallel
+    /// double-wide flights, and multiple independent staircases on one station.
+    /// </summary>
+    internal static string? BuildRuns(List<Flight> flights, List<List<Point>> runs)
+    {
+        runs.Clear();
+        if (flights.Count == 0) return "No stairs in this placement";
+
+        List<Point> switchback = [];
+        if (Build(flights, switchback) == null)
+        {
+            runs.Add(switchback);
+            return null;
+        }
+
+        List<Flight> ordered = new(flights);
+        ordered.Sort(static (a, b) =>
+        {
+            int cmp = a.Center.y.CompareTo(b.Center.y);
+            if (cmp != 0) return cmp;
+            cmp = a.Center.x.CompareTo(b.Center.x);
+            if (cmp != 0) return cmp;
+            cmp = a.Center.z.CompareTo(b.Center.z);
+            return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
+        });
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].Id == Guid.Empty) return "Missing stair ID";
+            for (int j = i + 1; j < ordered.Count; j++)
+            {
+                if (ordered[i].Id == ordered[j].Id) return "Duplicate stair ID";
+            }
+        }
+
+        int n = ordered.Count;
+        int[] nextInChain = new int[n];
+        bool[] hasPrev = new bool[n];
+        Array.Fill(nextInChain, -1);
+
+        for (int i = 0; i < n; i++)
+        {
+            Flight a = ordered[i];
+            Vector3 expectedNext = a.Center + (a.Forward + Vector3.up) * Tile;
+            for (int j = 0; j < n; j++)
+            {
+                if (j == i || hasPrev[j]) continue;
+                Flight b = ordered[j];
+                if (Vector3.Dot(a.Forward, b.Forward) < 0.98f) continue;
+                if ((b.Center - expectedNext).magnitude > 0.08f) continue;
+                nextInChain[i] = j;
+                hasPrev[j] = true;
+                break;
+            }
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            if (hasPrev[i]) continue;
+            List<Flight> chain = [];
+            int cur = i;
+            while (cur >= 0)
+            {
+                chain.Add(ordered[cur]);
+                cur = nextInChain[cur];
+            }
+
+            List<Point> run = [];
+            Flight first = chain[0];
+            run.Add(new Point(first.Id, Role.Foot, first.Center - first.Forward * Tile));
+            for (int k = 0; k < chain.Count - 1; k++)
+            {
+                Flight f = chain[k];
+                run.Add(new Point(f.Id, Role.Head, f.Center + (f.Forward * 0.5f + Vector3.up) * Tile));
+            }
+            Flight last = chain[^1];
+            run.Add(new Point(last.Id, Role.Head, last.Center + (last.Forward + Vector3.up) * Tile));
+            runs.Add(run);
+        }
+
+        return runs.Count > 0 ? null : "No valid stair runs";
     }
 
     internal static string? Validate(List<Point> points, Func<Point, Point, string?> check)

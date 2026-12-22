@@ -134,41 +134,41 @@ internal sealed partial class StationAutoNav
             switch (source)
             {
                 case BoxCollider box:
-                {
-                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(box.center, scale);
-                    Vector3 half = Vector3.Scale(box.size * 0.5f, absScale);
-                    return new Shape(ShapeKind.Box, null, source, min, max, worldCenter,
-                        Quaternion.Inverse(worldRot), half, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
-                }
+                    {
+                        Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(box.center, scale);
+                        Vector3 half = Vector3.Scale(box.size * 0.5f, absScale);
+                        return new Shape(ShapeKind.Box, null, source, min, max, worldCenter,
+                            Quaternion.Inverse(worldRot), half, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
+                    }
                 case SphereCollider sphere:
-                {
-                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(sphere.center, scale);
-                    float r = sphere.radius * Mathf.Max(absScale.x, Mathf.Max(absScale.y, absScale.z));
-                    return new Shape(ShapeKind.Sphere, null, source, min, max, worldCenter,
-                        Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, r, isCrate, isAirlockGate);
-                }
+                    {
+                        Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(sphere.center, scale);
+                        float r = sphere.radius * Mathf.Max(absScale.x, Mathf.Max(absScale.y, absScale.z));
+                        return new Shape(ShapeKind.Sphere, null, source, min, max, worldCenter,
+                            Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, r, isCrate, isAirlockGate);
+                    }
                 case CapsuleCollider cap:
-                {
-                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(cap.center, scale);
-                    int axis = cap.direction;
-                    float rScale = Mathf.Max(absScale[(axis + 1) % 3], absScale[(axis + 2) % 3]);
-                    float r = cap.radius * rScale;
-                    float h = Mathf.Max(cap.height * absScale[axis], 2f * r);
-                    float halfSeg = Mathf.Max(0f, h * 0.5f - r);
-                    Vector3 localAxis = axis == 0 ? Vector3.right : (axis == 1 ? Vector3.up : Vector3.forward);
-                    Vector3 worldAxis = worldRot * localAxis;
-                    return new Shape(ShapeKind.Capsule, null, source, min, max, worldCenter,
-                        Quaternion.identity, Vector3.zero, worldCenter - worldAxis * halfSeg,
-                        worldCenter + worldAxis * halfSeg, r, isCrate, isAirlockGate);
-                }
+                    {
+                        Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(cap.center, scale);
+                        int axis = cap.direction;
+                        float rScale = Mathf.Max(absScale[(axis + 1) % 3], absScale[(axis + 2) % 3]);
+                        float r = cap.radius * rScale;
+                        float h = Mathf.Max(cap.height * absScale[axis], 2f * r);
+                        float halfSeg = Mathf.Max(0f, h * 0.5f - r);
+                        Vector3 localAxis = axis == 0 ? Vector3.right : (axis == 1 ? Vector3.up : Vector3.forward);
+                        Vector3 worldAxis = worldRot * localAxis;
+                        return new Shape(ShapeKind.Capsule, null, source, min, max, worldCenter,
+                            Quaternion.identity, Vector3.zero, worldCenter - worldAxis * halfSeg,
+                            worldCenter + worldAxis * halfSeg, r, isCrate, isAirlockGate);
+                    }
                 case MeshCollider mesh:
-                {
-                    // Active MeshColliders already have a live PhysX shape for ComputePenetration;
-                    // only clone inactive ones in culled rooms.
-                    Collider probe = mesh.gameObject.activeInHierarchy ? mesh : CopyMeshShape(mesh, scale);
-                    return new Shape(ShapeKind.Mesh, probe, source, min, max, worldPos,
-                        Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
-                }
+                    {
+                        // Active MeshColliders already have a live PhysX shape for ComputePenetration;
+                        // only clone inactive ones in culled rooms.
+                        Collider probe = mesh.gameObject.activeInHierarchy ? mesh : CopyMeshShape(mesh, scale);
+                        return new Shape(ShapeKind.Mesh, probe, source, min, max, worldPos,
+                            Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
+                    }
                 default:
                     throw new System.InvalidOperationException("Unsupported room collision shape");
             }

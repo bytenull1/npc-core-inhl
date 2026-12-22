@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using NPC.Core.World;
 using UnityEngine;
 using static NPC.Core.Navigation.StationNavLayout;
 
@@ -144,7 +143,8 @@ internal sealed partial class StationAutoNav
                         {
                             GeneratedNode a = snap.Nodes[pair.A];
                             GeneratedNode b = snap.Nodes[pair.B];
-                            if (a.RoomIndex == b.RoomIndex && a.Kind == NodeKind.Flat && b.Kind == NodeKind.Flat)
+                            if (a.IsOutdoor == b.IsOutdoor && a.RoomIndex == b.RoomIndex &&
+                                a.Kind == NodeKind.Flat && b.Kind == NodeKind.Flat)
                             {
                                 bool bridged = false;
                                 EmitOffsetBridgeCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
@@ -176,158 +176,11 @@ internal sealed partial class StationAutoNav
         return true;
     }
 
-    private void ProcessSecondaryLinkLists(Snapshot snap, List<NeighborPair> rampFallbacks,
-        List<NeighborPair> gaps, List<NeighborPair> turns)
-    {
-        if (snap.Station == null) return;
-        BuildJob tmp = new(snap.Station, snap) { RampFallbacks = rampFallbacks, Gaps = gaps, Turns = turns };
-        rampFallbacks.Sort(ComparePairs);
-        gaps.Sort(ComparePairs);
-        turns.Sort(ComparePairs);
-        LinkSecondarySliced(snap, tmp, 0, double.PositiveInfinity);
-    }
-
     private void LinkNeighbors(Snapshot snap)
     {
-        foreach (var (door, (negative, positive)) in doorApproaches)
-        {
-            if (!NpcDoors.IsAirlockGate(door))
-                TryLink(snap, negative, positive, door, reportRejection: true);
-        }
-
-        List<NeighborPair> gaps = [];
-        List<NeighborPair> turns = [];
-        List<NeighborPair> rampFallbacks = [];
-        int count = snap.Nodes.Count;
-        int bucketRadius = Mathf.CeilToInt(MaxBridgeDist / BucketSize);
-        for (int i = 0; i < count; i++)
-        {
-            GeneratedNode a = snap.Nodes[i];
-            Vector2Int key = Bucket(a.LocalFeet);
-            for (int dx = -bucketRadius; dx <= bucketRadius; dx++)
-            {
-                for (int dz = -bucketRadius; dz <= bucketRadius; dz++)
-                {
-                    if (!nodeBuckets.TryGetValue(new Vector2Int(key.x + dx, key.y + dz), out List<int>? bucket)) continue;
-                    foreach (int j in bucket)
-                    {
-                        if (j <= i) continue;
-                        GeneratedNode b = snap.Nodes[j];
-                        if (a.IsOutdoor != b.IsOutdoor) continue;
-                        Vector3 delta = a.LocalFeet - b.LocalFeet;
-                        bool rampPair = a.Kind is NodeKind.Ramp or NodeKind.Stair || b.Kind is NodeKind.Ramp or NodeKind.Stair;
-                        bool terrainPair = a.IsOutdoor || b.IsOutdoor;
-                        if (a.Kind == NodeKind.Stair && b.Kind == NodeKind.Stair) continue;
-                        if (!CanTryBridge(a.LocalFeet, b.LocalFeet)) continue;
-                        bool near = Adjacent(a.LocalFeet, b.LocalFeet, rampPair || terrainPair);
-                        NeighborPair pair = new(i, j, delta.sqrMagnitude);
-                        if (near && IsCardinal(delta))
-                        {
-                            TryLink(snap, i, j, reportRejection: true);
-                        }
-                        else if (near && (a.Kind == NodeKind.Ramp) != (b.Kind == NodeKind.Ramp))
-                        {
-                            rampFallbacks.Add(pair);
-                        }
-                        else if (!IsCardinal(delta))
-                        {
-                            turns.Add(pair);
-                        }
-                        else
-                        {
-                            gaps.Add(pair);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Narrow off-axis ramp-to-landing fallback: only link a ramp tile to an off-axis adjacent
-        // landing when that ramp tile has no cardinal link on its uphill (or downhill) side.
-        rampFallbacks.Sort(ComparePairs);
-        foreach (NeighborPair pair in rampFallbacks)
-        {
-            GeneratedNode a = snap.Nodes[pair.A];
-            GeneratedNode b = snap.Nodes[pair.B];
-            int rampIdx = a.Kind == NodeKind.Ramp ? pair.A : pair.B;
-            GeneratedNode ramp = snap.Nodes[rampIdx];
-            GeneratedNode landing = rampIdx == pair.A ? b : a;
-            if (!TryRampSide(ramp.LocalFeet, ramp.LocalNormal, landing.LocalFeet, out bool isDownhill))
-                continue;
-            if (HasRampSideLink(snap, rampIdx, isDownhill)) continue;
-            TryLink(snap, pair.A, pair.B, reportRejection: false);
-        }
-
-        gaps.Sort(ComparePairs);
-        foreach (NeighborPair pair in gaps)
-        {
-            if (NeedsLocalLink(snap, pair, cardinal: true)) TryLink(snap, pair.A, pair.B);
-        }
-
-        // Test a verified direct short angled edge before inserting any bridge point.
-        // Open cardinal squares stay diagonal-free because LocalDetourBudget exceeds sqrt(2).
-        turns.Sort(ComparePairs);
-        foreach (NeighborPair pair in turns)
-        {
-            bool disconnected = FindRoot(pair.A) != FindRoot(pair.B);
-            if (!disconnected && !NeedsLocalLink(snap, pair, cardinal: false)) continue;
-            TryLink(snap, pair.A, pair.B);
-        }
-
-        // Only add a right-angle corner bridge when the direct segment was blocked and the
-        // local route still needs connection (e.g. turning around furniture or a pillar).
-        // Never spawn bridge stubs next to DoorApproach/DockEntry unless joining components.
-        foreach (NeighborPair pair in turns)
-        {
-            GeneratedNode a = snap.Nodes[pair.A];
-            GeneratedNode b = snap.Nodes[pair.B];
-            bool disconnected = FindRoot(pair.A) != FindRoot(pair.B);
-            if (a.RoomIndex != b.RoomIndex || a.RoomIndex < 0 ||
-                Mathf.Abs(a.LocalFeet.y - b.LocalFeet.y) > MaxFlatDeltaY) continue;
-            if (!disconnected && (a.Kind != NodeKind.Flat || b.Kind != NodeKind.Flat)) continue;
-            if (!IsFloorLike(a.Kind) || !IsFloorLike(b.Kind)) continue;
-            if (!NeedsLocalLink(snap, pair, cardinal: false, forCornerBridge: true)) continue;
-            Vector3 p = a.LocalFeet;
-            Vector3 q = b.LocalFeet;
-            float height = (p.y + q.y) * 0.5f;
-            float minLeg = disconnected || HasLargeDetour(snap, pair) ? 0.15f : MinBridgeClearDist;
-            if (!TryBridge(snap, pair, new Vector3(p.x, height, q.z), minLeg))
-                TryBridge(snap, pair, new Vector3(q.x, height, p.z), minLeg);
-        }
-
-        // Last resort for still-disconnected components: shifted midpoint & nudged corner bridges.
-        foreach (NeighborPair pair in turns)
-        {
-            if (FindRoot(pair.A) == FindRoot(pair.B)) continue;
-            GeneratedNode a = snap.Nodes[pair.A];
-            GeneratedNode b = snap.Nodes[pair.B];
-            if (a.IsOutdoor != b.IsOutdoor || a.RoomIndex != b.RoomIndex ||
-                a.Kind != NodeKind.Flat || b.Kind != NodeKind.Flat) continue;
-            bool bridged = false;
-            EmitOffsetBridgeCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
-            foreach (Vector3 point in tempBridge)
-            {
-                if (TryBridge(snap, pair, point, minLeg: 0.25f))
-                {
-                    bridged = true;
-                    break;
-                }
-            }
-            if (bridged) continue;
-            EmitNudgedCornerCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
-            foreach (Vector3 point in tempBridge)
-            {
-                if (TryBridge(snap, pair, point, minLeg: 0.25f))
-                {
-                    bridged = true;
-                    break;
-                }
-            }
-            if (!bridged && a.RoomIndex >= 0 && Mathf.Abs(a.LocalFeet.y - b.LocalFeet.y) <= MaxFlatDeltaY)
-            {
-                TryTwoStepCornerBridge(snap, pair);
-            }
-        }
+        BuildJob job = new(snap.Station, snap);
+        LinkCardinalSliced(snap, job, 0, double.PositiveInfinity);
+        LinkSecondarySliced(snap, job, 0, double.PositiveInfinity);
     }
 
     // Last resort for a disconnected same-room alcove behind U-shaped furniture (e.g. a reception desk):
@@ -902,75 +755,10 @@ internal sealed partial class StationAutoNav
 
     private bool[] SimplifyGridCore(Snapshot snap, out List<int>[] incident)
     {
-        int count = snap.Nodes.Count;
-        incident = new List<int>[count];
-        for (int i = 0; i < count; i++) incident[i] = [];
-        for (int i = 0; i < snap.Links.Count; i++)
-        {
-            GeneratedLink link = snap.Links[i];
-            incident[link.A].Add(i);
-            incident[link.B].Add(i);
-        }
-
-        bool[] removed = new bool[count];
-        List<int> neighbors = new(8);
-
-        // 1. Merge redundant near-duplicates when the survivor can safely inherit every neighbor.
-        MergeNearDuplicates(snap, incident, removed);
-
-        // 2. Collapse open-grid centers only when both direct cross-edges are clear, preserving
-        // straight traversal across open rooms with zero perimeter detour.
-        for (int i = 0; i < count; i++)
-        {
-            GeneratedNode node = snap.Nodes[i];
-            if (removed[i] || node.Pinned || node.Kind != NodeKind.Flat || node.Clearance != ClearanceRank.Preferred)
-                continue;
-            if (!ReadCardinalFlatNeighbors(snap, i, incident[i], removed, neighbors) || neighbors.Count != 4)
-                continue;
-            if (!HasGridPerimeter(snap, i, incident, removed, neighbors, out int a0, out int a1, out int b0, out int b1))
-                continue;
-
-            GeneratedNode na0 = snap.Nodes[a0], na1 = snap.Nodes[a1];
-            GeneratedNode nb0 = snap.Nodes[b0], nb1 = snap.Nodes[b1];
-            bool hasA = HasAnyEdge(snap, a0, a1, incident[a0]);
-            bool hasB = HasAnyEdge(snap, b0, b1, incident[b0]);
-            if (!hasA && !CanWalkBothWays(snap, na0, na1)) continue;
-            if (!hasB && !CanWalkBothWays(snap, nb0, nb1)) continue;
-
-            removed[i] = true;
-            if (!hasA) AddFlatLinkTracked(snap, incident, a0, a1);
-            if (!hasB) AddFlatLinkTracked(snap, incident, b0, b1);
-        }
-
-        // 2b. Prune redundant sliver-triangle / collinear overlapping chords.
-        PruneRedundantSliverChords(snap, incident, removed);
-
-        // 3. Iteratively collapse collinear runs and shallow aisle jogs up to 3 tiles when
-        // a direct segment passes full bidirectional clearance.
-        for (int pass = 0; pass < 4; pass++)
-        {
-            bool changed = false;
-            for (int i = 0; i < count; i++)
-            {
-                GeneratedNode node = snap.Nodes[i];
-                if (removed[i] || node.Pinned || node.Kind is not (NodeKind.Flat or NodeKind.Bridge)) continue;
-                if (!ReadFlatNeighbors(snap, i, incident[i], removed, neighbors) || neighbors.Count != 2) continue;
-
-                GeneratedNode a = snap.Nodes[neighbors[0]];
-                GeneratedNode b = snap.Nodes[neighbors[1]];
-                if (!CanMergeCardinalRun(a.LocalFeet, node.LocalFeet, b.LocalFeet) &&
-                    !CanCollapseShallowTurn(a.LocalFeet, node.LocalFeet, b.LocalFeet)) continue;
-
-                bool alreadyLinked = HasAnyEdge(snap, a.Index, b.Index, incident[a.Index]);
-                if (!alreadyLinked && !CanWalkBothWays(snap, a, b)) continue;
-
-                removed[i] = true;
-                if (!alreadyLinked) AddFlatLinkTracked(snap, incident, a.Index, b.Index);
-                changed = true;
-            }
-            if (!changed) break;
-        }
-        return removed;
+        BuildJob job = new(snap.Station, snap);
+        SimplifyGridCoreSliced(snap, job, 0, double.PositiveInfinity);
+        incident = job.Incident ?? [];
+        return job.Removed ?? new bool[snap.Nodes.Count];
     }
 
     private bool[] SimplifyGrid(Snapshot snap)
@@ -1104,117 +892,8 @@ internal sealed partial class StationAutoNav
 
     private void AddOpenSpaceDiagonals(Snapshot snap, List<int>[] incident, bool[] removed)
     {
-        const int maxDiagsPerNode = 2;
-        const int maxTotalDegree = 6;
-
-        int count = snap.Nodes.Count;
-        List<NeighborPair> candidates = [];
-        int bucketRadius = Mathf.CeilToInt(MaxOpenDiagonalDist / BucketSize);
-
-        for (int i = 0; i < count; i++)
-        {
-            if (removed[i]) continue;
-            GeneratedNode a = snap.Nodes[i];
-            if (a.Kind != NodeKind.Flat || a.Clearance != ClearanceRank.Preferred) continue;
-            Vector2Int key = Bucket(a.LocalFeet);
-            for (int dx = -bucketRadius; dx <= bucketRadius; dx++)
-            {
-                for (int dz = -bucketRadius; dz <= bucketRadius; dz++)
-                {
-                    if (!nodeBuckets.TryGetValue(new Vector2Int(key.x + dx, key.y + dz), out List<int>? bucket)) continue;
-                    foreach (int j in bucket)
-                    {
-                        if (j <= i || removed[j]) continue;
-                        GeneratedNode b = snap.Nodes[j];
-                        if (b.Kind != NodeKind.Flat || b.Clearance != ClearanceRank.Preferred) continue;
-                        if (b.RoomIndex != a.RoomIndex || b.IsOutdoor != a.IsOutdoor) continue;
-                        if (!IsCleanOpenDiagonal(a.LocalFeet, b.LocalFeet)) continue;
-                        if (HasAnyEdge(snap, i, j, incident[i])) continue;
-                        Vector3 d = b.LocalFeet - a.LocalFeet;
-                        d.y = 0f;
-                        candidates.Add(new NeighborPair(i, j, d.sqrMagnitude));
-                    }
-                }
-            }
-        }
-
-        if (candidates.Count == 0) return;
-        candidates.Sort(ComparePairs);
-
-        List<FlatSegment2D> activeEdges = new(snap.Links.Count);
-        Dictionary<Vector2Int, List<int>> edgeGrid = [];
-        for (int i = 0; i < snap.Links.Count; i++)
-        {
-            GeneratedLink link = snap.Links[i];
-            if (link.A < 0 || link.B < 0 || removed[link.A] || removed[link.B] || !IsFlatLink(link)) continue;
-            GeneratedNode na = snap.Nodes[link.A];
-            GeneratedNode nb = snap.Nodes[link.B];
-            if (na.RoomIndex != nb.RoomIndex || na.IsOutdoor != nb.IsOutdoor) continue;
-            Vector3 p = na.LocalFeet;
-            Vector3 q = nb.LocalFeet;
-            FlatSegment2D seg = new(p, q, na.RoomIndex, na.IsOutdoor,
-                Mathf.Min(p.x, q.x), Mathf.Max(p.x, q.x), Mathf.Min(p.z, q.z), Mathf.Max(p.z, q.z));
-            int segIdx = activeEdges.Count;
-            activeEdges.Add(seg);
-            IndexEdgeSegment(edgeGrid, seg, segIdx);
-        }
-
-        int[] diagCount = new int[count];
-        HashSet<int> checkedEdges = [];
-        foreach (NeighborPair pair in candidates)
-        {
-            if (diagCount[pair.A] >= maxDiagsPerNode || diagCount[pair.B] >= maxDiagsPerNode) continue;
-            if (ActiveDegree(snap, pair.A, incident[pair.A], removed) >= maxTotalDegree ||
-                ActiveDegree(snap, pair.B, incident[pair.B], removed) >= maxTotalDegree) continue;
-
-            GeneratedNode a = snap.Nodes[pair.A];
-            GeneratedNode b = snap.Nodes[pair.B];
-            float dist = Mathf.Sqrt(pair.Distance);
-            if (HasShortFlatPath(snap, incident, removed, pair.A, pair.B, dist * 1.25f)) continue;
-
-            float minX = Mathf.Min(a.LocalFeet.x, b.LocalFeet.x);
-            float maxX = Mathf.Max(a.LocalFeet.x, b.LocalFeet.x);
-            float minZ = Mathf.Min(a.LocalFeet.z, b.LocalFeet.z);
-            float maxZ = Mathf.Max(a.LocalFeet.z, b.LocalFeet.z);
-            bool crosses = false;
-            checkedEdges.Clear();
-            int gx0 = Mathf.FloorToInt(minX / EdgeGridCell);
-            int gx1 = Mathf.FloorToInt(maxX / EdgeGridCell);
-            int gz0 = Mathf.FloorToInt(minZ / EdgeGridCell);
-            int gz1 = Mathf.FloorToInt(maxZ / EdgeGridCell);
-            float avgY = (a.LocalFeet.y + b.LocalFeet.y) * 0.5f;
-            for (int gx = gx0; gx <= gx1 && !crosses; gx++)
-            {
-                for (int gz = gz0; gz <= gz1 && !crosses; gz++)
-                {
-                    if (!edgeGrid.TryGetValue(new Vector2Int(gx, gz), out List<int>? cellEdges)) continue;
-                    for (int ci = 0; ci < cellEdges.Count; ci++)
-                    {
-                        int e = cellEdges[ci];
-                        if (!checkedEdges.Add(e)) continue;
-                        FlatSegment2D seg = activeEdges[e];
-                        if (seg.Room != a.RoomIndex || seg.Outdoor != a.IsOutdoor) continue;
-                        if (seg.MaxX < minX || seg.MinX > maxX || seg.MaxZ < minZ || seg.MinZ > maxZ) continue;
-                        if (Mathf.Abs((seg.P.y + seg.Q.y) * 0.5f - avgY) > MaxFlatDeltaY * 2f) continue;
-                        if (SegmentsCross2D(a.LocalFeet, b.LocalFeet, seg.P, seg.Q))
-                        {
-                            crosses = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (crosses) continue;
-            if (!CanWalkBothWays(snap, a, b)) continue;
-
-            AddFlatLinkTracked(snap, incident, pair.A, pair.B);
-            diagCount[pair.A]++;
-            diagCount[pair.B]++;
-            FlatSegment2D addedSeg = new(a.LocalFeet, b.LocalFeet, a.RoomIndex, a.IsOutdoor, minX, maxX, minZ, maxZ);
-            int addedIdx = activeEdges.Count;
-            activeEdges.Add(addedSeg);
-            IndexEdgeSegment(edgeGrid, addedSeg, addedIdx);
-        }
+        BuildJob job = new(snap.Station, snap) { Incident = incident, Removed = removed };
+        AddOpenSpaceDiagonalsSliced(snap, job, 0, double.PositiveInfinity);
     }
 
     private const float EdgeGridCell = 2.5f;

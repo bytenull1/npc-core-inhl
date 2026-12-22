@@ -180,35 +180,9 @@ internal sealed partial class StationAutoNav
         SampleExteriorTerrain(station, snap);
         snap.Profile.TerrainMs = ElapsedMs(t0);
 
-        // 6. Initialize union-find & adjacency for linking.
-        ufParents.Clear();
-        snap.Adjacency.Clear();
-        for (int i = 0; i < snap.Nodes.Count; i++)
-        {
-            ufParents.Add(i);
-            snap.Adjacency.Add([]);
-        }
-
-        // Add explicit validated stair chain links first.
-        for (int i = 0; i < stairChains.Count; i++)
-        {
-            var (a, b) = stairChains[i];
-            if (a < 0 || b < 0 || a == b) continue;
-            float cost = Vector3.Distance(snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet);
-            Gate[]? gateArr = FindGatesBetween(snap, snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet, out bool isDoor, out bool isAirlock);
-            AddLink(snap, a, b, cost, gateArr, isDoor, isRamp: false, isStair: true, isAirlock, bidirectional: true);
-        }
-
-        // Add explicit EVA airlock links (indoor <-> chamber via InnerDoor, chamber <-> outdoor via OuterDoor).
-        for (int i = 0; i < airlockChains.Count; i++)
-        {
-            var (a, b, gate) = airlockChains[i];
-            if (a < 0 || b < 0 || a == b) continue;
-            float cost = Vector3.Distance(snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet);
-            AddLink(snap, a, b, cost, [gate], isDoor: true, isRamp: false, isStair: false, isAirlock: true, bidirectional: true);
-        }
-
+        // 6. Initialize union-find, adjacency, stair/airlock chains, and door approaches, then link neighbors.
         t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        InitLinking(snap);
         LinkNeighbors(snap);
         snap.Profile.LinkNeighborsMs = ElapsedMs(t0);
 
@@ -1391,128 +1365,8 @@ internal sealed partial class StationAutoNav
 
     private void SampleExteriorTerrain(SpaceStation station, Snapshot snap)
     {
-        // Seed only from ground-level exterior stair landings and airlock exterior entries
-        // (never from elevated walkway/balcony tiles above terrain).
-        Queue<(int NodeIdx, Vector3 Local, int Depth)> queue = new();
-        HashSet<Vector2Int> accepted = [];
-        HashSet<Vector2Int> cellBlocked = [];
-
-        float minSeedY = float.PositiveInfinity;
-        for (int i = 0; i < exteriorStairLandings.Count; i++)
-        {
-            int idx = exteriorStairLandings[i];
-            if (idx < 0 || idx >= snap.Nodes.Count) continue;
-            GeneratedNode n = snap.Nodes[idx];
-            if (n.LocalFeet.y < minSeedY) minSeedY = n.LocalFeet.y;
-            Vector2Int cell = new(Mathf.FloorToInt(n.LocalFeet.x / Tile), Mathf.FloorToInt(n.LocalFeet.z / Tile));
-            if (accepted.Add(cell)) queue.Enqueue((idx, n.LocalFeet, 0));
-        }
-        for (int i = 0; i < snap.OutdoorEntries.Count; i++)
-        {
-            int idx = snap.OutdoorEntries[i];
-            if (idx < 0 || idx >= snap.Nodes.Count) continue;
-            GeneratedNode n = snap.Nodes[idx];
-            if (n.LocalFeet.y < minSeedY) minSeedY = n.LocalFeet.y;
-            Vector2Int cell = new(Mathf.FloorToInt(n.LocalFeet.x / Tile), Mathf.FloorToInt(n.LocalFeet.z / Tile));
-            if (accepted.Add(cell)) queue.Enqueue((idx, n.LocalFeet, 0));
-        }
-        if (queue.Count == 0) return;
-
-        Transform st = RequireStation();
-        float fMinX = float.PositiveInfinity, fMaxX = float.NegativeInfinity;
-        float fMinZ = float.PositiveInfinity, fMaxZ = float.NegativeInfinity;
-        int fenceCount = 0;
-        float fenceMaxY = minSeedY + 3.5f;
-        EncapsulateFenceBounds(station.transform, st, fenceMaxY, ref fMinX, ref fMaxX, ref fMinZ, ref fMaxZ, ref fenceCount);
-        if (station.contentParent != null)
-        {
-            EncapsulateFenceBounds(station.contentParent.transform, st, fenceMaxY, ref fMinX, ref fMaxX, ref fMinZ, ref fMaxZ, ref fenceCount);
-        }
-
-        float minX, maxX, minZ, maxZ;
-        if (fenceCount >= 4)
-        {
-            // Keep terrain BFS inside the fenced play area (tiny margin for fence-adjacent tiles).
-            const float fenceMargin = 0.5f;
-            minX = fMinX - fenceMargin;
-            maxX = fMaxX + fenceMargin;
-            minZ = fMinZ - fenceMargin;
-            maxZ = fMaxZ + fenceMargin;
-        }
-        else
-        {
-            minX = float.PositiveInfinity;
-            maxX = float.NegativeInfinity;
-            minZ = float.PositiveInfinity;
-            maxZ = float.NegativeInfinity;
-            for (int i = 0; i < snap.Nodes.Count; i++)
-            {
-                Vector3 p = snap.Nodes[i].LocalFeet;
-                if (p.x < minX) minX = p.x;
-                if (p.x > maxX) maxX = p.x;
-                if (p.z < minZ) minZ = p.z;
-                if (p.z > maxZ) maxZ = p.z;
-            }
-            const float expand = 12f;
-            minX -= expand;
-            maxX += expand;
-            minZ -= expand;
-            maxZ += expand;
-        }
-
-        const int maxTerrainNodes = 650;
-        const int maxDepth = 40;
-        int added = 0;
-        (int dx, int dz)[] dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
-
-        while (queue.Count > 0 && added < maxTerrainNodes)
-        {
-            var (curIdx, curLocal, depth) = queue.Dequeue();
-            if (depth >= maxDepth) continue;
-            GeneratedNode curNode = snap.Nodes[curIdx];
-
-            for (int d = 0; d < dirs.Length && added < maxTerrainNodes; d++)
-            {
-                Vector3 nextLocal = new(curLocal.x + dirs[d].dx * Tile, curLocal.y, curLocal.z + dirs[d].dz * Tile);
-                if (nextLocal.x < minX || nextLocal.x > maxX || nextLocal.z < minZ || nextLocal.z > maxZ) continue;
-                Vector2Int cell = new(Mathf.FloorToInt(nextLocal.x / Tile), Mathf.FloorToInt(nextLocal.z / Tile));
-                if (accepted.Contains(cell) || cellBlocked.Contains(cell)) continue;
-
-                Vector3 candWorld = st.TransformPoint(nextLocal);
-                if (!ProbeExteriorTerrain(candWorld, candWorld.y, 0.55f, 0.55f, out float hitY, out Vector3 normal, out Transform? tCol))
-                {
-                    continue;
-                }
-                if (tCol == null || floors.Contains(tCol)) continue;
-
-                candWorld.y = hitY;
-                int hitRoom = FindRoomIndex(snap, candWorld);
-                if (hitRoom >= 0 && RoomHasModuleFloorNodes(snap, hitRoom)) { cellBlocked.Add(cell); continue; }
-                if (IsUnderLowStair(candWorld)) { cellBlocked.Add(cell); continue; }
-                Vector3 hitLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
-                if (Mathf.Abs(hitLocal.y - curLocal.y) > 0.45f) continue;
-                if (FindCoincidentNode(snap, hitLocal, 0.75f, 0.65f) >= 0) { cellBlocked.Add(cell); continue; }
-
-                ClearanceRank rank = EvaluateClearance(candWorld, hitLocal, crossingGate: null);
-                if (rank == ClearanceRank.Blocked) { cellBlocked.Add(cell); continue; }
-
-                // Register terrain collider before passage validation so GroundNear recognizes it,
-                // then require a walkable bidirectional step (blocks fences, cliffs, and drops).
-                // Do not mark the cell permanently blocked when only the edge from curNode failed
-                // (e.g. a support pillar between curNode and this cell); another neighbor may reach it.
-                terrainFloors.Add(tCol);
-                GeneratedNode probe = new() { LocalFeet = hitLocal, Kind = NodeKind.Flat, IsOutdoor = true, IsTerrain = true };
-                if (!CanWalkBothWays(snap, curNode, probe)) continue;
-
-                accepted.Add(cell);
-                int idx = ForceInsertNode(snap, Guid.Empty, 9600 + added, -1, hitLocal,
-                    st.InverseTransformDirection(normal).normalized, NodeKind.Flat, rank, pinned: false);
-                snap.Nodes[idx].IsOutdoor = true;
-                snap.Nodes[idx].IsTerrain = true;
-                added++;
-                queue.Enqueue((idx, hitLocal, depth + 1));
-            }
-        }
+        BuildJob job = new(station, snap);
+        SampleExteriorTerrainSliced(station, snap, job, 0, double.PositiveInfinity);
     }
 
     private static void EncapsulateFenceBounds(Transform root, Transform st, float maxLocalY,

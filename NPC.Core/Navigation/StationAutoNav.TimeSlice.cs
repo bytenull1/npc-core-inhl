@@ -30,9 +30,9 @@ internal sealed partial class StationAutoNav
         Done
     }
 
-    private sealed class BuildJob(SpaceStation station, Snapshot snap)
+    private sealed class BuildJob(SpaceStation? station, Snapshot snap)
     {
-        public readonly SpaceStation Station = station;
+        public readonly SpaceStation? Station = station;
         public readonly Snapshot Snap = snap;
         public bool IsRefinement;
         public HashSet<int>? DirtyRooms;
@@ -243,203 +243,208 @@ internal sealed partial class StationAutoNav
     private bool StepJob(BuildJob job, long sliceStart, double budgetMs)
     {
         Snapshot snap = job.Snap;
-        SpaceStation station = job.Station;
+        SpaceStation? station = job.Station;
+        if (station == null)
+        {
+            job.Stage = BuildStage.Done;
+            return true;
+        }
 
         switch (job.Stage)
         {
             case BuildStage.Discover:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                snap.ClearData();
-                ClearReferences();
-                stationTransform = station.transform;
-
-                ResolveWalkerDimensions(NpcPlayer.Controller);
-                snap.WalkerRadius = walkerRadius;
-                snap.WalkerHeight = walkerHeight;
-                snap.WalkerStep = walkerStep;
-                snap.WalkerSlope = Mathf.Acos(minWalkableNormalY) * Mathf.Rad2Deg;
-
-                if (!DiscoverStationGeometry(station))
                 {
-                    snap.Status = "No walkable floor geometry found";
-                    snap.Available = false;
-                    job.Stage = BuildStage.Done;
+                    long t0 = Stopwatch.GetTimestamp();
+                    snap.ClearData();
+                    ClearReferences();
+                    stationTransform = station.transform;
+
+                    ResolveWalkerDimensions(NpcPlayer.Controller);
+                    snap.WalkerRadius = walkerRadius;
+                    snap.WalkerHeight = walkerHeight;
+                    snap.WalkerStep = walkerStep;
+                    snap.WalkerSlope = Mathf.Acos(minWalkableNormalY) * Mathf.Rad2Deg;
+
+                    if (!DiscoverStationGeometry(station))
+                    {
+                        snap.Status = "No walkable floor geometry found";
+                        snap.Available = false;
+                        job.Stage = BuildStage.Done;
+                        return true;
+                    }
+                    snap.ModuleCount = tiles.Count + frames.Count + flights.Count;
+                    snap.Profile.DiscoverMs = ElapsedMs(t0);
+
+                    t0 = Stopwatch.GetTimestamp();
+                    PrepareRooms(station, snap, job.IsRefinement);
+                    BuildGateSpatialIndex(station, stationTransform, snap);
+                    tiles.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+                    frames.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+                    snap.Profile.RoomsAndGatesMs = ElapsedMs(t0);
+
+                    job.Stage = BuildStage.RoomColliders;
                     return true;
                 }
-                snap.ModuleCount = tiles.Count + frames.Count + flights.Count;
-                snap.Profile.DiscoverMs = ElapsedMs(t0);
-
-                t0 = Stopwatch.GetTimestamp();
-                PrepareRooms(station, snap, job.IsRefinement);
-                BuildGateSpatialIndex(station, stationTransform, snap);
-                tiles.Sort(static (a, b) => a.Id.CompareTo(b.Id));
-                frames.Sort(static (a, b) => a.Id.CompareTo(b.Id));
-                snap.Profile.RoomsAndGatesMs = ElapsedMs(t0);
-
-                job.Stage = BuildStage.RoomColliders;
-                return true;
-            }
 
             case BuildStage.RoomColliders:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                // Always index all rooms so boundary checks (e.g. doorways into adjacent rooms) stay exact.
-                roomColliders.Build(snap.Rooms, RequireStation(), NavProbe.ProbeLayers);
-                snap.Profile.RoomCollidersMs = ElapsedMs(t0);
-                snap.Profile.IndexedColliderCount = roomColliders.IndexedCount;
-                snap.Profile.CopiedMeshColliderCount = roomColliders.CopiedMeshCount;
-
-                t0 = Stopwatch.GetTimestamp();
-                if (roomColliders.CopiedMeshCount > 0) Physics.SyncTransforms();
-                snap.Profile.SyncTransformsMs = ElapsedMs(t0);
-
-                if (job.DirtyRooms != null && job.BaseSnapshot != null)
                 {
-                    PrepareRoomScopedCopy(job);
+                    long t0 = Stopwatch.GetTimestamp();
+                    // Always index all rooms so boundary checks (e.g. doorways into adjacent rooms) stay exact.
+                    roomColliders.Build(snap.Rooms, RequireStation(), NavProbe.ProbeLayers);
+                    snap.Profile.RoomCollidersMs = ElapsedMs(t0);
+                    snap.Profile.IndexedColliderCount = roomColliders.IndexedCount;
+                    snap.Profile.CopiedMeshColliderCount = roomColliders.CopiedMeshCount;
+
+                    t0 = Stopwatch.GetTimestamp();
+                    if (roomColliders.CopiedMeshCount > 0) Physics.SyncTransforms();
+                    snap.Profile.SyncTransformsMs = ElapsedMs(t0);
+
+                    if (job.DirtyRooms != null && job.BaseSnapshot != null)
+                    {
+                        PrepareRoomScopedCopy(job);
+                        job.Stage = BuildStage.DoorApproaches;
+                        return true;
+                    }
+
                     job.Stage = BuildStage.DoorApproaches;
                     return true;
                 }
 
-                job.Stage = BuildStage.DoorApproaches;
-                return true;
-            }
-
             case BuildStage.DoorApproaches:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = job.DirtyRooms != null
-                    ? SampleDirtyDoorApproachesSliced(snap, job, sliceStart, budgetMs)
-                    : SampleDoorApproachesSliced(snap, ref job.FrameCursor, sliceStart, budgetMs);
-                snap.Profile.DoorApproachesMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.SampleTiles;
-                return done;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = job.DirtyRooms != null
+                        ? SampleDirtyDoorApproachesSliced(snap, job, sliceStart, budgetMs)
+                        : SampleDoorApproachesSliced(snap, ref job.FrameCursor, sliceStart, budgetMs);
+                    snap.Profile.DoorApproachesMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.SampleTiles;
+                    return done;
+                }
 
             case BuildStage.SampleTiles:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = job.DirtyRooms != null
-                    ? SampleDirtyTilesSliced(snap, job, sliceStart, budgetMs)
-                    : SampleTilesSliced(snap, ref job.TileCursor, sliceStart, budgetMs);
-                snap.Profile.SampleTilesMs += ElapsedMs(t0);
-                if (done)
                 {
-                    if (job.DirtyRooms != null)
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = job.DirtyRooms != null
+                        ? SampleDirtyTilesSliced(snap, job, sliceStart, budgetMs)
+                        : SampleTilesSliced(snap, ref job.TileCursor, sliceStart, budgetMs);
+                    snap.Profile.SampleTilesMs += ElapsedMs(t0);
+                    if (done)
                     {
-                        long tAl = Stopwatch.GetTimestamp();
-                        SampleAirlockExteriors(station, snap, job.DirtyRooms);
-                        snap.Profile.AirlocksMs = ElapsedMs(tAl);
-                        job.Stage = BuildStage.LinkInit;
+                        if (job.DirtyRooms != null)
+                        {
+                            long tAl = Stopwatch.GetTimestamp();
+                            SampleAirlockExteriors(station, snap, job.DirtyRooms);
+                            snap.Profile.AirlocksMs = ElapsedMs(tAl);
+                            job.Stage = BuildStage.LinkInit;
+                        }
+                        else
+                        {
+                            job.Stage = BuildStage.DockAndStairs;
+                        }
+                    }
+                    return done;
+                }
+
+            case BuildStage.DockAndStairs:
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    SampleDockEntry(station, snap);
+                    snap.Profile.DockEntryMs = ElapsedMs(t0);
+
+                    t0 = Stopwatch.GetTimestamp();
+                    SampleStairs(snap);
+                    snap.Profile.StairsMs = ElapsedMs(t0);
+
+                    t0 = Stopwatch.GetTimestamp();
+                    SampleAirlockExteriors(station, snap);
+                    snap.Profile.AirlocksMs = ElapsedMs(t0);
+
+                    job.Stage = BuildStage.ExteriorTerrain;
+                    return true;
+                }
+
+            case BuildStage.ExteriorTerrain:
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = SampleExteriorTerrainSliced(station, snap, job, sliceStart, budgetMs);
+                    snap.Profile.TerrainMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.LinkInit;
+                    return done;
+                }
+
+            case BuildStage.LinkInit:
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    if (job.DirtyRooms != null && job.BaseSnapshot != null)
+                    {
+                        InitRoomScopedLinking(job);
                     }
                     else
                     {
-                        job.Stage = BuildStage.DockAndStairs;
+                        InitLinking(snap);
                     }
+                    snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
+                    job.Stage = BuildStage.LinkCardinal;
+                    return true;
                 }
-                return done;
-            }
-
-            case BuildStage.DockAndStairs:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                SampleDockEntry(station, snap);
-                snap.Profile.DockEntryMs = ElapsedMs(t0);
-
-                t0 = Stopwatch.GetTimestamp();
-                SampleStairs(snap);
-                snap.Profile.StairsMs = ElapsedMs(t0);
-
-                t0 = Stopwatch.GetTimestamp();
-                SampleAirlockExteriors(station, snap);
-                snap.Profile.AirlocksMs = ElapsedMs(t0);
-
-                job.Stage = BuildStage.ExteriorTerrain;
-                return true;
-            }
-
-            case BuildStage.ExteriorTerrain:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = SampleExteriorTerrainSliced(station, snap, job, sliceStart, budgetMs);
-                snap.Profile.TerrainMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.LinkInit;
-                return done;
-            }
-
-            case BuildStage.LinkInit:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                if (job.DirtyRooms != null && job.BaseSnapshot != null)
-                {
-                    InitRoomScopedLinking(job);
-                }
-                else
-                {
-                    InitLinking(snap);
-                }
-                snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
-                job.Stage = BuildStage.LinkCardinal;
-                return true;
-            }
 
             case BuildStage.LinkCardinal:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = LinkCardinalSliced(snap, job, sliceStart, budgetMs);
-                snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.LinkSecondary;
-                return done;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = LinkCardinalSliced(snap, job, sliceStart, budgetMs);
+                    snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.LinkSecondary;
+                    return done;
+                }
 
             case BuildStage.LinkSecondary:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = LinkSecondarySliced(snap, job, sliceStart, budgetMs);
-                snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.RecoverIsolated;
-                return done;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = LinkSecondarySliced(snap, job, sliceStart, budgetMs);
+                    snap.Profile.LinkNeighborsMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.RecoverIsolated;
+                    return done;
+                }
 
             case BuildStage.RecoverIsolated:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                RecoverIsolatedTileNodes(snap);
-                snap.Profile.RecoverIsolatedMs = ElapsedMs(t0);
-                job.Stage = job.DirtyRooms != null ? BuildStage.Finalize : BuildStage.SimplifyGrid;
-                return true;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    RecoverIsolatedTileNodes(snap);
+                    snap.Profile.RecoverIsolatedMs = ElapsedMs(t0);
+                    job.Stage = job.DirtyRooms != null ? BuildStage.Finalize : BuildStage.SimplifyGrid;
+                    return true;
+                }
 
             case BuildStage.SimplifyGrid:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = SimplifyGridCoreSliced(snap, job, sliceStart, budgetMs);
-                snap.Profile.SimplifyGridMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.OpenDiagonals;
-                return done;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = SimplifyGridCoreSliced(snap, job, sliceStart, budgetMs);
+                    snap.Profile.SimplifyGridMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.OpenDiagonals;
+                    return done;
+                }
 
             case BuildStage.OpenDiagonals:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool done = AddOpenSpaceDiagonalsSliced(snap, job, sliceStart, budgetMs);
-                snap.Profile.OpenDiagonalsMs += ElapsedMs(t0);
-                if (done) job.Stage = BuildStage.Finalize;
-                return done;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool done = AddOpenSpaceDiagonalsSliced(snap, job, sliceStart, budgetMs);
+                    snap.Profile.OpenDiagonalsMs += ElapsedMs(t0);
+                    if (done) job.Stage = BuildStage.Finalize;
+                    return done;
+                }
 
             case BuildStage.Finalize:
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                bool[] removed = job.Removed ?? new bool[snap.Nodes.Count];
-                PruneDisconnectedTerrain(snap, removed);
-                PruneAndFinalize(snap, removed);
-                snap.Available = snap.Nodes.Count > 0;
-                snap.Status = snap.Available ? "OK" : "No walkable surface nodes found";
-                snap.Profile.FinalizeMs = ElapsedMs(t0);
-                job.Stage = BuildStage.Done;
-                return true;
-            }
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    bool[] removed = job.Removed ?? new bool[snap.Nodes.Count];
+                    PruneDisconnectedTerrain(snap, removed);
+                    PruneAndFinalize(snap, removed);
+                    snap.Available = snap.Nodes.Count > 0;
+                    snap.Status = snap.Available ? "OK" : "No walkable surface nodes found";
+                    snap.Profile.FinalizeMs = ElapsedMs(t0);
+                    job.Stage = BuildStage.Done;
+                    return true;
+                }
 
             default:
                 job.Stage = BuildStage.Done;

@@ -323,7 +323,20 @@ internal sealed partial class StationAutoNav
                     ? SampleDirtyTilesSliced(snap, job, sliceStart, budgetMs)
                     : SampleTilesSliced(snap, ref job.TileCursor, sliceStart, budgetMs);
                 snap.Profile.SampleTilesMs += ElapsedMs(t0);
-                if (done) job.Stage = job.DirtyRooms != null ? BuildStage.LinkInit : BuildStage.DockAndStairs;
+                if (done)
+                {
+                    if (job.DirtyRooms != null)
+                    {
+                        long tAl = Stopwatch.GetTimestamp();
+                        SampleAirlockExteriors(station, snap, job.DirtyRooms);
+                        snap.Profile.AirlocksMs = ElapsedMs(tAl);
+                        job.Stage = BuildStage.LinkInit;
+                    }
+                    else
+                    {
+                        job.Stage = BuildStage.DockAndStairs;
+                    }
+                }
                 return done;
             }
 
@@ -541,11 +554,28 @@ internal sealed partial class StationAutoNav
                 AddLink(snap, na, nb, bl.Cost, bl.Gates, bl.IsDoor, bl.IsRamp, bl.IsStair, bl.IsAirlock, bl.Bidirectional);
             }
         }
+        for (int i = 0; i < airlockChains.Count; i++)
+        {
+            var (a, b, gate) = airlockChains[i];
+            if (a < 0 || b < 0 || a == b || HasLink(snap, a, b)) continue;
+            float cost = Vector3.Distance(snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet);
+            AddLink(snap, a, b, cost, [gate], isDoor: true, isRamp: false, isStair: false, isAirlock: true, bidirectional: true);
+        }
         foreach (var (door, (negative, positive)) in doorApproaches)
         {
             if (!NpcDoors.IsAirlockGate(door))
                 TryLink(snap, negative, positive, door, reportRejection: true);
         }
+    }
+
+    private static bool HasLink(Snapshot snap, int a, int b)
+    {
+        for (int i = 0; i < snap.Links.Count; i++)
+        {
+            GeneratedLink link = snap.Links[i];
+            if ((link.A == a && link.B == b) || (link.A == b && link.B == a)) return true;
+        }
+        return false;
     }
 
     private static bool TileOverlapsDirtyRoom(Snapshot snap, Transform tile, HashSet<int> dirty)

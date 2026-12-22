@@ -251,7 +251,7 @@ Registered in `CoreCommands.cs` through `NpcConsole`, which every NPC mod shares
 | Command | Arguments | Does |
 |---|---|---|
 | `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>` (alias `delete`), `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | edits the nav graph ([navigation.md](navigation.md#1-the-model)) |
-| `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | inspects or rebuilds the generated Map Builder station graph ([navigation.md](navigation.md#map-builder-navigation-preview)) |
+| `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | inspects or rebuilds the generated station/ship graph ([navigation.md](navigation.md#generated-ship-and-station-navigation)) |
 | `npc_gates` | - | every gate and the doorway carve-out it was given ([probes.md](probes.md#the-audit)) |
 | `node_editor` | - | toggles the editor (§3) |
 | `debug_level` | `<0-3>` | log verbosity of every NPC mod ([logging.md](logging.md#1-levels)) |
@@ -273,20 +273,22 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 
 Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
-**P** toggles the [Map Builder navigation preview](navigation.md#map-builder-navigation-preview).
+**P** toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
+(auto-enabled when generated routing is active).
 **I** (`EditorInspectKey` in `NodeEditor`) toggles inspection of unreachable nodes and rejected
-crossings, showing the nearest rejection reason within 3 m in the panel. Preview colours: violet
-usable, amber door-gated, teal/cyan ramp, magenta stair, light green dock entry, cyan door link,
-red blocked door link, dark red unreachable/rejected (inspect mode), lime active NPC route.
+crossings, showing the nearest rejection reason within 3 m in the panel.
+**O** (`EditorLegacyKey` in `NodeEditor`) toggles the legacy manual/bundled nodes and blue
+ship-template overlay on top of generated navigation (controlled at startup by
+`NodeEditor.ShowLegacyOverlay`, default `false`).
+Generated overlay colours: violet indoor, teal/cyan ramp, magenta stair, light green dock entry,
+sea-green outdoor, cyan passable door/dock bridge link, red blocked door/dock bridge link, dark red
+unreachable/rejected (inspect mode), lime active NPC route.
 
-Blue crosses mark live generated ship waypoints, including isolated ones. The panel shows their
-count and the closest point’s room and world position. Insert, Numpad0 and `npc_node add` place manual nodes on a docked station's floor. Editing keys select authored nodes only.
-
-**L** adds ship connections, including the dock seam. Green links pass the current routing door
-checks. Red links show blocked gates or rejected room borders. The panel shows the endpoints and
-blocker of the closest link within 3 m. Gate checks use the nearest active NPC’s routing context when
-available and shared door knowledge otherwise. The overlay draws the graph, including waypoints
-with an obstructed approach. Furniture and other movement obstacles are checked by steering.
+When the legacy overlay is active (either generated navigation is toggled off with **P**, or legacy
+overlay is toggled on with **O** / `ShowLegacyOverlay`), blue crosses mark legacy ship-template
+waypoints and **L** draws legacy manual and ship-template connections (green usable, red blocked).
+Insert, Numpad0, Delete, K, U, T, F6, and `npc_node add` edit legacy manual nodes on a docked
+station's floor and are ignored while viewing the generated-only overlay.
 
 - **F6 saves, never F5** - F5 is the game's QuickSave.
 - `U` removes every manual link of the selected node. It forks only that node's owner.

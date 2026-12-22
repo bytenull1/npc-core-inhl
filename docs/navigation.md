@@ -9,11 +9,14 @@ Rules live in [invariants.md](invariants.md).
 
 ## 1. The model
 
-NPC.Core routes over hand-placed nodes (F8 editor, see [reference.md](reference.md#3-node-editor))
-and room-local ship templates. The Breathless uses the game's own graph for patrol and pursuit.
-NPC.Core keeps its own graph so station forks and the NPC's stair, door, and spacewalk rules
-continue to apply. Use the game's `debug` command to see its graph and the NPC.Core node editor
-to inspect the nodes used by NPC mods.
+NPC.Core's primary navigation system is unified generated ship and station navigation
+([`StationAutoNav`](#generated-ship-and-station-navigation)). Hand-placed manual/bundled nodes (`F8` legacy
+editor, `nodegraph.json` / `nodegraph.bundled.json`, see [reference.md](reference.md#3-node-editor))
+and room-local ship templates (`ShipTemplates`) are kept intact as **Legacy** navigation graphs for
+API compatibility and fallback when generated navigation is disabled or unavailable. The Breathless
+uses the game's own graph for patrol and pursuit. NPC.Core keeps its own graph so station forks and
+the NPC's stair, door, and spacewalk rules continue to apply. Use the game's `debug` command to see
+its graph and the NPC.Core `F8` overlay to inspect the nodes used by NPC mods.
 
 Every node has an `Owner`:
 
@@ -145,20 +148,24 @@ docking corridor a frame spike.
 
 <a id="map-builder-stair-preview"></a>
 
-### Map Builder navigation preview
+### Generated ship and station navigation
 
 `StationAutoNav` (`Navigation/StationAutoNav.cs`, `StationAutoNav.Generate.cs`,
 `StationAutoNav.Discover.cs`, `StationAutoNav.TimeSlice.cs`, `StationAutoNav.InactiveColliders.cs`,
 `StationAutoNav.Links.cs`) and `StationNavLayout` (`Navigation/StationNavLayout.cs`)
 build one cached, local-space navigation snapshot for any docked station (stock or Map Builder)
-or for the player ship when undocked. The **F8 → P** preview and opt-in generated routing read the
-exact same snapshot, so what is drawn always matches what an NPC can walk.
+and for the player ship (`EnsureFreshShip`). The **F8** generated overlay and generated routing read
+the exact same snapshot, so what is drawn always matches what an NPC can walk.
 
-Dock at any station (or stand aboard the player ship), open the node editor with **F8** and press
-**P** to toggle the preview. Press **I** (`EditorInspectKey`) to toggle inspection of unreachable
-nodes and rejected crossings (the panel prints the nearest rejection reason within 3 m). Press
-**P** again to hide the overlay; closing the editor resets the toggle. Preview starts off, works
-with or without Map Builder installed, and leaves authored graphs and player forks untouched. Use
+Dock at any station (or stand aboard the player ship) and open the overlay with **F8**. When
+generated routing is active (the default), **F8** opens directly into the unified generated
+ship+station overlay and hides legacy manual/bundled nodes and blue ship-template crosses/links.
+Press **P** (`EditorPreviewKey`) to toggle generated navigation, **I** (`EditorInspectKey`) to
+toggle inspection of unreachable nodes and rejected crossings (printing the nearest rejection reason
+within 3 m), and **O** (`EditorLegacyKey`) to toggle the legacy manual/template overlay (controlled
+at startup by `NodeEditor.ShowLegacyOverlay`, default `false`). Closing the editor resets the
+preview toggle. Generated navigation works with or without Map Builder installed and leaves legacy
+authored graphs and player forks untouched. Use
 `npc_station_nav [status|rebuild|inspect|rooms|components|rejected]` from the console to inspect
 or force a rebuild without keeping the editor open.
 
@@ -232,26 +239,30 @@ until invalidated by station change, placement change, save load (`SceneLoader.L
 `NavGraph.InvalidateGeneratedStation`, or a debounced room-scoped rebuild when furniture
 (`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds (capturing the
 pre-move position in a `HarmonyPrefix` so cross-room moves rebuild both source and destination
-rooms). `Grabbable` items and small, low jumpable floor props (`<= 0.45 m` tall, `<= 0.65 m`
+rooms, and re-sampling any EVA airlocks touching dirty rooms so `InnerDoor` / `OuterDoor` links stay
+connected). `Grabbable` items and small, low jumpable floor props (`<= 0.45 m` tall, `<= 0.65 m`
 footprint) are ignored during static sampling, link validation, and route smoothing, and never
 trigger rebuilds. Between rebuilds, `RefreshDynamicDoors` evaluates gate states in place and skips
 reachability BFS with zero allocations whenever no gate changed accessibility.
 
-#### Opt-in generated routing
+#### Generated routing and legacy fallback
 
-Agents opt in individually via `NpcAgentSettings.UseGeneratedStationNavigation` (default `false`).
-When enabled on any docked station (stock or Map Builder) or the player ship (`EnsureFreshShip`),
-`NavGraph.GeneratedStation.cs` serves the unified generated station and ship snapshots with negative
-temporary node IDs and bridges the ship airlock chamber to the docked station's verified dock entries
-across `[ship.Airlock.OuterDoor, station.Docker.Door]` (tagged with `station.Docker`). The `F8 -> P`
-preview draws both snapshots and shows the dock bridge in cyan when passable and red when blocked,
-dropping cleanly on undock. The generated snapshot resolves its walker envelope from standing defaults,
-the player's controller, and all registered NPC controllers so crouching or seated players never
-shrink the envelope below standing NPCs. An agent whose controller still exceeds those clearance,
-step or slope limits falls back to authored routing with the exact mismatched dimension reported.
-Authored nodes, manual links, forked owners, and `nodegraph.json` are never mutated, replaced, or
-unforked. Disabling the flag immediately reverts routing to the original graph.
-`NpcAgent.NavigationSource` reports the active source or why generated routing is unavailable.
+`NpcAgentSettings.UseGeneratedStationNavigation` defaults to `true` (mods may override it to `false`
+to fall back to legacy manual/bundled station graphs and ship templates; `Navigation.BundledGraph`
+controls the legacy bundled fallback). When enabled on any docked station (stock or Map Builder) or
+the player ship (`EnsureFreshShip`), `NavGraph.GeneratedStation.cs` serves the unified generated
+station and ship snapshots with negative temporary node IDs and bridges the ship airlock chamber to
+the docked station's verified dock entries across `[ship.Airlock.OuterDoor, station.Docker.Door]`
+(tagged with `station.Docker`). The `F8` generated overlay draws both snapshots and shows the dock
+bridge in cyan when passable and red when blocked, dropping cleanly on undock. The generated
+snapshot resolves its walker envelope from standing defaults, the player's controller, and all
+registered NPC controllers so crouching or seated players never shrink the envelope below standing
+NPCs. An agent whose controller still exceeds those clearance, step or slope limits falls back to
+legacy authored routing with the exact mismatched dimension reported. Authored nodes, manual links,
+forked owners, `ShipTemplates`, and `nodegraph.json` are preserved intact and never mutated,
+replaced, or unforked. Disabling the flag immediately reverts routing to the legacy graph.
+`NpcAgent.NavigationSource` reports the active source (`generated (...)`, `generated (ship)`,
+`player fork`, `bundled`, or `legacy ship templates`) or why generated routing is unavailable.
 `Pursue` refuses unsafe direct beelines when generated routing is active on the current station.
 
 #### Stair comparison

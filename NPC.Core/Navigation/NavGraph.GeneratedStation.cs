@@ -364,7 +364,23 @@ public static partial class NavGraph
         if (npc is not NpcAgent agent || agent == null) return "authored/bundled";
 
         SpaceStation? station = PreviewStation();
-        if (station == null) return "ship templates";
+        if (station == null)
+        {
+            if (agent.Settings.UseGeneratedStationNavigation &&
+                GameManager.Instance != null && GameManager.Instance.PlayerShip != null)
+            {
+                using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
+                StationAutoNav.Snapshot shipSnap = StationAutoNav.EnsureFreshShip(GameManager.Instance.PlayerShip, forceRebuild: false);
+                bool fits = shipSnap.FitsWalker(agent.Controller);
+                if (fits && shipSnap.Available && shipSnap.StructuralNodeIndices.Count > 0 && shipSnap.DockEntries.Count > 0)
+                {
+                    return "generated (ship)";
+                }
+                string reason = shipSnap.Available && !fits ? shipSnap.DescribeWalkerMismatch(agent.Controller) : shipSnap.Status;
+                return $"legacy ship templates (generated unavailable: {reason})";
+            }
+            return "legacy ship templates";
+        }
 
         string stationName = station.gameObject.name;
         if (agent.Settings.UseGeneratedStationNavigation)

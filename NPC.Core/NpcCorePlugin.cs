@@ -46,6 +46,8 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorSaveKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorPreviewKey;
     internal static ConfigEntry<KeyboardShortcut> ConfigEditorInspectKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigEditorLegacyKey;
+    internal static ConfigEntry<bool> ConfigEditorShowLegacy;
 
     /// <summary>
     /// Whether owners the player never edited come from the graph shipped in this DLL.
@@ -102,7 +104,8 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
             "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
         ConfigEntry<bool> bundledGraph = Config.Bind("Navigation", "BundledGraph", true,
-            "Use the ready-made nav graph shipped with NPC.Core for stations. " +
+            "Legacy fallback: use the ready-made manual nav graph shipped with NPC.Core for stations " +
+            "when generated navigation is disabled or unavailable. " +
             "Your own nodes always win: the moment you edit anything on a station, " +
             "that one becomes yours and updates stop changing it. " +
             "'npc_node bundled' shows which is which, 'npc_node unfork <owner>' hands one back.");
@@ -124,9 +127,14 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "Cycles the selected node's type between Ground and Stair. A Stair node may be entered up to 2m " +
             "off-level, from right at its foot or head.");
         ConfigEditorPreviewKey = Config.Bind("NodeEditor", "EditorPreviewKey", new KeyboardShortcut(KeyCode.P),
-            "Toggle the read-only navigation preview for a docked Map Builder campaign placement.");
+            "Toggle the unified generated ship+station navigation overlay.");
         ConfigEditorInspectKey = Config.Bind("NodeEditor", "EditorInspectKey", new KeyboardShortcut(KeyCode.I),
-            "Toggle inspection of unreachable nodes and rejected crossings in the Map Builder navigation preview.");
+            "Toggle inspection of unreachable nodes and rejected crossings in the generated navigation overlay.");
+        ConfigEditorLegacyKey = Config.Bind("NodeEditor", "EditorLegacyKey", new KeyboardShortcut(KeyCode.O),
+            "Toggle legacy manual/bundled nodes and blue ship-template waypoints in the F8 overlay.");
+        ConfigEditorShowLegacy = Config.Bind("NodeEditor", "ShowLegacyOverlay", false,
+            "Show legacy manual/bundled nodes and blue ship-template waypoints in the F8 overlay " +
+            "while generated navigation is active. Off by default.");
         ConfigEditorSaveKey = Config.Bind("NodeEditor", "EditorSaveKey", new KeyboardShortcut(KeyCode.F6),
             "Saves the node graph. Never bind this to F5: that key is the game's own QuickSave.");
 

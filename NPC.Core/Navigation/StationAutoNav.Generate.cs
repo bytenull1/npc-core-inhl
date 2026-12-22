@@ -1091,7 +1091,7 @@ internal sealed partial class StationAutoNav
         return Mathf.Abs(prevY - to.y) <= 0.45f ? null : "Stair end elevation mismatch";
     }
 
-    private void SampleAirlockExteriors(SpaceStation station, Snapshot snap)
+    private void SampleAirlockExteriors(SpaceStation station, Snapshot snap, HashSet<int>? dirtyRooms = null)
     {
         Transform st = RequireStation();
         HashSet<Airlock> airlocks = [];
@@ -1121,6 +1121,8 @@ internal sealed partial class StationAutoNav
             outward.y = 0f;
             if (outward.sqrMagnitude < 0.01f) continue;
             outward.Normalize();
+            if (dirtyRooms != null && !AirlockTouchesDirtyRoom(snap, al, innerWorld, outward, dirtyRooms))
+                continue;
             Vector3 right = new(outward.z, 0f, -outward.x);
 
             // 1. Airlock chamber node (NodeType.Ground, IsOutdoor = false): sits between InnerDoor and OuterDoor.
@@ -1232,6 +1234,15 @@ internal sealed partial class StationAutoNav
                 airlockChains.Add((chamberIdx, outerIdx, al.OuterDoor));
             }
         }
+    }
+
+    private static bool AirlockTouchesDirtyRoom(Snapshot snap, Airlock al, Vector3 innerWorld,
+        Vector3 outward, HashSet<int> dirtyRooms)
+    {
+        return dirtyRooms.Contains(FindRoomIndex(snap, innerWorld)) ||
+               dirtyRooms.Contains(FindRoomIndex(snap, innerWorld - outward * 0.65f)) ||
+               dirtyRooms.Contains(FindRoomIndex(snap, innerWorld - outward * 1.25f)) ||
+               dirtyRooms.Contains(FindRoomIndex(snap, NpcDoors.ChamberCenter(al)));
     }
 
     private bool SampleExteriorTerrainSliced(SpaceStation station, Snapshot snap, BuildJob job, long sliceStart, double budgetMs)

@@ -96,11 +96,13 @@ about 20 seconds after a change. `npc_node bundled` lists the sources, and
 | `U` | Remove every link of the nearest node |
 | `T` | Ground <-> **Stair** node |
 | `F6` | Save nodes |
-| `P` | Toggle the [Map Builder navigation preview](docs/navigation.md#map-builder-navigation-preview) for the docked placement (off by default) |
+| `P` | Toggle the [generated ship+station navigation overlay](docs/navigation.md#generated-ship-and-station-navigation) (auto-enabled when generated routing is active) |
+| `I` | Toggle inspection of unreachable nodes and rejected crossings in the generated overlay |
+| `O` | Toggle legacy manual/bundled nodes and blue ship-template waypoints (`NodeEditor.ShowLegacyOverlay`, off by default) |
 
-Generated waypoints appear as blue crosses. The panel shows their count and the nearest room.
-Generated links use green for usable
-and red for blocked. The panel identifies the closest link within 3 m and names its blocker.
+When generated navigation is active, `F8` shows the unified generated ship+station graph cleanly without
+legacy manual nodes or blue ship-template crosses underneath. Press `O` (or set `ShowLegacyOverlay = true`)
+to show legacy manual/bundled nodes and ship-template waypoints.
 See [the node editor reference](docs/reference.md#3-node-editor) for details.
 
 ---

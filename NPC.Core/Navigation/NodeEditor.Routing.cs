@@ -33,9 +33,9 @@ internal sealed partial class NodeEditor
                 DrawCross(ref markers, point.Position, 0.12f, ShipPointColor);
         }
 
-        shipSummary = $"Generated ship waypoints: {shipPoints.Count} (blue crosses)";
+        shipSummary = $"Legacy ship template waypoints: {shipPoints.Count} (blue crosses)";
         if (nearest is { } pointNear)
-            shipSummary += $"\nNearest ship waypoint: {pointNear.Room} at {pointNear.Position:0.00}";
+            shipSummary += $"\nNearest legacy ship waypoint: {pointNear.Room} at {pointNear.Position:0.00}";
 
         if (showConnections) DrawShipLinks(ref lines, agent);
     }
@@ -67,7 +67,7 @@ internal sealed partial class NodeEditor
             DrawConnection(ref lines, color, link.From, link.To);
         }
 
-        shipSummary += $"\nShip links: {drawn} nearby (green usable, red blocked)";
+        shipSummary += $"\nLegacy ship template links: {drawn} nearby (green usable, red blocked)";
         if (closest is { } selected)
         {
             shipSummary += $"\n{(selected.Dock ? "Dock link" : "Selected link")}: {selected.FromRoom} to {selected.ToRoom}" +

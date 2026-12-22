@@ -420,6 +420,29 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
+    public void ClassifyReachability_OutdoorPassNeverFloodsIndoorNodes()
+    {
+        // Node 0: outdoor entry. Node 1: outdoor neighbor.
+        // Node 2: indoor node erroneously bridged to Node 1 by a non-airlock edge.
+        // Node 3: indoor node connected only to Node 2.
+        List<List<ReachEdge>> adj =
+        [
+            [new ReachEdge(1, 1f, false, true, false)],
+            [new ReachEdge(0, 1f, false, true, false), new ReachEdge(2, 1f, false, true, false)],
+            [new ReachEdge(1, 1f, false, true, false), new ReachEdge(3, 1f, false, true, false)],
+            [new ReachEdge(2, 1f, false, true, false)]
+        ];
+        bool[] isOutdoor = [true, true, false, false];
+        ReachResult res = ClassifyReachability(4, adj, dockEntries: [], outdoorEntries: [0, 2], isOutdoor: isOutdoor);
+
+        Assert.Equal(ReachState.OutdoorUsable, res.States[0]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[1]);
+        Assert.NotEqual(ReachState.OutdoorUsable, res.States[2]);
+        Assert.NotEqual(ReachState.OutdoorUsable, res.States[3]);
+        Assert.Equal(2, res.OutdoorUsableCount);
+    }
+
+    [Fact]
     public void SegmentsCross2D_DetectsXWebsAndIgnoresSharedEndpoints()
     {
         Vector3 a = new(0f, 0f, 0f);

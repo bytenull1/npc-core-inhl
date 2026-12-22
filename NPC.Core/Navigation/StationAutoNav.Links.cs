@@ -34,6 +34,7 @@ internal sealed partial class StationAutoNav
                         }
                         else if (j <= i) continue;
                         GeneratedNode b = snap.Nodes[j];
+                        if (a.IsOutdoor != b.IsOutdoor) continue;
                         Vector3 delta = a.LocalFeet - b.LocalFeet;
                         bool rampPair = a.Kind is NodeKind.Ramp or NodeKind.Stair || b.Kind is NodeKind.Ramp or NodeKind.Stair;
                         bool terrainPair = a.IsOutdoor || b.IsOutdoor;
@@ -212,6 +213,7 @@ internal sealed partial class StationAutoNav
                     {
                         if (j <= i) continue;
                         GeneratedNode b = snap.Nodes[j];
+                        if (a.IsOutdoor != b.IsOutdoor) continue;
                         Vector3 delta = a.LocalFeet - b.LocalFeet;
                         bool rampPair = a.Kind is NodeKind.Ramp or NodeKind.Stair || b.Kind is NodeKind.Ramp or NodeKind.Stair;
                         bool terrainPair = a.IsOutdoor || b.IsOutdoor;
@@ -299,7 +301,7 @@ internal sealed partial class StationAutoNav
             if (FindRoot(pair.A) == FindRoot(pair.B)) continue;
             GeneratedNode a = snap.Nodes[pair.A];
             GeneratedNode b = snap.Nodes[pair.B];
-            if (a.RoomIndex != b.RoomIndex ||
+            if (a.IsOutdoor != b.IsOutdoor || a.RoomIndex != b.RoomIndex ||
                 a.Kind != NodeKind.Flat || b.Kind != NodeKind.Flat) continue;
             bool bridged = false;
             EmitOffsetBridgeCandidates(a.LocalFeet, b.LocalFeet, tempBridge);
@@ -334,6 +336,7 @@ internal sealed partial class StationAutoNav
     {
         GeneratedNode a = snap.Nodes[pair.A];
         GeneratedNode b = snap.Nodes[pair.B];
+        if (a.IsOutdoor != b.IsOutdoor) return false;
         Transform st = RequireStation();
         float y = (a.LocalFeet.y + b.LocalFeet.y) * 0.5f;
         float sx = b.LocalFeet.x >= a.LocalFeet.x ? 1f : -1f;
@@ -459,6 +462,7 @@ internal sealed partial class StationAutoNav
     {
         GeneratedNode a = snap.Nodes[i];
         GeneratedNode b = snap.Nodes[j];
+        if (a.IsOutdoor != b.IsOutdoor) return false;
         // ValidateDirectedPassage checks symmetric gate crossings, midpoint, interior floor steps,
         // and final step height, so a single pass verifies bidirectional walkability.
         bool ok = ValidateDirectedPassage(snap, a, b, out Gate[]? gatesAB, out bool doorAB, out bool airlockAB, out string? failAB, door);
@@ -597,6 +601,7 @@ internal sealed partial class StationAutoNav
     {
         GeneratedNode a = snap.Nodes[pair.A];
         GeneratedNode b = snap.Nodes[pair.B];
+        if (a.IsOutdoor != b.IsOutdoor) return false;
         float minLegSqr = minLeg * minLeg;
         if ((local - a.LocalFeet).sqrMagnitude < minLegSqr || (local - b.LocalFeet).sqrMagnitude < minLegSqr)
             return false;
@@ -697,7 +702,7 @@ internal sealed partial class StationAutoNav
                         {
                             if (j == origin.NodeIndex || !linked[j]) continue;
                             GeneratedNode other = snap.Nodes[j];
-                            if (other.RoomIndex != node.RoomIndex || !IsFloorLike(other.Kind)) continue;
+                            if (other.IsOutdoor != node.IsOutdoor || other.RoomIndex != node.RoomIndex || !IsFloorLike(other.Kind)) continue;
                             if (!Adjacent(opt.Local, other.LocalFeet, ramp: false)) continue;
                             Vector3 delta = other.LocalFeet - opt.Local;
                             float sqr = delta.sqrMagnitude;
@@ -768,7 +773,7 @@ internal sealed partial class StationAutoNav
                     {
                         if (j == i || !linked[j]) continue;
                         GeneratedNode b = snap.Nodes[j];
-                        if (b.RoomIndex != a.RoomIndex || !IsFloorLike(b.Kind)) continue;
+                        if (b.IsOutdoor != a.IsOutdoor || b.RoomIndex != a.RoomIndex || !IsFloorLike(b.Kind)) continue;
                         if (!CanTryBridge(a.LocalFeet, b.LocalFeet)) continue;
                         int lo = i < j ? i : j;
                         int hi = i < j ? j : i;
@@ -1280,7 +1285,7 @@ internal sealed partial class StationAutoNav
                     {
                         if (j <= i) continue;
                         GeneratedNode b = snap.Nodes[j];
-                        if (b.RoomIndex != a.RoomIndex || Mathf.Abs(a.LocalFeet.y - b.LocalFeet.y) > AxisTolerance) continue;
+                        if (b.IsOutdoor != a.IsOutdoor || b.RoomIndex != a.RoomIndex || Mathf.Abs(a.LocalFeet.y - b.LocalFeet.y) > AxisTolerance) continue;
                         if (a.Pinned && b.Pinned) continue;
                         Vector3 d = a.LocalFeet - b.LocalFeet;
                         d.y = 0f;

@@ -758,7 +758,7 @@ internal sealed partial class StationAutoNav
             GeneratedNode gn = snap.Nodes[i];
             if (state == ReachState.OutdoorUsable)
             {
-                gn.IsOutdoor = true;
+                if (!gn.IsOutdoor) continue;
                 gn.GraphNode.Type = NodeType.Outdoor;
                 snap.OutdoorUsableNodeIndices.Add(i);
                 continue;

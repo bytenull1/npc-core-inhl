@@ -23,6 +23,8 @@ internal sealed partial class StationAutoNav
     private readonly List<List<StairLayout.Point>> stairRuns = [];
     private readonly List<(int A, int B)> stairChains = [];
     private readonly List<(int A, int B, Gate Gate)> airlockChains = [];
+    private readonly HashSet<int> airlockChambers = [];
+    private readonly HashSet<int> airlockInners = [];
     private readonly List<int> exteriorStairLandings = [];
     private readonly Dictionary<Transform, Guid> stairs = [];
     private readonly Dictionary<Gate, Transform> linkedDoors = [];
@@ -65,6 +67,8 @@ internal sealed partial class StationAutoNav
         stairRuns.Clear();
         stairChains.Clear();
         airlockChains.Clear();
+        airlockChambers.Clear();
+        airlockInners.Clear();
         exteriorStairLandings.Clear();
         stairs.Clear();
         linkedDoors.Clear();
@@ -1155,6 +1159,10 @@ internal sealed partial class StationAutoNav
                 snap.Nodes[chamberIdx].IsOutdoor = false;
             }
 
+            if (chamberIdx >= 0)
+            {
+                airlockChambers.Add(chamberIdx);
+            }
             // 2. Indoor approach node on the interior side of InnerDoor (NodeType.Ground, IsOutdoor = false).
             int innerIdx = -1;
             for (int d = 0; d < innerDepths.Length && innerIdx < 0; d++)
@@ -1185,6 +1193,10 @@ internal sealed partial class StationAutoNav
                 }
             }
 
+            if (innerIdx >= 0)
+            {
+                airlockInners.Add(innerIdx);
+            }
             // 3. Exterior approach node on the space side of OuterDoor (NodeType.Outdoor, IsOutdoor = true).
             int outerIdx = -1;
             for (int d = 0; d < outerDepths.Length && outerIdx < 0; d++)
@@ -1232,6 +1244,20 @@ internal sealed partial class StationAutoNav
             if (chamberIdx >= 0 && outerIdx >= 0 && chamberIdx != outerIdx)
             {
                 airlockChains.Add((chamberIdx, outerIdx, al.OuterDoor));
+            }
+        }
+
+        // On stations with EVA airlocks, exterior walkways, exterior stairs, and landings sit outside
+        // every indoor Room (RoomIndex < 0). Mark them IsOutdoor before SampleExteriorTerrain and linking
+        // so regular links and ReachState.OutdoorUsable stay strictly separated from indoor rooms.
+        if (dirtyRooms == null && snap.OutdoorEntries.Count > 0)
+        {
+            for (int i = 0; i < snap.Nodes.Count; i++)
+            {
+                GeneratedNode n = snap.Nodes[i];
+                if (n.IsOutdoor || n.RoomIndex >= 0 || n.Kind == NodeKind.DockEntry) continue;
+                if (airlockChambers.Contains(i) || airlockInners.Contains(i)) continue;
+                n.IsOutdoor = true;
             }
         }
     }
@@ -1717,6 +1743,12 @@ internal sealed partial class StationAutoNav
         isDoor = false;
         isAirlock = false;
         failReason = null;
+
+        if (a.IsOutdoor != b.IsOutdoor)
+        {
+            failReason = "Crosses indoor/outdoor boundary";
+            return false;
+        }
 
         Transform st = RequireStation();
         Vector3 worldA = st.TransformPoint(a.LocalFeet);

@@ -95,6 +95,8 @@ public sealed partial class NpcAgent
     private bool flightAimLoggedTrail;
     private float flightAimLoggedAt;
     private float flightStuckLoggedAt;
+    private float flightHoverLoggedAt;
+    private string? lastFlightBlocker;
 
     /// <summary>
     /// The gravity of its side, as the player's Data.gravity: 9.81 inside; outside, the ExitGravity of
@@ -230,6 +232,14 @@ public sealed partial class NpcAgent
         if (wantMove) desired = SteerInFlight(desired);
 
         UpdateFlightRecovery(wantMove, player);
+        if (!wantMove && player.Controller != null &&
+            Vector3.Distance(BodyCentre, player.Controller.CachedTransform.position) > FlyFollowStart &&
+            !IsPlayerInSpace(player) && NpcLog.Level >= 1 && Time.time - flightHoverLoggedAt >= 15f)
+        {
+            flightHoverLoggedAt = Time.time;
+            string roomName = player.CurrentRoom != null ? player.CurrentRoom.name : "null";
+            NpcLog.Log.LogInfo($"[ai] {Name} is hovering outside - you are in '{roomName}', not space");
+        }
         ApplyMovement(desired, wantMove);
         UpdateAnimation(desired, wantMove, player);
         UpdateDebugVisuals();
@@ -431,7 +441,11 @@ public sealed partial class NpcAgent
         {
             RaycastHit hit = FlightHits[i];
             // Started inside it: the controller depenetrates that itself.
-            if (hit.distance >= 0.02f && !PassesThrough(hit.collider, hit.point)) return true;
+            if (hit.distance >= 0.02f && !PassesThrough(hit.collider, hit.point))
+            {
+                lastFlightBlocker = hit.collider != null ? hit.collider.name : "unknown";
+                return true;
+            }
         }
         return false;
     }
@@ -516,8 +530,9 @@ public sealed partial class NpcAgent
         else if (Time.time - flightStuckLoggedAt >= 15f)
         {
             flightStuckLoggedAt = Time.time;
-            NpcLog.Log.LogInfo("[ai] " + Name + " is " + why + ", with no free point of your trail to move to - " +
-                               "it keeps trying");
+            string blocker = lastFlightBlocker != null ? $" (blocked by '{lastFlightBlocker}')" : "";
+            NpcLog.Log.LogInfo("[ai] " + Name + " is " + why + blocker +
+                               ", with no free point of your trail to move to - it keeps trying");
         }
     }
 

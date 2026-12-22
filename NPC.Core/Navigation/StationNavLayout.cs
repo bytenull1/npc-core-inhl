@@ -474,7 +474,8 @@ internal static class StationNavLayout
             }
         }
 
-        // Pass 3: exterior reachability from EVA airlock outer exits (never crosses airlocks or overwrites Usable).
+        // Pass 3: exterior reachability from EVA airlock outer exits (never crosses airlocks,
+        // never enters indoor nodes, and never overwrites Usable).
         if (outdoorEntries != null)
         {
             for (int i = 0; i < outdoorEntries.Count; i++)
@@ -482,6 +483,7 @@ internal static class StationNavLayout
                 int entry = outdoorEntries[i];
                 if (entry < 0 || entry >= nodeCount || result.States[entry] == ReachState.Usable ||
                     result.States[entry] == ReachState.OutdoorUsable) continue;
+                if (isOutdoor != null && entry < isOutdoor.Length && !isOutdoor[entry]) continue;
                 result.States[entry] = ReachState.OutdoorUsable;
                 queue.Enqueue(entry);
             }
@@ -494,6 +496,7 @@ internal static class StationNavLayout
                     ReachEdge edge = edges[i];
                     if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
                     if (edge.To < 0 || edge.To >= nodeCount) continue;
+                    if (isOutdoor != null && edge.To < isOutdoor.Length && !isOutdoor[edge.To]) continue;
                     if (result.States[edge.To] == ReachState.Usable ||
                         result.States[edge.To] == ReachState.OutdoorUsable) continue;
                     result.States[edge.To] = ReachState.OutdoorUsable;

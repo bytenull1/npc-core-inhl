@@ -420,6 +420,14 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
+    public void CanAddOpenDiagonal_CapsAtFourDiagonalsAndEightLinks()
+    {
+        Assert.True(CanAddOpenDiagonal(activeDegree: 7, openDiagonals: 3));
+        Assert.False(CanAddOpenDiagonal(activeDegree: 8, openDiagonals: 0));
+        Assert.False(CanAddOpenDiagonal(activeDegree: 0, openDiagonals: 4));
+    }
+
+    [Fact]
     public void ClassifyReachability_SkipsIndoorInOutdoorPass()
     {
         // Node 0: outdoor entry. Node 1: outdoor neighbor.

@@ -34,6 +34,8 @@ internal static class StationNavLayout
     internal const float MinOpenDiagonalDist = 1.1f * Tile;
     internal const float MaxOpenDiagonalDist = 2.3f * Tile;
     internal const float MinOpenDiagonalAspect = 0.45f;
+    internal const int MaxOpenDiagonalsPerNode = 4;
+    internal const int MaxOpenDiagonalDegree = 8;
 
     /// <summary>
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
@@ -665,6 +667,13 @@ internal static class StationNavLayout
         return distSqr >= MinOpenDiagonalDist * MinOpenDiagonalDist &&
                distSqr <= MaxOpenDiagonalDist * MaxOpenDiagonalDist;
     }
+
+    /// <summary>
+    /// Limits only open-space diagonal additions; existing links still count toward the
+    /// node's total degree so the result remains a bounded, planar-looking neighborhood.
+    /// </summary>
+    internal static bool CanAddOpenDiagonal(int activeDegree, int openDiagonals) =>
+        activeDegree < MaxOpenDiagonalDegree && openDiagonals < MaxOpenDiagonalsPerNode;
 
     /// <summary>
     /// Returns true when 2D XZ segments <paramref name="a"/>-<paramref name="b"/> and

@@ -411,7 +411,7 @@ internal sealed partial class StationAutoNav
                     long t0 = Stopwatch.GetTimestamp();
                     RecoverIsolatedTileNodes(snap);
                     snap.Profile.RecoverIsolatedMs = ElapsedMs(t0);
-                    job.Stage = job.DirtyRooms != null ? BuildStage.Finalize : BuildStage.SimplifyGrid;
+                    job.Stage = BuildStage.SimplifyGrid;
                     return true;
                 }
 
@@ -556,7 +556,8 @@ internal sealed partial class StationAutoNav
                 int na = bl.A >= 0 && bl.A < baseToNew.Length ? baseToNew[bl.A] : -1;
                 int nb = bl.B >= 0 && bl.B < baseToNew.Length ? baseToNew[bl.B] : -1;
                 if (na < 0 || nb < 0) continue;
-                AddLink(snap, na, nb, bl.Cost, bl.Gates, bl.IsDoor, bl.IsRamp, bl.IsStair, bl.IsAirlock, bl.Bidirectional);
+                AddLink(snap, na, nb, bl.Cost, bl.Gates, bl.IsDoor, bl.IsRamp, bl.IsStair, bl.IsAirlock, bl.Bidirectional,
+                    bl.IsOpenDiagonal);
             }
         }
         for (int i = 0; i < airlockChains.Count; i++)

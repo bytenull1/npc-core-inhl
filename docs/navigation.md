@@ -131,13 +131,19 @@ route. In inspect mode, dark red marks unreachable nodes and rejected crossings.
    directions, including along ramps and validated stair flights.
 5. **Detour-bounded simplification and open-space diagonals.** Near-duplicate unpinned nodes
    within 0.45 m merge when the survivor can safely inherit every neighbor link. Open-grid centres
-   collapse only when both direct cardinal cross-edges pass clearance, preventing hollow-square
-   perimeter detours. Narrow sliver-triangle chords and collinear overlapping edges are pruned
+   stay in the graph: collapsing them would replace the diagonals around them with crossing
+   cardinal chords, leaving a quad with neither its centre nor a diagonal. Narrow sliver-triangle
+   chords and collinear overlapping edges are pruned
    before collinear runs and shallow aisle jogs collapse iteratively up to three tiles after a new
    bidirectional clearance check. The simplifier keeps genuine corners, dead ends, special
-   approaches and room boundaries. Finally, `AddOpenSpaceDiagonals` adds clean, non-crossing
-   octilinear diagonal links between preferred-clearance flat nodes (capped per node, zero
-   diagonal X-webs, zero ramp/door clutter).
+   approaches, room boundaries, and open-grid centres. Finally, `AddOpenSpaceDiagonals` adds clean,
+   non-crossing octilinear diagonal links between non-blocked flat nodes on the same indoor/outdoor
+   side. Full passage clearance is still required even when an endpoint is only `Strict`
+   clearance, so wall- and prop-side quads are covered. A node accepts at most four added open
+   diagonals and eight active links in total; existing links, including earlier angled shortcuts,
+   count toward the degree limit. The crossing check admits at most one diagonal per quad, keeping
+   zero diagonal X-webs and zero ramp/door clutter while ramps, stairs, and door approaches stay
+   cardinal-first.
 6. **Dock-rooted reachability, EVA airlocks, and outdoor separation.** Each EVA airlock links
    `indoor approach <-> airlock chamber (Ground) <-> exterior approach (Outdoor)` with its
    `InnerDoor` and `OuterDoor` gates attached, so `NpcDoors.BlocksRouting` and `NodeType.Outdoor`
@@ -166,10 +172,12 @@ so active routing keeps using the previous snapshot until the new one commits). 
 until invalidated by station change, placement change, save load (`SceneLoader.LoadGame` /
 `LoadScene`), undock (`Docker.Undock`), scene reset, feature disable, explicit
 `NavGraph.InvalidateGeneratedStation`, or a debounced room-scoped rebuild when furniture
-(`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds (capturing the
-pre-move position in a `HarmonyPrefix` so cross-room moves rebuild both source and destination
-rooms, and re-sampling any EVA airlocks touching dirty rooms so `InnerDoor` / `OuterDoor` links stay
-connected). `Grabbable` items and small, low jumpable floor props (`<= 0.45 m` tall, `<= 0.65 m`
+   (`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds (capturing the
+   pre-move position in a `HarmonyPrefix` so cross-room moves rebuild both source and destination
+   rooms, and re-sampling any EVA airlocks touching dirty rooms so `InnerDoor` / `OuterDoor` links stay
+   connected). Room-scoped rebuilds run the same simplification and open-diagonal stages over the
+   merged snapshot; inherited open diagonals keep counting toward their nodes' caps. `Grabbable`
+   items and small, low jumpable floor props (`<= 0.45 m` tall, `<= 0.65 m`
 footprint) are ignored during static sampling, link validation, and route smoothing, and never
 trigger rebuilds. Between rebuilds, `RefreshDynamicDoors` evaluates gate states in place and skips
 reachability BFS with zero allocations whenever no gate changed accessibility.

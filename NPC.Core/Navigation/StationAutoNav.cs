@@ -55,6 +55,7 @@ internal sealed partial class StationAutoNav
         public bool IsStair;
         public bool IsAirlock;
         public bool Bidirectional;
+        public bool IsOpenDiagonal;
         public bool Blocked;
         public string? BlockReason;
     }

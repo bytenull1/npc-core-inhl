@@ -678,34 +678,11 @@ internal sealed partial class StationAutoNav
             {
                 case 0:
                     MergeNearDuplicates(snap, incident, removed);
-                    job.SimplifySubStage = 1;
+                    // Keep open-grid centres: they are the anchors for diagonals around them,
+                    // and collapsing them only replaces them with crossing cardinal chords.
+                    job.SimplifySubStage = 2;
                     job.SimplifyCursor = 0;
                     if (ElapsedMs(sliceStart) >= budgetMs) return false;
-                    break;
-                case 1:
-                    while (job.SimplifyCursor < count)
-                    {
-                        int i = job.SimplifyCursor++;
-                        GeneratedNode node = snap.Nodes[i];
-                        if (!removed[i] && !node.Pinned && node.Kind == NodeKind.Flat &&
-                            node.Clearance == ClearanceRank.Preferred &&
-                            ReadCardinalFlatNeighbors(snap, i, incident[i], removed, neighbors) && neighbors.Count == 4 &&
-                            HasGridPerimeter(snap, i, incident, removed, neighbors, out int a0, out int a1, out int b0, out int b1))
-                        {
-                            GeneratedNode na0 = snap.Nodes[a0], na1 = snap.Nodes[a1];
-                            GeneratedNode nb0 = snap.Nodes[b0], nb1 = snap.Nodes[b1];
-                            bool hasA = HasAnyEdge(snap, a0, a1, incident[a0]);
-                            bool hasB = HasAnyEdge(snap, b0, b1, incident[b0]);
-                            if ((hasA || CanWalkBothWays(snap, na0, na1)) && (hasB || CanWalkBothWays(snap, nb0, nb1)))
-                            {
-                                removed[i] = true;
-                                if (!hasA) AddFlatLinkTracked(snap, incident, a0, a1);
-                                if (!hasB) AddFlatLinkTracked(snap, incident, b0, b1);
-                            }
-                        }
-                        if ((i & 15) == 15 && ElapsedMs(sliceStart) >= budgetMs) return false;
-                    }
-                    job.SimplifySubStage = 2;
                     break;
                 case 2:
                     PruneRedundantSliverChords(snap, incident, removed);
@@ -773,8 +750,6 @@ internal sealed partial class StationAutoNav
 
     private bool AddOpenSpaceDiagonalsSliced(Snapshot snap, BuildJob job, long sliceStart, double budgetMs)
     {
-        const int maxDiagsPerNode = 2;
-        const int maxTotalDegree = 6;
         if (job.Incident == null || job.Removed == null) return true;
         List<int>[] incident = job.Incident;
         bool[] removed = job.Removed;
@@ -788,7 +763,7 @@ internal sealed partial class StationAutoNav
             {
                 if (removed[i]) continue;
                 GeneratedNode a = snap.Nodes[i];
-                if (a.Kind != NodeKind.Flat || a.Clearance != ClearanceRank.Preferred) continue;
+                if (a.Kind != NodeKind.Flat || a.Clearance == ClearanceRank.Blocked) continue;
                 Vector2Int key = Bucket(a.LocalFeet);
                 for (int dx = -bucketRadius; dx <= bucketRadius; dx++)
                 {
@@ -799,7 +774,7 @@ internal sealed partial class StationAutoNav
                         {
                             if (j <= i || removed[j]) continue;
                             GeneratedNode b = snap.Nodes[j];
-                            if (b.Kind != NodeKind.Flat || b.Clearance != ClearanceRank.Preferred) continue;
+                            if (b.Kind != NodeKind.Flat || b.Clearance == ClearanceRank.Blocked) continue;
                             if (b.RoomIndex != a.RoomIndex || b.IsOutdoor != a.IsOutdoor) continue;
                             if (!IsCleanOpenDiagonal(a.LocalFeet, b.LocalFeet)) continue;
                             if (HasAnyEdge(snap, i, j, incident[i])) continue;
@@ -820,6 +795,11 @@ internal sealed partial class StationAutoNav
                 GeneratedNode na = snap.Nodes[link.A];
                 GeneratedNode nb = snap.Nodes[link.B];
                 if (na.RoomIndex != nb.RoomIndex || na.IsOutdoor != nb.IsOutdoor) continue;
+                if (link.IsOpenDiagonal)
+                {
+                    job.DiagCount[link.A]++;
+                    job.DiagCount[link.B]++;
+                }
                 Vector3 p = na.LocalFeet;
                 Vector3 q = nb.LocalFeet;
                 FlatSegment2D seg = new(p, q, na.RoomIndex, na.IsOutdoor,
@@ -833,9 +813,8 @@ internal sealed partial class StationAutoNav
         while (job.DiagCursor < job.DiagCandidates.Count)
         {
             NeighborPair pair = job.DiagCandidates[job.DiagCursor++];
-            if (job.DiagCount[pair.A] < maxDiagsPerNode && job.DiagCount[pair.B] < maxDiagsPerNode &&
-                ActiveDegree(snap, pair.A, incident[pair.A], removed) < maxTotalDegree &&
-                ActiveDegree(snap, pair.B, incident[pair.B], removed) < maxTotalDegree)
+            if (CanAddOpenDiagonal(ActiveDegree(snap, pair.A, incident[pair.A], removed), job.DiagCount[pair.A]) &&
+                CanAddOpenDiagonal(ActiveDegree(snap, pair.B, incident[pair.B], removed), job.DiagCount[pair.B]))
             {
                 GeneratedNode a = snap.Nodes[pair.A];
                 GeneratedNode b = snap.Nodes[pair.B];
@@ -872,7 +851,7 @@ internal sealed partial class StationAutoNav
                     }
                     if (!crosses && CanWalkBothWays(snap, a, b))
                     {
-                        AddFlatLinkTracked(snap, incident, pair.A, pair.B);
+                        AddFlatLinkTracked(snap, incident, pair.A, pair.B, isOpenDiagonal: true);
                         job.DiagCount[pair.A]++;
                         job.DiagCount[pair.B]++;
                         FlatSegment2D addedSeg = new(a.LocalFeet, b.LocalFeet, a.RoomIndex, a.IsOutdoor, minX, maxX, minZ, maxZ);
@@ -1044,29 +1023,13 @@ internal sealed partial class StationAutoNav
         return deg;
     }
 
-    private void AddFlatLinkTracked(Snapshot snap, List<int>[] incident, int a, int b)
+    private void AddFlatLinkTracked(Snapshot snap, List<int>[] incident, int a, int b, bool isOpenDiagonal = false)
     {
         int linkIndex = snap.Links.Count;
         AddLink(snap, a, b, Vector3.Distance(snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet),
-            null, false, false, false, false, true);
+            null, false, false, false, false, true, isOpenDiagonal);
         incident[a].Add(linkIndex);
         incident[b].Add(linkIndex);
-    }
-
-    private static bool ReadCardinalFlatNeighbors(Snapshot snap, int node, List<int> edges, bool[] removed, List<int> result)
-    {
-        result.Clear();
-        int room = snap.Nodes[node].RoomIndex;
-        foreach (int index in edges)
-        {
-            GeneratedLink link = snap.Links[index];
-            int other = link.A == node ? link.B : link.A;
-            if (removed[other]) continue;
-            if (!IsFlatLink(link) || snap.Nodes[other].RoomIndex != room ||
-                !IsCardinal(snap.Nodes[other].LocalFeet - snap.Nodes[node].LocalFeet)) return false;
-            if (!result.Contains(other)) result.Add(other);
-        }
-        return true;
     }
 
     private static bool ReadFlatNeighbors(Snapshot snap, int node, List<int> edges, bool[] removed, List<int> result)
@@ -1088,16 +1051,6 @@ internal sealed partial class StationAutoNav
     private static bool IsFlatLink(GeneratedLink link) =>
         link.Bidirectional && !link.IsDoor && !link.IsAirlock && !link.IsRamp && !link.IsStair;
 
-    private static bool HasFlatEdge(Snapshot snap, int a, int b, List<int> edges)
-    {
-        foreach (int index in edges)
-        {
-            GeneratedLink link = snap.Links[index];
-            if (IsFlatLink(link) && (link.A == a && link.B == b || link.A == b && link.B == a)) return true;
-        }
-        return false;
-    }
-
     private static bool HasAnyEdge(Snapshot snap, int a, int b, List<int> edges)
     {
         foreach (int index in edges)
@@ -1109,53 +1062,4 @@ internal sealed partial class StationAutoNav
         return false;
     }
 
-    private static bool HasGridPerimeter(Snapshot snap, int index, List<int>[] incident, bool[] removed, List<int> neighbors,
-        out int a0, out int a1, out int b0, out int b1)
-    {
-        a0 = a1 = b0 = b1 = -1;
-        GeneratedNode center = snap.Nodes[index];
-        int corners = 0;
-        for (int i = 0; i < neighbors.Count; i++)
-        {
-            int a = neighbors[i];
-            Vector3 da = snap.Nodes[a].LocalFeet - center.LocalFeet;
-            if (Mathf.Abs(da.magnitude - Tile) > AxisTolerance) return false;
-            for (int j = i + 1; j < neighbors.Count; j++)
-            {
-                int b = neighbors[j];
-                Vector3 db = snap.Nodes[b].LocalFeet - center.LocalFeet;
-                float dot = Vector3.Dot(da, db);
-                if (dot < -0.5f * Tile * Tile)
-                {
-                    if (a0 < 0)
-                    {
-                        a0 = a;
-                        a1 = b;
-                    }
-                    else
-                    {
-                        b0 = a;
-                        b1 = b;
-                    }
-                    continue;
-                }
-                if (Mathf.Abs(dot) > AxisTolerance) continue;
-                Vector3 expected = center.LocalFeet + da + db;
-                bool found = false;
-                foreach (int edge in incident[a])
-                {
-                    GeneratedLink link = snap.Links[edge];
-                    int c = link.A == a ? link.B : link.A;
-                    if (c == index || removed[c] || !IsFlatLink(link) || snap.Nodes[c].RoomIndex != center.RoomIndex ||
-                        (snap.Nodes[c].LocalFeet - expected).sqrMagnitude > AxisTolerance * AxisTolerance ||
-                        !HasFlatEdge(snap, b, c, incident[b])) continue;
-                    found = true;
-                    break;
-                }
-                if (!found) return false;
-                corners++;
-            }
-        }
-        return corners == 4 && a0 >= 0 && b0 >= 0;
-    }
 }

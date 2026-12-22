@@ -2054,7 +2054,7 @@ internal sealed partial class StationAutoNav
     }
 
     private void AddLink(Snapshot snap, int a, int b, float cost, Gate[]? gates, bool isDoor,
-        bool isRamp, bool isStair, bool isAirlock, bool bidirectional)
+        bool isRamp, bool isStair, bool isAirlock, bool bidirectional, bool isOpenDiagonal = false)
     {
         snap.Links.Add(new GeneratedLink
         {
@@ -2066,7 +2066,8 @@ internal sealed partial class StationAutoNav
             IsRamp = isRamp,
             IsStair = isStair,
             IsAirlock = isAirlock,
-            Bidirectional = bidirectional
+            Bidirectional = bidirectional,
+            IsOpenDiagonal = isOpenDiagonal
         });
         if (bidirectional && !isDoor && !isAirlock)
         {

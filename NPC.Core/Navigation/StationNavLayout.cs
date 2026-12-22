@@ -60,6 +60,9 @@ internal static class StationNavLayout
             float dist = MathF.Sqrt(raw[i].x * raw[i].x + raw[i].z * raw[i].z);
             result[i] = new OffsetCandidate(raw[i].x, raw[i].z, dist);
         }
+        // Sort by distance from center ascending so the first Preferred hit in PickBestTileOffset
+        // is guaranteed optimal and allows an immediate early exit.
+        Array.Sort(result, static (a, b) => a.DistFromCenter.CompareTo(b.DistFromCenter));
         return result;
     }
 
@@ -104,6 +107,7 @@ internal static class StationNavLayout
             {
                 best = score;
                 bestIndex = i;
+                if (best.Clearance == ClearanceRank.Preferred) return i;
             }
         }
         return bestIndex;
@@ -340,6 +344,7 @@ internal static class StationNavLayout
         public int OutdoorUsableCount;
         public int DoorGatedCount;
         public int UnreachableCount;
+        internal readonly Queue<int> ScratchQueue = new();
     }
 
     /// <summary>
@@ -385,7 +390,8 @@ internal static class StationNavLayout
 
         if (nodeCount == 0) return result;
 
-        Queue<int> queue = new(Math.Min(nodeCount, 256));
+        Queue<int> queue = result.ScratchQueue;
+        queue.Clear();
 
         // Connected components over all non-airlock links (for diagnostics).
         for (int start = 0; start < nodeCount; start++)

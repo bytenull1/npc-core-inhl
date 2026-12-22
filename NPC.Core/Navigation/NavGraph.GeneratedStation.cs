@@ -332,7 +332,7 @@ public static partial class NavGraph
                 return $"generated ({stationName})";
             }
             string fallback = HasPlayerGraph(stationName) ? "player fork" : "fallback";
-            string reason = snap.Available && !fits ? "controller exceeds the generated walker envelope" : snap.Status;
+            string reason = snap.Available && !fits ? snap.DescribeWalkerMismatch(agent.Controller) : snap.Status;
             return $"{fallback} ({stationName}; generated unavailable: {reason})";
         }
 

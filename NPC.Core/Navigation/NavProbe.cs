@@ -668,6 +668,13 @@ public static class NavProbe
             : 0.5625f;
     }
 
+    internal static bool IsPassageGate(Gate gate)
+    {
+        if (gate == null) return false;
+        EnsureGates();
+        return !GateOpenings.TryGetValue(gate.GetEntityId(), out GateOpening opening) || opening.IsPassage;
+    }
+
     /// <summary>
     /// Forces the next EnsureGates() call to rescan the scene. The 5 s TTL alone
     /// can serve a stale gate list across a scene load or dock/undock, so

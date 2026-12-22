@@ -81,6 +81,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
 
     private void Update()
     {
+        StationAutoNav.Tick();
         bool consoleOpen = NpcConsole.IsOpen;
 
         // Toggle key works even while the editor is closed (F8 by default).
@@ -392,14 +393,18 @@ internal sealed partial class NodeEditor : MonoBehaviour
             preview.Compare(agent);
             shipSummary += "\n" + preview.Summary;
             StationAutoNav.Snapshot? snap = preview.Snapshot;
-            if (snap == null || !snap.Available || snap.Station == null) return;
-
-            Transform st = snap.Station.transform;
+            Transform? st = null;
+            if (snap != null && snap.Available)
+            {
+                st = snap.IsShip
+                    ? (snap.Ship != null ? snap.Ship.transform : null)
+                    : (snap.Station != null ? snap.Station.transform : null);
+            }
+            if (snap == null || st == null) return;
             Vector3 lift = Vector3.up * 0.35f;
             float maxNodeSqr = MaxDrawnNodePlayerDist * MaxDrawnNodePlayerDist;
             float maxEdgeSqr = MaxDrawnEdgePlayerDist * MaxDrawnEdgePlayerDist;
             Color violet = new(0.65f, 0.25f, 1f);
-            Color amber = new(1f, 0.65f, 0.15f);
             Color rampColor = new(0.1f, 0.85f, 0.95f);
             Color stairColor = new(1f, 0.35f, 0.85f);
             Color dockColor = new(0.7f, 1f, 0.7f);
@@ -420,7 +425,6 @@ internal sealed partial class NodeEditor : MonoBehaviour
                 if ((world - lastPlayerPos).sqrMagnitude > maxNodeSqr) continue;
 
                 Color color = state == StationNavLayout.ReachState.Unreachable ? unreachColor
-                    : state == StationNavLayout.ReachState.DoorGated ? amber
                     : state == StationNavLayout.ReachState.OutdoorUsable ? outdoorColor
                     : node.Kind == StationAutoNav.NodeKind.DockEntry ? dockColor
                     : node.Kind == StationAutoNav.NodeKind.Stair ? stairColor
@@ -462,9 +466,7 @@ internal sealed partial class NodeEditor : MonoBehaviour
                         ? unreachColor
                         : stateA == StationNavLayout.ReachState.OutdoorUsable || stateB == StationNavLayout.ReachState.OutdoorUsable
                             ? outdoorColor
-                            : stateA == StationNavLayout.ReachState.DoorGated || stateB == StationNavLayout.ReachState.DoorGated
-                                ? amber
-                                : violet;
+                            : violet;
                 DrawLine(connVisLines, lines++, ConnectionWidth, tint, worldA, worldB);
             }
 

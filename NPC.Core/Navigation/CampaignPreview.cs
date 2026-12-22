@@ -53,7 +53,15 @@ internal sealed class CampaignPreview
     internal bool Compare(NpcAgent? acting = null)
     {
         SpaceStation? station = NavGraph.PreviewStation();
-        Snapshot = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true);
+        if (station != null)
+        {
+            Snapshot = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true);
+        }
+        else
+        {
+            SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+            Snapshot = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
+        }
         if (Snapshot.Available && acting != null)
         {
             StationAutoNav.RefreshDynamicDoors(Snapshot, acting, force: false);

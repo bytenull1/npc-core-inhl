@@ -87,18 +87,48 @@ internal sealed partial class StationAutoNav
         public int NodeCount;
     }
 
+    internal struct BuildProfile
+    {
+        public double DiscoverMs;
+        public double RoomsAndGatesMs;
+        public double RoomCollidersMs;
+        public double SyncTransformsMs;
+        public double DoorApproachesMs;
+        public double SampleTilesMs;
+        public double DockEntryMs;
+        public double StairsMs;
+        public double AirlocksMs;
+        public double TerrainMs;
+        public double LinkNeighborsMs;
+        public double RecoverIsolatedMs;
+        public double SimplifyGridMs;
+        public double OpenDiagonalsMs;
+        public double FinalizeMs;
+        public double DynamicDoorsMs;
+        public double TotalBuildMs;
+        public double WorstSliceMs;
+        public int SliceCount;
+        public long BuildAllocBytes;
+        public int IndexedColliderCount;
+        public int CopiedMeshColliderCount;
+    }
+
     internal sealed class Snapshot
     {
         public SpaceStation? Station;
+        public SpaceShip? Ship;
+        public bool IsShip;
         public EntityId StationId;
         public string StationName = "";
         public int ModuleCount;
         public int GenerationRevision;
         public bool Available;
-        public string Status = "No campaign station docked";
+        public bool InProgress;
+        public string Status = "No station docked";
         public bool LastWasCacheHit;
         public double LastBuildMs;
         public double LastDynamicMs;
+        public BuildProfile Profile;
         public int RebuildCount;
         public int RoomRefineCount;
         public int RampCount;
@@ -125,6 +155,7 @@ internal sealed partial class StationAutoNav
         public readonly List<GeneratedLink> Links = [];
         public readonly List<List<ReachEdge>> Adjacency = [];
         public readonly List<GateEntry> Gates = [];
+        public readonly Dictionary<Gate, GateEntry> GateMap = [];
         public readonly List<int> DockEntries = [];
         public readonly List<int> OutdoorEntries = [];
         public readonly List<RejectedCrossing> Rejected = [];
@@ -138,11 +169,26 @@ internal sealed partial class StationAutoNav
         public readonly Dictionary<string, RoomStatus> RoomByName = new(StringComparer.Ordinal);
         public ReachResult Reach = new();
         public bool[] IsOutdoorScratch = [];
+        public bool DynamicInitialized;
 
         public bool FitsWalker(CharacterController? controller) =>
             controller != null && controller.radius <= WalkerRadius + 0.001f &&
             controller.height <= WalkerHeight + 0.001f && controller.stepOffset >= WalkerStep - 0.001f &&
             controller.slopeLimit >= WalkerSlope - 0.001f;
+
+        public string DescribeWalkerMismatch(CharacterController? controller)
+        {
+            if (controller == null) return "controller missing";
+            if (controller.radius > WalkerRadius + 0.001f)
+                return $"controller radius {controller.radius:F2} exceeds {WalkerRadius:F2}";
+            if (controller.height > WalkerHeight + 0.001f)
+                return $"controller height {controller.height:F2} exceeds {WalkerHeight:F2}";
+            if (controller.stepOffset < WalkerStep - 0.001f)
+                return $"controller step {controller.stepOffset:F2} below {WalkerStep:F2}";
+            if (controller.slopeLimit < WalkerSlope - 0.001f)
+                return $"controller slope {controller.slopeLimit:F1} below {WalkerSlope:F1}";
+            return "controller exceeds the generated walker envelope";
+        }
 
         public void ClearData()
         {
@@ -151,13 +197,15 @@ internal sealed partial class StationAutoNav
             Links.Clear();
             Adjacency.Clear();
             Gates.Clear();
+            GateMap.Clear();
             DockEntries.Clear();
             OutdoorEntries.Clear();
             Rejected.Clear();
             StructuralNodeIndices.Clear();
             UsableNodeIndices.Clear();
             OutdoorUsableNodeIndices.Clear();
-            UsableByRoom.Clear();
+            foreach (List<int> list in UsableByRoom.Values) list.Clear();
+            DynamicInitialized = false;
             DockLinked = false;
             RampCount = 0;
             StairCount = 0;
@@ -183,23 +231,35 @@ internal sealed partial class StationAutoNav
     private static int _globalRevision;
     private static int _nextGeneratedId = -1;
     private static Snapshot? _current;
+    private static Snapshot? _currentShip;
+    private static int _currentShipLayoutSig;
     private static float _pendingObstacleRebuildAt;
     private static readonly StationAutoNav Builder = new();
     private static readonly Stopwatch Timer = new();
-    private static float _lastUnavailableLogAt = -999f;
 
     internal static int Revision => _globalRevision;
     internal static Snapshot? Current => _current;
+    internal static Snapshot? CurrentShip => _currentShip;
 
     internal static void Invalidate(string reason)
     {
+        CancelPendingJob();
         _pendingObstacleRebuildAt = 0f;
+        PendingDirtyRooms.Clear();
+        _pendingFullObstacleRebuild = false;
         if (_current != null)
         {
             _current.Station = null;
             _current.Available = false;
             _current.Status = reason;
             _current = null;
+        }
+        if (_currentShip != null)
+        {
+            _currentShip.Ship = null;
+            _currentShip.Available = false;
+            _currentShip = null;
+            _currentShipLayoutSig = 0;
         }
         _globalRevision++;
         if (NpcLog.Level >= 2) NpcLog.Core.LogInfo("[autonav] Invalidated: " + reason);
@@ -241,11 +301,16 @@ internal sealed partial class StationAutoNav
         }
         if (!relevant) return;
 
+        int roomIdx = FindRoomIndex(snap, worldPos);
+        if (roomIdx >= 0) PendingDirtyRooms.Add(roomIdx);
+        else _pendingFullObstacleRebuild = true;
+
         _pendingObstacleRebuildAt = Time.unscaledTime + ObstacleDebounceSeconds;
         if (NpcLog.Level >= 2)
         {
             string label = obj != null ? obj.name : "obstacle";
-            NpcLog.Core.LogInfo($"[autonav] Queued debounced rebuild for moved/removed '{label}' at {local:F2}");
+            string scope = roomIdx >= 0 && roomIdx < snap.Rooms.Count ? $"room '{snap.Rooms[roomIdx].Name}'" : "full station";
+            NpcLog.Core.LogInfo($"[autonav] Queued debounced {scope} rebuild for moved/removed '{label}' at {local:F2}");
         }
     }
 
@@ -346,6 +411,7 @@ internal sealed partial class StationAutoNav
 
     internal static Snapshot EnsureFresh(SpaceStation? station, bool forceRebuild = false, bool forPreview = false)
     {
+        _ = forPreview;
         if (GameManager.Instance == null || !GameManager.Instance.SceneFullyLoaded ||
             (SceneLoader.Instance != null && SceneLoader.Instance.initializationStage))
         {
@@ -354,18 +420,12 @@ internal sealed partial class StationAutoNav
 
         if (station == null)
         {
-            return EmptySnapshot("Dock at one campaign station");
+            return EmptySnapshot("Dock at a station");
         }
 
-        if (!TryEnsureMapBuilder(out string? missing))
-        {
-            if (!forPreview && Time.unscaledTime >= _lastUnavailableLogAt + 30f && NpcLog.Level >= 1)
-            {
-                _lastUnavailableLogAt = Time.unscaledTime;
-                NpcLog.Core.LogInfo("[autonav] " + (missing ?? "Map Builder unavailable"));
-            }
-            return EmptySnapshot(missing ?? "Map Builder unavailable");
-        }
+        // Bind Map Builder invalidation events opportunistically when Map Builder is installed,
+        // without requiring Map Builder for stock stations or general scene geometry discovery.
+        TryEnsureMapBuilder(out _);
 
         EntityId stationId = station.GetEntityId();
         bool sameStation = _current != null && _current.Station == station && _current.StationId.Equals(stationId);
@@ -387,33 +447,142 @@ internal sealed partial class StationAutoNav
             return _current;
         }
 
-        _pendingObstacleRebuildAt = 0f;
-        Snapshot snap = sameStation && _current != null ? _current : new Snapshot();
-        bool wasRefine = sameStation && snap.PendingRoomRefinements && !forceRebuild && !obstacleRebuildDue && snap.Available;
-        if (!sameStation)
+        // Synchronous path for explicit forceRebuild (console 'npc_station_nav rebuild', diagnostics).
+        if (forceRebuild)
         {
-            snap.LiveMeasuredRooms.Clear();
-            snap.Rooms.Clear();
-            snap.RoomByName.Clear();
+            CancelPendingJob();
+            _pendingObstacleRebuildAt = 0f;
+            PendingDirtyRooms.Clear();
+            _pendingFullObstacleRebuild = false;
+
+            Snapshot snap = sameStation && _current != null ? _current : new Snapshot();
+            if (!sameStation)
+            {
+                snap.LiveMeasuredRooms.Clear();
+                snap.Rooms.Clear();
+                snap.RoomByName.Clear();
+            }
+
+            snap.Station = station;
+            snap.StationId = stationId;
+            snap.StationName = station.gameObject.name;
+            snap.LastWasCacheHit = false;
+            snap.PendingRoomRefinements = false;
+
+            Timer.Restart();
+            bool ok;
+            try
+            {
+                ok = Builder.Build(station, snap, isRefinement: false);
+            }
+            catch (Exception ex)
+            {
+                snap.Available = false;
+                snap.Status = "Generation error: " + ex.Message;
+                NpcLog.Core.LogError("[autonav] Generation failed for '" + snap.StationName + "': " + ex);
+                ok = false;
+            }
+            finally
+            {
+                Builder.ClearReferences();
+            }
+            Timer.Stop();
+
+            snap.LastBuildMs = Timer.Elapsed.TotalMilliseconds;
+            snap.Profile.TotalBuildMs = snap.LastBuildMs;
+            if (snap.Profile.WorstSliceMs <= 0) snap.Profile.WorstSliceMs = snap.LastBuildMs;
+            snap.RebuildCount++;
+            snap.GenerationRevision = ++_globalRevision;
+            _current = snap;
+
+            if (ok)
+            {
+                RefreshDynamicDoors(snap, NpcRegistry.ActingNpc as NpcAgent, force: true);
+                snap.Profile.DynamicDoorsMs = snap.LastDynamicMs;
+                if (NpcLog.Level >= 1)
+                {
+                    NpcLog.Core.LogInfo(
+                        $"[autonav] Built '{snap.StationName}' in {snap.LastBuildMs:0.0} ms: " +
+                        $"{snap.Nodes.Count} nodes ({snap.Reach.UsableCount} usable, {snap.Reach.DoorGatedCount} door-gated, " +
+                        $"{snap.Reach.UnreachableCount} unreachable), {snap.Links.Count} links, " +
+                        $"{snap.Reach.StructuralComponentCount} components, dock={snap.DockLinked}, " +
+                        $"ramps={snap.RampCount}, stairs={snap.StairCount}, bridges={snap.BridgeNodeCount}, pruned={snap.PrunedNodeCount}");
+                }
+            }
+            return snap;
         }
 
-        snap.Station = station;
-        snap.StationId = stationId;
-        snap.StationName = station.gameObject.name;
-        snap.LastWasCacheHit = false;
-        snap.PendingRoomRefinements = false;
+        // Non-blocking time-sliced path for gameplay (station load, docking, furniture move, F8->P).
+        bool jobMatches = _activeJob != null && _activeJob.Station == station;
+        if (!jobMatches)
+        {
+            HashSet<int>? dirty = null;
+            if (obstacleRebuildDue)
+            {
+                _pendingObstacleRebuildAt = 0f;
+                if (!_pendingFullObstacleRebuild && PendingDirtyRooms.Count > 0)
+                    dirty = new HashSet<int>(PendingDirtyRooms);
+                PendingDirtyRooms.Clear();
+                _pendingFullObstacleRebuild = false;
+            }
+            StartBuildJob(station, isRefinement: false, dirtyRooms: dirty);
+            StepPendingBuild(DefaultFrameBudgetMs);
+        }
 
+        if (_current != null && _current.Station == station && _current.Available)
+        {
+            _current.LastWasCacheHit = true;
+            RefreshDynamicDoors(_current, NpcRegistry.ActingNpc as NpcAgent, force: false);
+            return _current;
+        }
+
+        return new Snapshot
+        {
+            Station = station,
+            StationId = stationId,
+            StationName = station.gameObject.name,
+            Available = false,
+            InProgress = true,
+            Status = "Generating navigation..."
+        };
+    }
+
+    internal static Snapshot EnsureFreshShip(SpaceShip? ship, bool forceRebuild = false)
+    {
+        if (GameManager.Instance == null || !GameManager.Instance.SceneFullyLoaded ||
+            (SceneLoader.Instance != null && SceneLoader.Instance.initializationStage))
+        {
+            return EmptySnapshot("Scene still loading");
+        }
+        if (ship == null) return EmptySnapshot("No player ship active");
+
+        int layoutSig = NavGraph.ShipLayoutSignature();
+        if (!forceRebuild && _currentShip != null && _currentShip.Ship == ship &&
+            _currentShipLayoutSig == layoutSig && _currentShip.Available)
+        {
+            _currentShip.LastWasCacheHit = true;
+            RefreshDynamicDoors(_currentShip, NpcRegistry.ActingNpc as NpcAgent, force: false);
+            return _currentShip;
+        }
+
+        Snapshot snap = new()
+        {
+            Ship = ship,
+            IsShip = true,
+            StationName = "ship",
+            LastWasCacheHit = false
+        };
         Timer.Restart();
         bool ok;
         try
         {
-            ok = Builder.Build(station, snap, wasRefine);
+            ok = Builder.BuildShip(ship, snap);
         }
         catch (Exception ex)
         {
             snap.Available = false;
-            snap.Status = "Generation error: " + ex.Message;
-            NpcLog.Core.LogError("[autonav] Generation failed for '" + snap.StationName + "': " + ex);
+            snap.Status = "Ship generation error: " + ex.Message;
+            NpcLog.Core.LogError("[autonav] Ship generation failed: " + ex);
             ok = false;
         }
         finally
@@ -423,23 +592,16 @@ internal sealed partial class StationAutoNav
         Timer.Stop();
 
         snap.LastBuildMs = Timer.Elapsed.TotalMilliseconds;
-        snap.RebuildCount++;
-        if (wasRefine) snap.RoomRefineCount++;
+        snap.Profile.TotalBuildMs = snap.LastBuildMs;
+        snap.Profile.WorstSliceMs = snap.LastBuildMs;
+        snap.RebuildCount = (_currentShip?.RebuildCount ?? 0) + 1;
         snap.GenerationRevision = ++_globalRevision;
-        _current = snap;
-
+        _currentShip = snap;
+        _currentShipLayoutSig = layoutSig;
         if (ok)
         {
             RefreshDynamicDoors(snap, NpcRegistry.ActingNpc as NpcAgent, force: true);
-            if (NpcLog.Level >= 1)
-            {
-                NpcLog.Core.LogInfo(
-                    $"[autonav] {(wasRefine ? "Refined" : "Built")} '{snap.StationName}' in {snap.LastBuildMs:0.0} ms: " +
-                    $"{snap.Nodes.Count} nodes ({snap.Reach.UsableCount} usable, {snap.Reach.DoorGatedCount} door-gated, " +
-                    $"{snap.Reach.UnreachableCount} unreachable), {snap.Links.Count} links, " +
-                    $"{snap.Reach.StructuralComponentCount} components, dock={snap.DockLinked}, " +
-                    $"ramps={snap.RampCount}, stairs={snap.StairCount}, bridges={snap.BridgeNodeCount}, pruned={snap.PrunedNodeCount}");
-            }
+            snap.Profile.DynamicDoorsMs = snap.LastDynamicMs;
         }
         return snap;
     }
@@ -465,27 +627,48 @@ internal sealed partial class StationAutoNav
 
         double startTicks = Stopwatch.GetTimestamp();
 
-        // Evaluate each unique gate once for this acting NPC.
+        // Evaluate each unique gate once for this acting NPC and skip BFS when nothing changed.
+        bool anyGateChanged = force || !snap.DynamicInitialized;
         for (int i = 0; i < snap.Gates.Count; i++)
         {
             GateEntry entry = snap.Gates[i];
+            bool accessible;
+            string? reason;
             if (entry.Gate == null || !entry.Gate.gameObject.activeInHierarchy)
             {
-                entry.Accessible = false;
-                entry.BlockReason = "gate missing or inactive";
-                continue;
+                accessible = false;
+                reason = "gate missing or inactive";
             }
-            string? reason = entry.Gate.Data == null
-                ? "gate data missing"
-                : NpcDoors.RoutingBlockReason(entry.Gate);
-            entry.Accessible = reason == null;
-            entry.BlockReason = reason;
+            else
+            {
+                reason = entry.Gate.Data == null
+                    ? "gate data missing"
+                    : NpcDoors.RoutingBlockReason(entry.Gate);
+                accessible = reason == null;
+            }
+            if (entry.Accessible != accessible || !string.Equals(entry.BlockReason, reason, StringComparison.Ordinal))
+            {
+                entry.Accessible = accessible;
+                entry.BlockReason = reason;
+                anyGateChanged = true;
+            }
         }
 
-        Dictionary<Gate, GateEntry> gateMap = [];
-        for (int i = 0; i < snap.Gates.Count; i++)
+        if (!anyGateChanged)
         {
-            if (snap.Gates[i].Gate != null) gateMap[snap.Gates[i].Gate] = snap.Gates[i];
+            snap.LastDynamicMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
+            return;
+        }
+        snap.DynamicInitialized = true;
+
+        Dictionary<Gate, GateEntry> gateMap = snap.GateMap;
+        if (gateMap.Count != snap.Gates.Count)
+        {
+            gateMap.Clear();
+            for (int i = 0; i < snap.Gates.Count; i++)
+            {
+                if (snap.Gates[i].Gate != null) gateMap[snap.Gates[i].Gate] = snap.Gates[i];
+            }
         }
 
         int doorLinks = 0;
@@ -563,7 +746,7 @@ internal sealed partial class StationAutoNav
         snap.StructuralNodeIndices.Clear();
         snap.UsableNodeIndices.Clear();
         snap.OutdoorUsableNodeIndices.Clear();
-        snap.UsableByRoom.Clear();
+        foreach (List<int> list in snap.UsableByRoom.Values) list.Clear();
         for (int i = 0; i < snap.Rooms.Count; i++) snap.Rooms[i].ReachableFromDock = false;
 
         for (int i = 0; i < snap.Nodes.Count; i++)

@@ -148,41 +148,43 @@ docking corridor a frame spike.
 ### Map Builder navigation preview
 
 `StationAutoNav` (`Navigation/StationAutoNav.cs`, `StationAutoNav.Generate.cs`,
-`StationAutoNav.InactiveColliders.cs`) and `StationNavLayout` (`Navigation/StationNavLayout.cs`)
-build one cached, station-local navigation snapshot for the docked Map Builder campaign station.
-The **F8 → P** preview and opt-in generated routing read the exact same snapshot, so what is drawn
-always matches what an NPC can walk.
+`StationAutoNav.Discover.cs`, `StationAutoNav.TimeSlice.cs`, `StationAutoNav.InactiveColliders.cs`,
+`StationAutoNav.Links.cs`) and `StationNavLayout` (`Navigation/StationNavLayout.cs`)
+build one cached, local-space navigation snapshot for any docked station (stock or Map Builder)
+or for the player ship when undocked. The **F8 → P** preview and opt-in generated routing read the
+exact same snapshot, so what is drawn always matches what an NPC can walk.
 
-Dock at a Map Builder campaign station, open the node editor with **F8** and press **P** to toggle
-the preview. Press **I** (`EditorInspectKey`) to toggle inspection of unreachable nodes and rejected
-crossings (the panel prints the nearest rejection reason within 3 m). Press **P** again to hide the
-overlay; closing the editor resets the toggle. Preview starts off, requires Map Builder API 1.1,
-and leaves authored graphs and player forks untouched. Use `npc_station_nav
-[status|rebuild|inspect|rooms|components|rejected]` from the console to inspect or force a rebuild
-without keeping the editor open.
+Dock at any station (or stand aboard the player ship), open the node editor with **F8** and press
+**P** to toggle the preview. Press **I** (`EditorInspectKey`) to toggle inspection of unreachable
+nodes and rejected crossings (the panel prints the nearest rejection reason within 3 m). Press
+**P** again to hide the overlay; closing the editor resets the toggle. Preview starts off, works
+with or without Map Builder installed, and leaves authored graphs and player forks untouched. Use
+`npc_station_nav [status|rebuild|inspect|rooms|components|rejected]` from the console to inspect
+or force a rebuild without keeping the editor open.
 
-Violet crosses and lines mark usable nodes and links. Amber marks door-gated nodes and links
-behind currently closed/locked doors. Teal/cyan crosses and lines mark ramps; magenta marks stair
-flights; light green marks dock entries. Cyan links cross passable doors and red links failed door
-access or clearance checks. Lime draws the nearest active NPC's current route. In inspect mode, dark
-red marks unreachable nodes and rejected crossings.
+Violet crosses and lines mark reachable indoor nodes and links (including rooms behind closed
+doors). Teal/cyan crosses and lines mark ramps; magenta marks stair flights; light green marks
+dock entries; sea-green marks outdoor/exterior nodes and links. Cyan links cross passable doors
+and red links failed door access or clearance checks. Lime draws the nearest active NPC's current
+route. In inspect mode, dark red marks unreachable nodes and rejected crossings.
 
 #### Generation and room streaming
 
-1. **Tile centres.** A clear centre stays in place even when its clearance is tight. Blocked
-   centres try cardinal and diagonal offsets inside the tile. Floor samples directly beneath low
-   `BlockStairs` flights (within standing headroom) are excluded so cramped under-stair dead-end
-   pockets are not sampled. After initial linking, any isolated interior flat tile node tries
-   alternate offsets in its tile to recover reachable corners around furniture. Modules use a
-   stable ID order.
+1. **Tile centres and standing headroom.** A clear centre stays in place even when its clearance is
+   tight. Blocked centres try cardinal and diagonal offsets inside the tile. Floor samples beneath
+   low `BlockStairs` flights or low horizontal structural slabs/mid-landings (below 1.75 m standing
+   headroom) are excluded so cramped under-stair pockets are not sampled. After initial linking, any
+   isolated interior flat tile node tries alternate offsets in its tile to recover reachable corners
+   around furniture. Modules and discovered scene geometry use a stable deterministic order.
 2. **Explicit approaches.** Ramps try the adjacent on-grid landing first, then nearer and lateral
    fallbacks. Each linked interior door has a pair of threshold approaches. Neighboring tiles
    connect to the approach on their side, and the crossing between the two approaches carries the
    gate permission.
-3. **Room streaming.** The clearance probe checks temporary copies of solid box, sphere, capsule
-   and mesh colliders under `ContentParent`. It uses the same shapes when rooms are loaded or
-   culled, so room streaming updates live status in place without triggering runtime geometry
-   rebuilds ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
+3. **Room streaming.** The clearance probe evaluates box, sphere, and capsule colliders under
+   `ContentParent` analytically and creates temporary probe copies only for inactive `MeshCollider`s.
+   It uses the same shapes when rooms are loaded or culled, so room streaming updates live status in
+   place without triggering runtime geometry rebuilds
+   ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
 4. **Cardinal-first links.** The generator connects neighbors along the station's X and Z axes
    first (including uphill, downhill, and lateral ramp links), then applies a narrow off-axis
    ramp-to-landing fallback only when a ramp tile has no cardinal link on its uphill or downhill
@@ -220,20 +222,25 @@ red marks unreachable nodes and rejected crossings.
 
 `StationAutoNav.EnsureFresh` waits until `GameManager.Instance.SceneFullyLoaded` is true before
 building or caching a snapshot, preventing mid-load cache corruption when saving/reloading with the
-preview open. The snapshot caches until invalidated by station change, placement change, save load
-(`SceneLoader.LoadGame` / `LoadScene`), undock (`Docker.Undock`), scene reset, feature disable,
-explicit `NavGraph.InvalidateGeneratedStation`, or a debounced rebuild when furniture or crates
-(`Furniture.Move`/`Destroy`, `Grabbable.Grab`/`Release`/`Carry`/`Uncarry`/`Destroy`) move or are
-removed inside the docked station's bounds. Between rebuilds, `RefreshDynamicDoors` updates door
-access states in place without re-sampling geometry.
+preview open. Gameplay builds run time-sliced across frames (2.5 ms budget per frame, double-buffered
+so active routing keeps using the previous snapshot until the new one commits). The snapshot caches
+until invalidated by station change, placement change, save load (`SceneLoader.LoadGame` /
+`LoadScene`), undock (`Docker.Undock`), scene reset, feature disable, explicit
+`NavGraph.InvalidateGeneratedStation`, or a debounced room-scoped rebuild when furniture
+(`Furniture.Move`/`Destroy`) moves or is removed inside the docked station's bounds. Picking up or
+dropping `Grabbable` items never triggers a rebuild. Between rebuilds, `RefreshDynamicDoors`
+evaluates gate states in place and skips reachability BFS with zero allocations whenever no gate
+changed accessibility.
 
 #### Opt-in generated routing
 
 Agents opt in individually via `NpcAgentSettings.UseGeneratedStationNavigation` (default `false`).
-When enabled on a docked Map Builder campaign station, `NavGraph.GeneratedStation.cs` serves the
+When enabled on any docked station (stock or Map Builder), `NavGraph.GeneratedStation.cs` serves the
 snapshot with negative temporary node IDs and bridges the ship airlock chamber to the station's
-verified dock entries. The generated snapshot uses the player's controller dimensions. An agent
-whose controller exceeds those clearance, step or slope limits falls back to authored routing.
+verified dock entries. The generated snapshot resolves its walker envelope from standing defaults,
+the player's controller, and all registered NPC controllers so crouching or seated players never
+shrink the envelope below standing NPCs. An agent whose controller still exceeds those clearance,
+step or slope limits falls back to authored routing with the exact mismatched dimension reported.
 Authored nodes, manual links, forked owners, and
 `nodegraph.json` are never mutated, replaced, or unforked. Disabling the flag immediately reverts
 routing to the original graph. `NpcAgent.NavigationSource` reports the active source or why

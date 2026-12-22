@@ -1,27 +1,55 @@
 using System.Collections.Generic;
+using NPC.Core.World;
 using UnityEngine;
 
 namespace NPC.Core.Navigation;
 
 internal sealed partial class StationAutoNav
 {
-    // Physics overlaps omit disabled room content. Index the same shapes in both streaming states
-    // and test them at their explicit poses without activating rooms.
+    // Physics overlaps omit disabled room content. Active rooms are queried natively by PhysX;
+    // inactive rooms are indexed here with analytical primitive tests (Box/Sphere/Capsule) and
+    // probe copies only for inactive MeshColliders.
     private sealed class RoomColliderIndex
     {
         private const float CellSize = 2f;
-        private readonly record struct Shape(Collider Probe, Collider Source, Vector3 Min, Vector3 Max);
+
+        private enum ShapeKind : byte
+        {
+            Box,
+            Sphere,
+            Capsule,
+            Mesh
+        }
+
+        private readonly record struct Shape(
+            ShapeKind Kind,
+            Collider? Probe,
+            Collider Source,
+            Vector3 Min,
+            Vector3 Max,
+            Vector3 WorldCenter,
+            Quaternion InvRotation,
+            Vector3 HalfExtents,
+            Vector3 CapA,
+            Vector3 CapB,
+            float Radius,
+            bool IsCrate,
+            bool IsAirlockGate);
+
         private readonly Dictionary<Vector2Int, List<Shape>> buckets = [];
         private readonly HashSet<Collider> indexed = [];
         private GameObject? probes;
         private CapsuleCollider? capsule;
 
+        internal int IndexedCount => indexed.Count;
+        internal int CopiedMeshCount { get; private set; }
         internal bool Contains(Collider collider) => indexed.Contains(collider);
 
         internal void Clear()
         {
             buckets.Clear();
             indexed.Clear();
+            CopiedMeshCount = 0;
             if (probes != null)
             {
                 probes.SetActive(false);
@@ -33,9 +61,11 @@ internal sealed partial class StationAutoNav
 
         internal void Build(List<RoomStatus> rooms, Transform station, int probeLayers)
         {
-            foreach (RoomStatus status in rooms)
+            for (int ri = 0; ri < rooms.Count; ri++)
             {
+                RoomStatus status = rooms[ri];
                 if (status.Room == null || status.Room.ContentParent == null) continue;
+
                 Transform content = status.Room.ContentParent;
                 foreach (Collider col in content.GetComponentsInChildren<Collider>(true))
                 {
@@ -49,14 +79,20 @@ internal sealed partial class StationAutoNav
 
                     Transform pose = col.transform;
                     Vector3 scale = pose.lossyScale;
+                    Vector3 absScale = Abs(scale);
                     // Broad-phase bounds must enclose the physics shapes after Unity's scale rules.
                     Matrix4x4 toStation = station.worldToLocalMatrix * Matrix4x4.TRS(pose.position, pose.rotation, Vector3.one);
                     Vector3 center = toStation.MultiplyPoint3x4(Vector3.Scale(bounds.center, scale));
-                    Vector3 half = ScaledExtents(col, bounds.extents, Abs(scale));
+                    Vector3 half = ScaledExtents(col, bounds.extents, absScale);
                     Vector3 extents = Abs(toStation.MultiplyVector(Vector3.right * half.x)) +
                                       Abs(toStation.MultiplyVector(Vector3.up * half.y)) +
                                       Abs(toStation.MultiplyVector(Vector3.forward * half.z));
-                    Shape shape = new(CopyShape(col), col, center - extents, center + extents);
+
+                    bool isCrate = IsMovableCrate(col);
+                    Gate? parentGate = col.GetComponentInParent<Gate>();
+                    bool isAirlockGate = parentGate != null && NpcDoors.IsAirlockGate(parentGate);
+
+                    Shape shape = CreateShape(col, pose, scale, absScale, center - extents, center + extents, isCrate, isAirlockGate);
                     Vector2Int low = Cell(shape.Min);
                     Vector2Int high = Cell(shape.Max);
                     for (int x = low.x; x <= high.x; x++)
@@ -75,53 +111,82 @@ internal sealed partial class StationAutoNav
                 }
             }
 
-            if (probes != null)
+            if (probes != null || indexed.Count > 0)
             {
+                if (probes == null)
+                {
+                    probes = new GameObject("NPC.Core station clearance probes") { hideFlags = HideFlags.HideAndDontSave, layer = 2 };
+                    probes.transform.position = new Vector3(0f, -10000f, 0f);
+                }
                 capsule = probes.AddComponent<CapsuleCollider>();
                 capsule.isTrigger = true;
             }
         }
 
-        private Collider CopyShape(Collider source)
+        private Shape CreateShape(Collider source, Transform pose, Vector3 scale, Vector3 absScale,
+            Vector3 min, Vector3 max, bool isCrate, bool isAirlockGate)
         {
-            // Disabled campaign colliders have no usable shape for ComputePenetration.
-            // Keep the copies outside the play area and query them at the authored poses.
+            Vector3 worldPos = pose.position;
+            Quaternion worldRot = pose.rotation;
+            switch (source)
+            {
+                case BoxCollider box:
+                {
+                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(box.center, scale);
+                    Vector3 half = Vector3.Scale(box.size * 0.5f, absScale);
+                    return new Shape(ShapeKind.Box, null, source, min, max, worldCenter,
+                        Quaternion.Inverse(worldRot), half, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
+                }
+                case SphereCollider sphere:
+                {
+                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(sphere.center, scale);
+                    float r = sphere.radius * Mathf.Max(absScale.x, Mathf.Max(absScale.y, absScale.z));
+                    return new Shape(ShapeKind.Sphere, null, source, min, max, worldCenter,
+                        Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, r, isCrate, isAirlockGate);
+                }
+                case CapsuleCollider cap:
+                {
+                    Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(cap.center, scale);
+                    int axis = cap.direction;
+                    float rScale = Mathf.Max(absScale[(axis + 1) % 3], absScale[(axis + 2) % 3]);
+                    float r = cap.radius * rScale;
+                    float h = Mathf.Max(cap.height * absScale[axis], 2f * r);
+                    float halfSeg = Mathf.Max(0f, h * 0.5f - r);
+                    Vector3 localAxis = axis == 0 ? Vector3.right : (axis == 1 ? Vector3.up : Vector3.forward);
+                    Vector3 worldAxis = worldRot * localAxis;
+                    return new Shape(ShapeKind.Capsule, null, source, min, max, worldCenter,
+                        Quaternion.identity, Vector3.zero, worldCenter - worldAxis * halfSeg,
+                        worldCenter + worldAxis * halfSeg, r, isCrate, isAirlockGate);
+                }
+                case MeshCollider mesh:
+                {
+                    // Active MeshColliders already have a live PhysX shape for ComputePenetration;
+                    // only clone inactive ones in culled rooms.
+                    Collider probe = mesh.gameObject.activeInHierarchy ? mesh : CopyMeshShape(mesh, scale);
+                    return new Shape(ShapeKind.Mesh, probe, source, min, max, worldPos,
+                        Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
+                }
+                default:
+                    throw new System.InvalidOperationException("Unsupported room collision shape");
+            }
+        }
+
+        private Collider CopyMeshShape(MeshCollider mesh, Vector3 lossyScale)
+        {
             if (probes == null)
             {
                 probes = new GameObject("NPC.Core station clearance probes") { hideFlags = HideFlags.HideAndDontSave, layer = 2 };
                 probes.transform.position = new Vector3(0f, -10000f, 0f);
             }
-            GameObject copy = new("Room shape") { hideFlags = HideFlags.HideAndDontSave, layer = 2 };
+            GameObject copy = new("Room mesh") { hideFlags = HideFlags.HideAndDontSave, layer = 2 };
             copy.transform.SetParent(probes.transform, worldPositionStays: false);
-            copy.transform.localScale = source.transform.lossyScale;
-            switch (source)
-            {
-                case BoxCollider box:
-                    BoxCollider boxCopy = copy.AddComponent<BoxCollider>();
-                    boxCopy.center = box.center;
-                    boxCopy.size = box.size;
-                    return boxCopy;
-                case SphereCollider sphere:
-                    SphereCollider sphereCopy = copy.AddComponent<SphereCollider>();
-                    sphereCopy.center = sphere.center;
-                    sphereCopy.radius = sphere.radius;
-                    return sphereCopy;
-                case CapsuleCollider cap:
-                    CapsuleCollider capCopy = copy.AddComponent<CapsuleCollider>();
-                    capCopy.direction = cap.direction;
-                    capCopy.center = cap.center;
-                    capCopy.radius = cap.radius;
-                    capCopy.height = cap.height;
-                    return capCopy;
-                case MeshCollider mesh:
-                    MeshCollider meshCopy = copy.AddComponent<MeshCollider>();
-                    meshCopy.cookingOptions = mesh.cookingOptions;
-                    meshCopy.convex = mesh.convex;
-                    meshCopy.sharedMesh = mesh.sharedMesh;
-                    return meshCopy;
-                default:
-                    throw new System.InvalidOperationException("Unsupported room collision shape");
-            }
+            copy.transform.localScale = lossyScale;
+            MeshCollider meshCopy = copy.AddComponent<MeshCollider>();
+            meshCopy.cookingOptions = mesh.cookingOptions;
+            meshCopy.convex = mesh.convex;
+            meshCopy.sharedMesh = mesh.sharedMesh;
+            CopiedMeshCount++;
+            return meshCopy;
         }
 
         private static bool IsActiveUnderContent(Transform t, Transform content)
@@ -164,8 +229,8 @@ internal sealed partial class StationAutoNav
             Vector3 extents = Vector3.Scale(half, scale);
             if (col is SphereCollider)
                 return Vector3.one * Mathf.Max(extents.x, Mathf.Max(extents.y, extents.z));
-            if (col is not CapsuleCollider capsule) return extents;
-            int axis = capsule.direction;
+            if (col is not CapsuleCollider cap) return extents;
+            int axis = cap.direction;
             float radius = Mathf.Max(extents[(axis + 1) % 3], extents[(axis + 2) % 3]);
             Vector3 result = Vector3.one * radius;
             result[axis] = Mathf.Max(extents[axis], radius);
@@ -177,36 +242,155 @@ internal sealed partial class StationAutoNav
         internal bool IntersectsCapsule(Vector3 bottom, Vector3 top, Vector3 localFeet, float radius, Gate? gate,
             bool ignoreCrates = false, bool ignoreAirlockGates = false)
         {
-            if (capsule == null) return false;
+            if (buckets.Count == 0) return false;
             Vector3 min = localFeet - new Vector3(radius, 0f, radius);
             Vector3 max = localFeet + new Vector3(radius, 0f, radius);
             Vector2Int low = Cell(min);
             Vector2Int high = Cell(max);
-            capsule.radius = radius;
-            capsule.height = top.y - bottom.y + 2f * radius;
-            Vector3 center = (bottom + top) * 0.5f;
+            bool capsuleConfigured = false;
+            Vector3 center = Vector3.zero;
+
             for (int x = low.x; x <= high.x; x++)
             {
                 for (int z = low.y; z <= high.y; z++)
                 {
                     if (!buckets.TryGetValue(new Vector2Int(x, z), out List<Shape>? bucket)) continue;
-                    foreach (Shape shape in bucket)
+                    for (int si = 0; si < bucket.Count; si++)
                     {
+                        Shape shape = bucket[si];
                         if (shape.Max.x < min.x || shape.Min.x > max.x || shape.Max.z < min.z || shape.Min.z > max.z) continue;
+                        if (ignoreCrates && shape.IsCrate) continue;
+                        if (ignoreAirlockGates && shape.IsAirlockGate) continue;
                         Collider col = shape.Source;
                         if (col == null || (gate != null && col.transform.IsChildOf(gate.transform))) continue;
-                        if (ignoreCrates && IsMovableCrate(col)) continue;
-                        if (ignoreAirlockGates)
+
+                        switch (shape.Kind)
                         {
-                            Gate? parentGate = col.GetComponentInParent<Gate>();
-                            if (parentGate != null && NPC.Core.World.NpcDoors.IsAirlockGate(parentGate)) continue;
+                            case ShapeKind.Box:
+                                if (CapsuleIntersectsObb(bottom, top, radius, shape.WorldCenter, shape.InvRotation, shape.HalfExtents))
+                                    return true;
+                                break;
+                            case ShapeKind.Sphere:
+                                if (PointSegmentDistSqr(shape.WorldCenter, bottom, top) <= (radius + shape.Radius) * (radius + shape.Radius))
+                                    return true;
+                                break;
+                            case ShapeKind.Capsule:
+                                if (SegmentSegmentDistSqr(bottom, top, shape.CapA, shape.CapB) <= (radius + shape.Radius) * (radius + shape.Radius))
+                                    return true;
+                                break;
+                            case ShapeKind.Mesh:
+                                if (capsule != null && shape.Probe != null)
+                                {
+                                    if (!capsuleConfigured)
+                                    {
+                                        capsule.radius = radius;
+                                        capsule.height = top.y - bottom.y + 2f * radius;
+                                        center = (bottom + top) * 0.5f;
+                                        capsuleConfigured = true;
+                                    }
+                                    if (Physics.ComputePenetration(capsule, center, Quaternion.identity, shape.Probe,
+                                        col.transform.position, col.transform.rotation, out _, out _))
+                                    {
+                                        return true;
+                                    }
+                                }
+                                break;
                         }
-                        if (Physics.ComputePenetration(capsule, center, Quaternion.identity, shape.Probe,
-                            col.transform.position, col.transform.rotation, out _, out _)) return true;
                     }
                 }
             }
             return false;
+        }
+
+        private static bool CapsuleIntersectsObb(Vector3 bottom, Vector3 top, float radius,
+            Vector3 boxCenter, Quaternion invBoxRot, Vector3 half)
+        {
+            Vector3 p0 = invBoxRot * (bottom - boxCenter);
+            Vector3 p1 = invBoxRot * (top - boxCenter);
+            Vector3 exp = new(half.x + radius, half.y + radius, half.z + radius);
+
+            // Fast slab test against expanded AABB.
+            float tMin = 0f, tMax = 1f;
+            Vector3 d = p1 - p0;
+            if (!ClipAxis(p0.x, d.x, -exp.x, exp.x, ref tMin, ref tMax)) return false;
+            if (!ClipAxis(p0.y, d.y, -exp.y, exp.y, ref tMin, ref tMax)) return false;
+            if (!ClipAxis(p0.z, d.z, -exp.z, exp.z, ref tMin, ref tMax)) return false;
+
+            float rSqr = radius * radius;
+            if (PointAabbDistSqr(p0 + d * tMin, half) <= rSqr) return true;
+            if (PointAabbDistSqr(p0 + d * tMax, half) <= rSqr) return true;
+
+            // Golden-section search on convex squared distance along clipped segment [tMin, tMax].
+            float lo = tMin, hi = tMax;
+            for (int iter = 0; iter < 5; iter++)
+            {
+                float m1 = lo + (hi - lo) * 0.381966f;
+                float m2 = lo + (hi - lo) * 0.618034f;
+                float f1 = PointAabbDistSqr(p0 + d * m1, half);
+                if (f1 <= rSqr) return true;
+                float f2 = PointAabbDistSqr(p0 + d * m2, half);
+                if (f2 <= rSqr) return true;
+                if (f1 < f2) hi = m2;
+                else lo = m1;
+            }
+            return PointAabbDistSqr(p0 + d * ((lo + hi) * 0.5f), half) <= rSqr;
+        }
+
+        private static bool ClipAxis(float p, float d, float min, float max, ref float tMin, ref float tMax)
+        {
+            if (Mathf.Abs(d) < 1e-7f) return p >= min && p <= max;
+            float inv = 1f / d;
+            float t1 = (min - p) * inv;
+            float t2 = (max - p) * inv;
+            if (t1 > t2) (t1, t2) = (t2, t1);
+            if (t1 > tMin) tMin = t1;
+            if (t2 < tMax) tMax = t2;
+            return tMin <= tMax;
+        }
+
+        private static float PointAabbDistSqr(Vector3 p, Vector3 half)
+        {
+            float dx = Mathf.Max(0f, Mathf.Abs(p.x) - half.x);
+            float dy = Mathf.Max(0f, Mathf.Abs(p.y) - half.y);
+            float dz = Mathf.Max(0f, Mathf.Abs(p.z) - half.z);
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        private static float PointSegmentDistSqr(Vector3 p, Vector3 a, Vector3 b)
+        {
+            Vector3 ab = b - a;
+            float lenSqr = ab.sqrMagnitude;
+            if (lenSqr < 1e-8f) return (p - a).sqrMagnitude;
+            float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / lenSqr);
+            return (p - (a + ab * t)).sqrMagnitude;
+        }
+
+        private static float SegmentSegmentDistSqr(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2)
+        {
+            Vector3 d1 = q1 - p1;
+            Vector3 d2 = q2 - p2;
+            Vector3 r = p1 - p2;
+            float a = Vector3.Dot(d1, d1);
+            float e = Vector3.Dot(d2, d2);
+            float f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= 1e-8f && e <= 1e-8f) return r.sqrMagnitude;
+            if (a <= 1e-8f) { s = 0f; t = Mathf.Clamp01(f / e); }
+            else
+            {
+                float c = Vector3.Dot(d1, r);
+                if (e <= 1e-8f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                else
+                {
+                    float b = Vector3.Dot(d1, d2);
+                    float denom = a * e - b * b;
+                    s = denom > 1e-8f ? Mathf.Clamp01((b * f - c * e) / denom) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                    else if (t > 1f) { t = 1f; s = Mathf.Clamp01((b - c) / a); }
+                }
+            }
+            return (p1 + d1 * s - (p2 + d2 * t)).sqrMagnitude;
         }
 
         internal static bool IsMovableCrate(Collider col) =>

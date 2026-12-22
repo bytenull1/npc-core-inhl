@@ -865,7 +865,7 @@ internal static class Patches
         }
     }
 
-    [HarmonyPatch, Description("automatic station navigation invalidation when furniture or crates move")]
+    [HarmonyPatch, Description("automatic station navigation invalidation when furniture moves")]
     internal static class StationObstacles
     {
         [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
@@ -900,37 +900,11 @@ internal static class Patches
             }
         }
 
-        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Grab))]
-        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Release))]
-        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Carry))]
-        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Uncarry))]
-        [HarmonyPatch(typeof(Grabbable), nameof(Grabbable.Destroy))]
-        [HarmonyPostfix]
-        public static void Grabbable_Changed_Postfix(Grabbable __instance, bool __runOriginal)
-        {
-            if (!__runOriginal) return;
-
-            try
-            {
-                NotifyGrabbable(__instance);
-            }
-            catch (Exception ex)
-            {
-                Failed(ex);
-            }
-        }
-
         private static void NotifyFurniture(Furniture furniture, Vector3? destination)
         {
             if (furniture == null) return;
             StationAutoNav.NotifyObstacleChanged(furniture.transform.position, furniture.gameObject);
             if (destination.HasValue) StationAutoNav.NotifyObstacleChanged(destination.Value, furniture.gameObject);
-        }
-
-        private static void NotifyGrabbable(Grabbable item)
-        {
-            if (item == null) return;
-            StationAutoNav.NotifyObstacleChanged(item.transform.position, item.gameObject);
         }
     }
 }

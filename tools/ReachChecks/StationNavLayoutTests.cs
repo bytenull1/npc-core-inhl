@@ -203,16 +203,73 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_IgnoresAirlockLinks()
+    public void ClassifyReachability_ModelsAirlockChambersAndOutdoorIsolation()
     {
+        // 0: indoor dock -> 1: airlock1 chamber -> 2: exterior1 -> 3: exterior2 -> 4: airlock2 chamber -> 5: refinery
         List<List<ReachEdge>> adj =
         [
-            [new ReachEdge(1, 1f, true, true, true)],
-            [new ReachEdge(0, 1f, true, true, true)]
+            [new ReachEdge(1, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true)],
+            [
+                new ReachEdge(0, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true),
+                new ReachEdge(2, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true)
+            ],
+            [
+                new ReachEdge(1, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true),
+                new ReachEdge(3, 1f, IsDoor: false, DoorAccessible: true, IsAirlock: false)
+            ],
+            [
+                new ReachEdge(2, 1f, IsDoor: false, DoorAccessible: true, IsAirlock: false),
+                new ReachEdge(4, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true)
+            ],
+            [
+                new ReachEdge(3, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true),
+                new ReachEdge(5, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true)
+            ],
+            [new ReachEdge(4, 1f, IsDoor: true, DoorAccessible: false, IsAirlock: true)]
         ];
-        ReachResult res = ClassifyReachability(2, adj, [0]);
+        bool[] isOutdoor = [false, false, true, true, false, false];
+
+        // With all airlock doors shut: dock is Usable, chambers & refinery are DoorGated, exterior is OutdoorUsable.
+        ReachResult res = ClassifyReachability(6, adj, [0], outdoorEntries: [2, 3], isOutdoor: isOutdoor);
         Assert.Equal(ReachState.Usable, res.States[0]);
-        Assert.Equal(ReachState.Unreachable, res.States[1]);
+        Assert.Equal(ReachState.DoorGated, res.States[1]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[2]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[3]);
+        Assert.Equal(ReachState.DoorGated, res.States[4]);
+        Assert.Equal(ReachState.DoorGated, res.States[5]);
+
+        // Opening InnerDoor (0<->1) promotes chamber 1 to Usable; even if OuterDoor (1<->2) opens,
+        // outdoor nodes never leak into indoor Usable.
+        adj[0][0] = new ReachEdge(1, 1f, IsDoor: true, DoorAccessible: true, IsAirlock: true);
+        adj[1][0] = new ReachEdge(0, 1f, IsDoor: true, DoorAccessible: true, IsAirlock: true);
+        adj[1][1] = new ReachEdge(2, 1f, IsDoor: true, DoorAccessible: true, IsAirlock: true);
+        adj[2][0] = new ReachEdge(1, 1f, IsDoor: true, DoorAccessible: true, IsAirlock: true);
+        ClassifyReachability(6, adj, [0], res, outdoorEntries: [2, 3], isOutdoor: isOutdoor);
+        Assert.Equal(ReachState.Usable, res.States[0]);
+        Assert.Equal(ReachState.Usable, res.States[1]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[2]);
+        Assert.Equal(ReachState.OutdoorUsable, res.States[3]);
+        Assert.Equal(ReachState.DoorGated, res.States[4]);
+        Assert.Equal(ReachState.DoorGated, res.States[5]);
+    }
+
+    [Fact]
+    public void TryRampSide_DistinguishesUphillDownhillAndLateral()
+    {
+        // Ramp sloping down toward +X.
+        Vector3 normal = new Vector3(0.5f, 0.866f, 0f).normalized;
+        Vector3 center = Vector3.zero;
+
+        Assert.True(TryRampSide(center, normal, new Vector3(1.25f, -0.31f, 0f), out bool down));
+        Assert.True(down);
+
+        Assert.True(TryRampSide(center, normal, new Vector3(-1.25f, 0.31f, 0.30f), out bool up));
+        Assert.False(up);
+
+        // Lateral ramp neighbor along Z is neither uphill nor downhill.
+        Assert.False(TryRampSide(center, normal, new Vector3(0f, 0f, 1.25f), out _));
+        // Flat floor has no downhill axis.
+        Assert.False(TryRampSide(center, Vector3.up, new Vector3(1.25f, 0f, 0f), out _));
     }
 
     [Fact]

@@ -40,6 +40,7 @@ internal sealed partial class StationAutoNav
         public ClearanceRank Clearance;
         public bool Pinned;
         public bool IsOutdoor;
+        public bool IsTerrain;
         public NavGraph.Node GraphNode = null!; // set when snapshot is finalized
     }
 
@@ -123,7 +124,6 @@ internal sealed partial class StationAutoNav
         public readonly List<GateEntry> Gates = [];
         public readonly List<int> DockEntries = [];
         public readonly List<int> OutdoorEntries = [];
-        public readonly List<(Gate Gate, Vector3 LocalMid)> RejectedDoorMidpoints = [];
         public readonly List<RejectedCrossing> Rejected = [];
         public readonly List<RoomStatus> Rooms = [];
         public readonly HashSet<EntityId> PendingRooms = [];
@@ -134,7 +134,7 @@ internal sealed partial class StationAutoNav
         public readonly Dictionary<int, List<int>> UsableByRoom = [];
         public readonly Dictionary<string, RoomStatus> RoomByName = new(StringComparer.Ordinal);
         public ReachResult Reach = new();
-        public float LastRejectedDoorProbeAt = -999f;
+        public bool[] IsOutdoorScratch = [];
 
         public bool FitsWalker(CharacterController? controller) =>
             controller != null && controller.radius <= WalkerRadius + 0.001f &&
@@ -150,7 +150,6 @@ internal sealed partial class StationAutoNav
             Gates.Clear();
             DockEntries.Clear();
             OutdoorEntries.Clear();
-            RejectedDoorMidpoints.Clear();
             Rejected.Clear();
             StructuralNodeIndices.Clear();
             UsableNodeIndices.Clear();
@@ -209,18 +208,15 @@ internal sealed partial class StationAutoNav
         EntityId id = room.GetEntityId();
         if (snap.LiveMeasuredRooms.Contains(id)) return;
 
+        // RoomColliderIndex already indexes inactive room content identically to live content
+        // (cold == all), so mark the room live without triggering a runtime geometry rebuild.
         for (int i = 0; i < snap.Rooms.Count; i++)
         {
             RoomStatus status = snap.Rooms[i];
-            if (status.Room != room || !status.Provisional) continue;
-            if (snap.PendingRooms.Add(id))
-            {
-                snap.PendingRoomRefinements = true;
-                if (NpcLog.Level >= 2)
-                {
-                    NpcLog.Core.LogInfo($"[autonav] Queued live refinement for room '{status.Name}' at '{snap.StationName}'");
-                }
-            }
+            if (status.Room != room) continue;
+            status.LiveMeasured = true;
+            status.Provisional = false;
+            snap.LiveMeasuredRooms.Add(id);
             return;
         }
     }
@@ -420,12 +416,6 @@ internal sealed partial class StationAutoNav
                 entry.BlockReason = "gate missing or inactive";
                 continue;
             }
-            if (entry.IsAirlock)
-            {
-                entry.Accessible = false;
-                entry.BlockReason = "airlock gate";
-                continue;
-            }
             string? reason = entry.Gate.Data == null
                 ? "gate data missing"
                 : NpcDoors.RoutingBlockReason(entry.Gate);
@@ -503,7 +493,13 @@ internal sealed partial class StationAutoNav
             }
         }
 
-        ClassifyReachability(snap.Nodes.Count, snap.Adjacency, snap.DockEntries, snap.Reach, snap.OutdoorEntries);
+        if (snap.IsOutdoorScratch.Length != snap.Nodes.Count)
+            snap.IsOutdoorScratch = new bool[snap.Nodes.Count];
+        for (int i = 0; i < snap.Nodes.Count; i++)
+            snap.IsOutdoorScratch[i] = snap.Nodes[i].IsOutdoor;
+
+        ClassifyReachability(snap.Nodes.Count, snap.Adjacency, snap.DockEntries, snap.Reach,
+            snap.OutdoorEntries, snap.IsOutdoorScratch);
 
         snap.StructuralNodeIndices.Clear();
         snap.UsableNodeIndices.Clear();
@@ -541,55 +537,7 @@ internal sealed partial class StationAutoNav
             }
         }
 
-        CheckRejectedDoorRecovery(snap);
         snap.LastDynamicMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
-    }
-
-    private static readonly Collider[] DoorRecoveryHits = new Collider[16];
-
-    // If a linked interior doorway was blocked by movable/breakable obstacles during Build
-    // (e.g. FuelStation crates), queue a refinement once the doorway midpoint clears.
-    private static void CheckRejectedDoorRecovery(Snapshot snap)
-    {
-        if (snap.RejectedDoorMidpoints.Count == 0 || snap.Station == null || snap.PendingRoomRefinements) return;
-        if (Time.unscaledTime < snap.LastRejectedDoorProbeAt + 1.0f) return;
-        snap.LastRejectedDoorProbeAt = Time.unscaledTime;
-
-        Transform st = snap.Station.transform;
-        float radius = snap.WalkerRadius;
-        float bottom = radius + 0.06f;
-        float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius + 0.02f);
-        for (int i = 0; i < snap.RejectedDoorMidpoints.Count; i++)
-        {
-            var (gate, localMid) = snap.RejectedDoorMidpoints[i];
-            if (gate == null || !gate.gameObject.activeInHierarchy) continue;
-            Vector3 worldMid = st.TransformPoint(localMid);
-            int count = Physics.OverlapCapsuleNonAlloc(worldMid + Vector3.up * bottom, worldMid + Vector3.up * top,
-                radius, DoorRecoveryHits, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
-            if (count == DoorRecoveryHits.Length) continue;
-            bool blocked = false;
-            for (int j = 0; j < count; j++)
-            {
-                Collider c = DoorRecoveryHits[j];
-                if (c is CharacterController || NpcRegistry.IsNpcBody(c.transform) ||
-                    (NpcPlayer.Pilot != null && c.transform.IsChildOf(NpcPlayer.Pilot.transform)) ||
-                    c.transform.IsChildOf(gate.transform))
-                {
-                    continue;
-                }
-                blocked = true;
-                break;
-            }
-            if (!blocked)
-            {
-                snap.PendingRoomRefinements = true;
-                if (NpcLog.Level >= 2)
-                {
-                    NpcLog.Core.LogInfo($"[autonav] Previously blocked doorway '{gate.name}' cleared; queued rebuild");
-                }
-                return;
-            }
-        }
     }
 
     internal static string FormatSummary(Snapshot snap, NpcAgent? acting)

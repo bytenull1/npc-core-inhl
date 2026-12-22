@@ -132,6 +132,24 @@ internal static class StationNavLayout
     }
 
     /// <summary>
+    /// Classifies whether <paramref name="neighbor"/> lies on the downhill or uphill side of a
+    /// ramp at <paramref name="rampCenter"/> with <paramref name="rampNormal"/>. Returns false
+    /// when the neighbor is primarily lateral to the slope axis.
+    /// </summary>
+    internal static bool TryRampSide(Vector3 rampCenter, Vector3 rampNormal, Vector3 neighbor, out bool isDownhill)
+    {
+        isDownhill = false;
+        if (!TryDownhillDirection(rampNormal, out Vector3 down)) return false;
+        Vector3 flat = new(neighbor.x - rampCenter.x, 0f, neighbor.z - rampCenter.z);
+        float lenSqr = flat.sqrMagnitude;
+        if (lenSqr < 1e-4f) return false;
+        float along = Vector3.Dot(flat, down) / MathF.Sqrt(lenSqr);
+        if (MathF.Abs(along) < 0.35f) return false;
+        isDownhill = along > 0f;
+        return true;
+    }
+
+    /// <summary>
     /// Emits explicit lower-entry and upper-landing approach candidates (with lateral fallbacks)
     /// along the slope axis of a ramp tile.
     /// </summary>
@@ -323,10 +341,13 @@ internal static class StationNavLayout
     /// <summary>
     /// Classifies every node via dock-rooted breadth-first searches (plus optional exterior airlock
     /// entries for OutdoorUsable classification):
-    /// Pass 1 traverses all non-airlock links (including locked doors) for structural reachability.
-    /// Pass 2 traverses only currently accessible links for live indoor usability.
-    /// Pass 3 traverses exterior links from airlock outer exits for OutdoorUsable classification,
-    /// without ever overwriting indoor states or crossing airlocks.
+    /// Pass 1 traverses all links (including airlock links) from dock and outdoor entries for
+    /// structural reachability, marking airlock chambers and airlock-separated indoor rooms
+    /// (e.g. FuelRefinery) as DoorGated instead of Unreachable.
+    /// Pass 2 traverses only currently accessible indoor links from dock entries (never entering
+    /// outdoor nodes) for live indoor usability.
+    /// Pass 3 traverses exterior non-airlock links from airlock outer exits for OutdoorUsable
+    /// classification without ever overwriting indoor Usable states or crossing airlocks.
     /// Never assumes the largest component is the dock component.
     /// </summary>
     internal static ReachResult ClassifyReachability(
@@ -334,7 +355,8 @@ internal static class StationNavLayout
         IReadOnlyList<List<ReachEdge>> adjacency,
         IReadOnlyList<int> dockEntries,
         ReachResult? reuse = null,
-        IReadOnlyList<int>? outdoorEntries = null)
+        IReadOnlyList<int>? outdoorEntries = null,
+        bool[]? isOutdoor = null)
     {
         ReachResult result = reuse ?? new ReachResult();
         if (result.States.Length != nodeCount)
@@ -383,13 +405,25 @@ internal static class StationNavLayout
             }
         }
 
-        // Pass 1: structural reachability from verified dock entries.
+        // Pass 1: structural reachability from verified dock entries and airlock exterior entries
+        // (including airlock links so chambers and airlock-separated rooms like FuelRefinery stay
+        // DoorGated rather than Unreachable).
         for (int i = 0; i < dockEntries.Count; i++)
         {
             int entry = dockEntries[i];
             if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
             result.States[entry] = ReachState.DoorGated;
             queue.Enqueue(entry);
+        }
+        if (outdoorEntries != null)
+        {
+            for (int i = 0; i < outdoorEntries.Count; i++)
+            {
+                int entry = outdoorEntries[i];
+                if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
+                result.States[entry] = ReachState.DoorGated;
+                queue.Enqueue(entry);
+            }
         }
         while (queue.Count > 0)
         {
@@ -398,18 +432,19 @@ internal static class StationNavLayout
             for (int i = 0; i < edges.Count; i++)
             {
                 ReachEdge edge = edges[i];
-                if (edge.IsAirlock || edge.To < 0 || edge.To >= nodeCount) continue;
+                if (edge.To < 0 || edge.To >= nodeCount) continue;
                 if (result.States[edge.To] != ReachState.Unreachable) continue;
                 result.States[edge.To] = ReachState.DoorGated;
                 queue.Enqueue(edge.To);
             }
         }
 
-        // Pass 2: live-accessible reachability from verified dock entries.
+        // Pass 2: live-accessible indoor reachability from verified dock entries (never enters outdoor nodes).
         for (int i = 0; i < dockEntries.Count; i++)
         {
             int entry = dockEntries[i];
             if (entry < 0 || entry >= nodeCount || result.States[entry] == ReachState.Usable) continue;
+            if (isOutdoor != null && entry < isOutdoor.Length && isOutdoor[entry]) continue;
             result.States[entry] = ReachState.Usable;
             queue.Enqueue(entry);
         }
@@ -420,20 +455,23 @@ internal static class StationNavLayout
             for (int i = 0; i < edges.Count; i++)
             {
                 ReachEdge edge = edges[i];
-                if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
+                if (edge.IsDoor && !edge.DoorAccessible) continue;
                 if (edge.To < 0 || edge.To >= nodeCount || result.States[edge.To] == ReachState.Usable) continue;
+                if (isOutdoor != null && edge.To < isOutdoor.Length && isOutdoor[edge.To]) continue;
+                if (edge.IsAirlock && isOutdoor == null) continue;
                 result.States[edge.To] = ReachState.Usable;
                 queue.Enqueue(edge.To);
             }
         }
 
-        // Pass 3: exterior reachability from EVA airlock outer exits (never crosses airlocks or overwrites indoor).
+        // Pass 3: exterior reachability from EVA airlock outer exits (never crosses airlocks or overwrites Usable).
         if (outdoorEntries != null)
         {
             for (int i = 0; i < outdoorEntries.Count; i++)
             {
                 int entry = outdoorEntries[i];
-                if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
+                if (entry < 0 || entry >= nodeCount || result.States[entry] == ReachState.Usable ||
+                    result.States[entry] == ReachState.OutdoorUsable) continue;
                 result.States[entry] = ReachState.OutdoorUsable;
                 queue.Enqueue(entry);
             }
@@ -445,7 +483,9 @@ internal static class StationNavLayout
                 {
                     ReachEdge edge = edges[i];
                     if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
-                    if (edge.To < 0 || edge.To >= nodeCount || result.States[edge.To] != ReachState.Unreachable) continue;
+                    if (edge.To < 0 || edge.To >= nodeCount) continue;
+                    if (result.States[edge.To] == ReachState.Usable ||
+                        result.States[edge.To] == ReachState.OutdoorUsable) continue;
                     result.States[edge.To] = ReachState.OutdoorUsable;
                     queue.Enqueue(edge.To);
                 }

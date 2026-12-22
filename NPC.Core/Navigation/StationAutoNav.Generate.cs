@@ -22,6 +22,8 @@ internal sealed partial class StationAutoNav
     private readonly List<StairLayout.Flight> flights = [];
     private readonly List<List<StairLayout.Point>> stairRuns = [];
     private readonly List<(int A, int B)> stairChains = [];
+    private readonly List<(int A, int B, Gate Gate)> airlockChains = [];
+    private readonly List<int> exteriorStairLandings = [];
     private readonly Dictionary<Transform, Guid> stairs = [];
     private readonly Dictionary<Gate, Transform> linkedDoors = [];
     private readonly Dictionary<Gate, (int Negative, int Positive)> doorApproaches = [];
@@ -61,6 +63,8 @@ internal sealed partial class StationAutoNav
         flights.Clear();
         stairRuns.Clear();
         stairChains.Clear();
+        airlockChains.Clear();
+        exteriorStairLandings.Clear();
         stairs.Clear();
         linkedDoors.Clear();
         doorApproaches.Clear();
@@ -161,9 +165,20 @@ internal sealed partial class StationAutoNav
             AddLink(snap, a, b, cost, gateArr, isDoor, isRamp: false, isStair: true, isAirlock, bidirectional: true);
         }
 
+        // Add explicit EVA airlock links (indoor <-> chamber via InnerDoor, chamber <-> outdoor via OuterDoor).
+        for (int i = 0; i < airlockChains.Count; i++)
+        {
+            var (a, b, gate) = airlockChains[i];
+            if (a < 0 || b < 0 || a == b) continue;
+            float cost = Vector3.Distance(snap.Nodes[a].LocalFeet, snap.Nodes[b].LocalFeet);
+            AddLink(snap, a, b, cost, [gate], isDoor: true, isRamp: false, isStair: false, isAirlock: true, bidirectional: true);
+        }
+
         LinkNeighbors(snap);
         RecoverIsolatedTileNodes(snap);
-        PruneAndFinalize(snap, SimplifyGrid(snap));
+        bool[] removed = SimplifyGrid(snap);
+        PruneDisconnectedTerrain(snap, removed);
+        PruneAndFinalize(snap, removed);
 
         snap.Available = snap.Nodes.Count > 0;
         snap.Status = snap.Available ? "OK" : "No walkable surface nodes found";
@@ -552,10 +567,6 @@ internal sealed partial class StationAutoNav
             if (negative >= 0 && positive >= 0)
             {
                 doorApproaches.Add(door, (negative, positive));
-                if (!foundClear && !NpcDoors.IsAirlockGate(door))
-                {
-                    snap.RejectedDoorMidpoints.Add((door, (neg.Local + pos.Local) * 0.5f));
-                }
             }
         }
     }
@@ -788,6 +799,11 @@ internal sealed partial class StationAutoNav
                 if (idx >= 0)
                 {
                     validatedNodes++;
+                    if (isLanding && (roomIdx < 0 || !RoomHasModuleFloorNodes(snap, roomIdx)) &&
+                        !exteriorStairLandings.Contains(idx))
+                    {
+                        exteriorStairLandings.Add(idx);
+                    }
                     if (prevIdx >= 0) stairChains.Add((prevIdx, idx));
                     prevIdx = idx;
                 }
@@ -795,8 +811,9 @@ internal sealed partial class StationAutoNav
         }
 
         snap.StairCount = validatedNodes;
+        string failNote = validatedRuns < stairRuns.Count && lastFailure != null ? $" ({lastFailure})" : "";
         snap.StairSummary = validatedRuns > 0
-            ? $"Stairs: {validatedNodes} nodes validated ({validatedRuns}/{stairRuns.Count} runs)"
+            ? $"Stairs: {validatedNodes} nodes validated ({validatedRuns}/{stairRuns.Count} runs){failNote}"
             : "Stairs skipped: " + (lastFailure ?? stairProblem ?? "No valid stair runs");
     }
 
@@ -932,12 +949,14 @@ internal sealed partial class StationAutoNav
                 if (crossing != null && obstacle.transform.IsChildOf(crossing.transform)) continue;
                 Door? swing = obstacle.GetComponentInParent<Door>();
                 if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
+                if (RoomColliderIndex.IsMovableCrate(obstacle)) continue;
                 // Ignore the floor/terrain deck itself at the very top/bottom transition.
                 if ((i == 0 || i == steps) && (floors.Contains(obstacle.transform) || terrainFloors.Contains(obstacle.transform)))
                     continue;
                 return "Stair blocked by " + obstacle.name;
             }
-            if (roomColliders.IntersectsCapsule(low, high, st.InverseTransformPoint(p), walkerRadius, crossing))
+            if (roomColliders.IntersectsCapsule(low, high, st.InverseTransformPoint(p), walkerRadius, crossing,
+                ignoreCrates: true))
                 return $"Stair blocked by room content at {st.InverseTransformPoint(p):F2}";
         }
         return Mathf.Abs(prevY - to.y) <= 0.45f ? null : "Stair end elevation mismatch";
@@ -960,25 +979,88 @@ internal sealed partial class StationAutoNav
         }
 
         Gate? dockDoor = station.Docker != null ? station.Docker.Door : null;
-        float[] depths = [0.45f, 0.70f, 0.95f, 1.25f, 1.65f];
+        float[] innerDepths = [0.55f, 0.80f, 1.05f, 1.35f];
+        float[] outerDepths = [0.45f, 0.70f, 0.95f, 1.25f, 1.65f];
         float[] laterals = [0f, 0.25f, -0.25f];
 
         foreach (Airlock al in airlocks)
         {
             if (al.InnerDoor == null || al.OuterDoor == null || al.OuterDoor == dockDoor) continue;
+            Vector3 innerWorld = al.InnerDoor.transform.position;
             Vector3 outerWorld = al.OuterDoor.transform.position;
-            Vector3 outward = outerWorld - al.InnerDoor.transform.position;
+            Vector3 outward = outerWorld - innerWorld;
             outward.y = 0f;
             if (outward.sqrMagnitude < 0.01f) continue;
             outward.Normalize();
             Vector3 right = new(outward.z, 0f, -outward.x);
 
-            bool placed = false;
-            for (int d = 0; d < depths.Length && !placed; d++)
+            // 1. Airlock chamber node (NodeType.Ground, IsOutdoor = false): sits between InnerDoor and OuterDoor.
+            Vector3 chamberWorld = NpcDoors.ChamberCenter(al);
+            if (GroundNear(chamberWorld, innerWorld.y, 0.55f, 0.65f, out float chY, out Vector3 chNormal, out _))
             {
-                for (int l = 0; l < laterals.Length && !placed; l++)
+                chamberWorld.y = chY;
+            }
+            else if (ProbeExteriorTerrain(chamberWorld, innerWorld.y, 0.55f, 0.65f, out chY, out chNormal, out _))
+            {
+                chamberWorld.y = chY;
+            }
+            else
+            {
+                chamberWorld.y = innerWorld.y;
+                chNormal = Vector3.up;
+            }
+            Vector3 chamberLocal = QuantizeFeet(st.InverseTransformPoint(chamberWorld));
+            int chamberIdx = FindCoincidentNode(snap, chamberLocal, 0.40f, 0.30f);
+            if (chamberIdx >= 0)
+            {
+                snap.Nodes[chamberIdx].Pinned = true;
+                snap.Nodes[chamberIdx].Kind = NodeKind.DoorApproach;
+                snap.Nodes[chamberIdx].IsOutdoor = false;
+            }
+            else
+            {
+                chamberIdx = ForceInsertNode(snap, Guid.Empty, 9490, FindRoomIndex(snap, chamberWorld), chamberLocal,
+                    st.InverseTransformDirection(chNormal).normalized, NodeKind.DoorApproach, ClearanceRank.Preferred, pinned: true);
+                snap.Nodes[chamberIdx].IsOutdoor = false;
+            }
+
+            // 2. Indoor approach node on the interior side of InnerDoor (NodeType.Ground, IsOutdoor = false).
+            int innerIdx = -1;
+            for (int d = 0; d < innerDepths.Length && innerIdx < 0; d++)
+            {
+                for (int l = 0; l < laterals.Length && innerIdx < 0; l++)
                 {
-                    Vector3 candWorld = outerWorld + outward * depths[d] + right * laterals[l];
+                    Vector3 candWorld = innerWorld - outward * innerDepths[d] + right * laterals[l];
+                    if (!GroundNear(candWorld, innerWorld.y, 0.55f, 0.65f, out float hitY, out Vector3 normal, out _))
+                        continue;
+                    candWorld.y = hitY;
+                    Vector3 settledLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
+                    ClearanceRank rank = EvaluateClearance(candWorld, settledLocal, crossingGate: al.InnerDoor);
+                    if (rank == ClearanceRank.Blocked) continue;
+
+                    int existing = FindCoincidentNode(snap, settledLocal, 0.55f, 0.30f);
+                    if (existing >= 0)
+                    {
+                        snap.Nodes[existing].Pinned = true;
+                        snap.Nodes[existing].IsOutdoor = false;
+                        innerIdx = existing;
+                    }
+                    else
+                    {
+                        innerIdx = ForceInsertNode(snap, Guid.Empty, 9495, FindRoomIndex(snap, candWorld), settledLocal,
+                            st.InverseTransformDirection(normal).normalized, NodeKind.DoorApproach, rank, pinned: true);
+                        snap.Nodes[innerIdx].IsOutdoor = false;
+                    }
+                }
+            }
+
+            // 3. Exterior approach node on the space side of OuterDoor (NodeType.Outdoor, IsOutdoor = true).
+            int outerIdx = -1;
+            for (int d = 0; d < outerDepths.Length && outerIdx < 0; d++)
+            {
+                for (int l = 0; l < laterals.Length && outerIdx < 0; l++)
+                {
+                    Vector3 candWorld = outerWorld + outward * outerDepths[d] + right * laterals[l];
                     bool hitFloor = GroundNear(candWorld, outerWorld.y, 0.55f, 0.65f, out float hitY, out Vector3 normal, out _);
                     if (!hitFloor)
                     {
@@ -990,7 +1072,7 @@ internal sealed partial class StationAutoNav
                     candWorld.y = hitY;
                     if (FindRoomIndex(snap, candWorld) >= 0) continue;
                     Vector3 settledLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
-                    ClearanceRank rank = EvaluateClearance(candWorld, settledLocal, crossingGate: null);
+                    ClearanceRank rank = EvaluateClearance(candWorld, settledLocal, crossingGate: al.OuterDoor);
                     if (rank == ClearanceRank.Blocked) continue;
 
                     int existing = FindCoincidentNode(snap, settledLocal, 0.50f, 0.30f);
@@ -999,40 +1081,52 @@ internal sealed partial class StationAutoNav
                         snap.Nodes[existing].Pinned = true;
                         snap.Nodes[existing].IsOutdoor = true;
                         if (!snap.OutdoorEntries.Contains(existing)) snap.OutdoorEntries.Add(existing);
+                        outerIdx = existing;
                     }
                     else
                     {
-                        int idx = ForceInsertNode(snap, Guid.Empty, 9500, -1, settledLocal,
-                            st.InverseTransformDirection(normal).normalized, NodeKind.Flat, rank, pinned: true);
-                        snap.Nodes[idx].IsOutdoor = true;
-                        snap.OutdoorEntries.Add(idx);
+                        outerIdx = ForceInsertNode(snap, Guid.Empty, 9500, -1, settledLocal,
+                            st.InverseTransformDirection(normal).normalized, NodeKind.DoorApproach, rank, pinned: true);
+                        snap.Nodes[outerIdx].IsOutdoor = true;
+                        snap.OutdoorEntries.Add(outerIdx);
                     }
-                    placed = true;
                 }
+            }
+
+            // 4. Link indoor <-> chamber (InnerDoor) and chamber <-> exterior (OuterDoor).
+            if (innerIdx >= 0 && chamberIdx >= 0 && innerIdx != chamberIdx)
+            {
+                airlockChains.Add((innerIdx, chamberIdx, al.InnerDoor));
+            }
+            if (chamberIdx >= 0 && outerIdx >= 0 && chamberIdx != outerIdx)
+            {
+                airlockChains.Add((chamberIdx, outerIdx, al.OuterDoor));
             }
         }
     }
 
     private void SampleExteriorTerrain(Snapshot snap)
     {
-        // Collect exterior seeds: airlock exterior exits and any exterior stair landing.
-        Queue<(Vector3 Local, int Depth)> queue = new();
+        // Seed only from ground-level exterior stair landings and airlock exterior entries
+        // (never from elevated walkway/balcony tiles above terrain).
+        Queue<(int NodeIdx, Vector3 Local, int Depth)> queue = new();
         HashSet<Vector2Int> visited = [];
 
+        for (int i = 0; i < exteriorStairLandings.Count; i++)
+        {
+            int idx = exteriorStairLandings[i];
+            if (idx < 0 || idx >= snap.Nodes.Count) continue;
+            GeneratedNode n = snap.Nodes[idx];
+            Vector2Int cell = new(Mathf.FloorToInt(n.LocalFeet.x / Tile), Mathf.FloorToInt(n.LocalFeet.z / Tile));
+            if (visited.Add(cell)) queue.Enqueue((idx, n.LocalFeet, 0));
+        }
         for (int i = 0; i < snap.OutdoorEntries.Count; i++)
         {
-            GeneratedNode n = snap.Nodes[snap.OutdoorEntries[i]];
-            Vector2Int cell = new(Mathf.RoundToInt(n.LocalFeet.x / Tile), Mathf.RoundToInt(n.LocalFeet.z / Tile));
-            if (visited.Add(cell)) queue.Enqueue((n.LocalFeet, 0));
-        }
-        for (int i = 0; i < snap.Nodes.Count; i++)
-        {
-            GeneratedNode n = snap.Nodes[i];
-            if (n.Kind is not (NodeKind.Stair or NodeKind.Flat)) continue;
-            bool exteriorRoom = n.RoomIndex < 0 || !RoomHasModuleFloorNodes(snap, n.RoomIndex);
-            if (!exteriorRoom) continue;
-            Vector2Int cell = new(Mathf.RoundToInt(n.LocalFeet.x / Tile), Mathf.RoundToInt(n.LocalFeet.z / Tile));
-            if (visited.Add(cell)) queue.Enqueue((n.LocalFeet, 0));
+            int idx = snap.OutdoorEntries[i];
+            if (idx < 0 || idx >= snap.Nodes.Count) continue;
+            GeneratedNode n = snap.Nodes[idx];
+            Vector2Int cell = new(Mathf.FloorToInt(n.LocalFeet.x / Tile), Mathf.FloorToInt(n.LocalFeet.z / Tile));
+            if (visited.Add(cell)) queue.Enqueue((idx, n.LocalFeet, 0));
         }
         if (queue.Count == 0) return;
 
@@ -1053,25 +1147,26 @@ internal sealed partial class StationAutoNav
         minZ -= expand;
         maxZ += expand;
 
-        const int maxTerrainNodes = 180;
-        const int maxDepth = 12;
+        const int maxTerrainNodes = 220;
+        const int maxDepth = 16;
         int added = 0;
         (int dx, int dz)[] dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
         while (queue.Count > 0 && added < maxTerrainNodes)
         {
-            var (curLocal, depth) = queue.Dequeue();
+            var (curIdx, curLocal, depth) = queue.Dequeue();
             if (depth >= maxDepth) continue;
+            GeneratedNode curNode = snap.Nodes[curIdx];
 
             for (int d = 0; d < dirs.Length && added < maxTerrainNodes; d++)
             {
                 Vector3 nextLocal = new(curLocal.x + dirs[d].dx * Tile, curLocal.y, curLocal.z + dirs[d].dz * Tile);
                 if (nextLocal.x < minX || nextLocal.x > maxX || nextLocal.z < minZ || nextLocal.z > maxZ) continue;
-                Vector2Int cell = new(Mathf.RoundToInt(nextLocal.x / Tile), Mathf.RoundToInt(nextLocal.z / Tile));
+                Vector2Int cell = new(Mathf.FloorToInt(nextLocal.x / Tile), Mathf.FloorToInt(nextLocal.z / Tile));
                 if (!visited.Add(cell)) continue;
 
                 Vector3 candWorld = st.TransformPoint(nextLocal);
-                if (!ProbeExteriorTerrain(candWorld, candWorld.y, 0.85f, 0.85f, out float hitY, out Vector3 normal, out Transform? tCol))
+                if (!ProbeExteriorTerrain(candWorld, candWorld.y, 0.55f, 0.55f, out float hitY, out Vector3 normal, out Transform? tCol))
                     continue;
                 if (tCol == null || floors.Contains(tCol)) continue;
 
@@ -1079,19 +1174,70 @@ internal sealed partial class StationAutoNav
                 int hitRoom = FindRoomIndex(snap, candWorld);
                 if (hitRoom >= 0 && RoomHasModuleFloorNodes(snap, hitRoom)) continue;
                 Vector3 hitLocal = QuantizeFeet(st.InverseTransformPoint(candWorld));
-                if (Mathf.Abs(hitLocal.y - curLocal.y) > 0.55f) continue;
+                if (Mathf.Abs(hitLocal.y - curLocal.y) > 0.45f) continue;
                 if (FindCoincidentNode(snap, hitLocal, 0.75f, 0.65f) >= 0) continue;
 
                 ClearanceRank rank = EvaluateClearance(candWorld, hitLocal, crossingGate: null);
                 if (rank == ClearanceRank.Blocked) continue;
 
+                // Register terrain collider before passage validation so GroundNear recognizes it,
+                // then require a walkable bidirectional step (blocks fences, cliffs, and drops).
                 terrainFloors.Add(tCol);
+                GeneratedNode probe = new() { LocalFeet = hitLocal, Kind = NodeKind.Flat, IsOutdoor = true, IsTerrain = true };
+                if (!CanWalkBothWays(snap, curNode, probe)) continue;
+
                 int idx = ForceInsertNode(snap, Guid.Empty, 9600 + added, -1, hitLocal,
                     st.InverseTransformDirection(normal).normalized, NodeKind.Flat, rank, pinned: false);
                 snap.Nodes[idx].IsOutdoor = true;
+                snap.Nodes[idx].IsTerrain = true;
                 added++;
-                queue.Enqueue((hitLocal, depth + 1));
+                queue.Enqueue((idx, hitLocal, depth + 1));
             }
+        }
+    }
+
+    private static void PruneDisconnectedTerrain(Snapshot snap, bool[] removed)
+    {
+        bool hasTerrain = false;
+        for (int i = 0; i < snap.Nodes.Count; i++)
+        {
+            if (!removed[i] && snap.Nodes[i].IsTerrain) { hasTerrain = true; break; }
+        }
+        if (!hasTerrain) return;
+
+        int count = snap.Nodes.Count;
+        List<int>[] adj = new List<int>[count];
+        for (int i = 0; i < count; i++) adj[i] = [];
+        for (int i = 0; i < snap.Links.Count; i++)
+        {
+            GeneratedLink link = snap.Links[i];
+            if (link.A < 0 || link.B < 0 || removed[link.A] || removed[link.B]) continue;
+            adj[link.A].Add(link.B);
+            adj[link.B].Add(link.A);
+        }
+
+        bool[] reached = new bool[count];
+        Queue<int> q = new();
+        for (int i = 0; i < count; i++)
+        {
+            if (removed[i] || snap.Nodes[i].IsTerrain) continue;
+            reached[i] = true;
+            q.Enqueue(i);
+        }
+        while (q.Count > 0)
+        {
+            int cur = q.Dequeue();
+            foreach (int next in adj[cur])
+            {
+                if (reached[next]) continue;
+                reached[next] = true;
+                q.Enqueue(next);
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!removed[i] && snap.Nodes[i].IsTerrain && !reached[i]) removed[i] = true;
         }
     }
 
@@ -1298,6 +1444,7 @@ internal sealed partial class StationAutoNav
 
         float dist = Vector3.Distance(worldA, worldB);
         bool rampPair = a.Kind == NodeKind.Ramp || b.Kind == NodeKind.Ramp || a.IsOutdoor || b.IsOutdoor;
+        bool stairLandingPair = a.Kind == NodeKind.Stair || b.Kind == NodeKind.Stair;
         // Fast midpoint check first to reject wall-piercing edges cheaply.
         Vector3 midWorld = (worldA + worldB) * 0.5f;
         float midExpectedY = rampPair ? (worldA.y + worldB.y) * 0.5f : midWorld.y;
@@ -1308,7 +1455,7 @@ internal sealed partial class StationAutoNav
         }
         midWorld.y = midY;
         Vector3 midLocal = st.InverseTransformPoint(midWorld);
-        if (IsBlockedByCapsule(midWorld, midLocal, walkerRadius, crossingGate))
+        if (IsBlockedByCapsule(midWorld, midLocal, walkerRadius, crossingGate, ignoreCrates: stairLandingPair))
         {
             failReason = "Blocked at midpoint";
             return false;
@@ -1336,7 +1483,7 @@ internal sealed partial class StationAutoNav
             }
             pWorld.y = py;
             Vector3 pLocal = st.InverseTransformPoint(pWorld);
-            if (IsBlockedByCapsule(pWorld, pLocal, walkerRadius, crossingGate))
+            if (IsBlockedByCapsule(pWorld, pLocal, walkerRadius, crossingGate, ignoreCrates: stairLandingPair))
             {
                 failReason = "Body blocked";
                 return false;
@@ -1434,7 +1581,8 @@ internal sealed partial class StationAutoNav
         return ClearanceRank.Preferred;
     }
 
-    private bool IsBlockedByCapsule(Vector3 worldPos, Vector3 localPos, float radius, Gate? crossingGate)
+    private bool IsBlockedByCapsule(Vector3 worldPos, Vector3 localPos, float radius, Gate? crossingGate,
+        bool ignoreCrates = false)
     {
         // Stay below walkerStep so 0.06 m carpets/thresholds and gentle terrain curvature do not read as walls.
         float bottomOffset = radius + Mathf.Clamp(walkerStep * 0.65f, 0.10f, 0.15f);
@@ -1455,12 +1603,13 @@ internal sealed partial class StationAutoNav
                 continue;
             Door? swing = c.GetComponentInParent<Door>();
             if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
+            if (ignoreCrates && RoomColliderIndex.IsMovableCrate(c)) continue;
             // A floor deck whose top is within walkerStep of the feet is a walkable step, not a wall.
             if (floors.Contains(c.transform) && c.bounds.max.y <= worldPos.y + walkerStep + 0.02f) continue;
             return true;
         }
 
-        return roomColliders.IntersectsCapsule(worldBottom, worldTop, localPos, radius, crossingGate);
+        return roomColliders.IntersectsCapsule(worldBottom, worldTop, localPos, radius, crossingGate, ignoreCrates);
     }
 
     private bool InsideDoorThreshold(Snapshot snap, Vector3 localPos)

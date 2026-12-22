@@ -174,7 +174,8 @@ internal sealed partial class StationAutoNav
 
         private static Vector2Int Cell(Vector3 p) => new(Mathf.FloorToInt(p.x / CellSize), Mathf.FloorToInt(p.z / CellSize));
 
-        internal bool IntersectsCapsule(Vector3 bottom, Vector3 top, Vector3 localFeet, float radius, Gate? gate)
+        internal bool IntersectsCapsule(Vector3 bottom, Vector3 top, Vector3 localFeet, float radius, Gate? gate,
+            bool ignoreCrates = false)
         {
             if (capsule == null) return false;
             Vector3 min = localFeet - new Vector3(radius, 0f, radius);
@@ -194,6 +195,7 @@ internal sealed partial class StationAutoNav
                         if (shape.Max.x < min.x || shape.Min.x > max.x || shape.Max.z < min.z || shape.Min.z > max.z) continue;
                         Collider col = shape.Source;
                         if (col == null || (gate != null && col.transform.IsChildOf(gate.transform))) continue;
+                        if (ignoreCrates && IsMovableCrate(col)) continue;
                         if (Physics.ComputePenetration(capsule, center, Quaternion.identity, shape.Probe,
                             col.transform.position, col.transform.rotation, out _, out _)) return true;
                     }
@@ -201,5 +203,10 @@ internal sealed partial class StationAutoNav
             }
             return false;
         }
+
+        internal static bool IsMovableCrate(Collider col) =>
+            col.GetComponentInParent<Grabbable>() != null ||
+            col.name.StartsWith("MetalBox", System.StringComparison.OrdinalIgnoreCase) ||
+            col.name.StartsWith("CardboardBox", System.StringComparison.OrdinalIgnoreCase);
     }
 }

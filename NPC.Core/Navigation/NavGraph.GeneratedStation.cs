@@ -379,7 +379,6 @@ public static partial class NavGraph
         for (int i = 0; i < snap.Links.Count; i++)
         {
             StationAutoNav.GeneratedLink link = snap.Links[i];
-            if (link.IsAirlock) continue;
             StationAutoNav.GeneratedNode a = snap.Nodes[link.A];
             StationAutoNav.GeneratedNode b = snap.Nodes[link.B];
             if (!GeneratedEdges.TryGetValue(a.GraphNode.Id, out List<Edge>? edgesA) ||

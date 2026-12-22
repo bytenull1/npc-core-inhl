@@ -179,10 +179,12 @@ red marks unreachable nodes and rejected crossings.
    gate permission.
 3. **Room streaming.** The clearance probe checks temporary copies of solid box, sphere, capsule
    and mesh colliders under `ContentParent`. It uses the same shapes when rooms are loaded or
-   culled. Rebuilds sample from the geometry again, including on first live refinement
-   ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
+   culled, so room streaming updates live status in place without triggering runtime geometry
+   rebuilds ([room-streaming-inactive-colliders](invariants.md#room-streaming-inactive-colliders)).
 4. **Cardinal-first links.** The generator connects neighbors along the station's X and Z axes
-   first, then repairs cardinal gaps whose local route detours significantly. For non-cardinal
+   first (including uphill, downhill, and lateral ramp links), then applies a narrow off-axis
+   ramp-to-landing fallback only when a ramp tile has no cardinal link on its uphill or downhill
+   side, and repairs cardinal gaps whose local route detours significantly. For non-cardinal
    pairs that are disconnected or have a local detour, it tests a verified direct short angled
    link before inserting a right-angle corner bridge, keeping open cardinal squares diagonal-free.
    Passage checks use floor continuity, the capsule, slope, step height and gate clearance in both
@@ -194,13 +196,18 @@ red marks unreachable nodes and rejected crossings.
    and shallow aisle jogs collapse iteratively up to three tiles after a new bidirectional
    clearance check. The simplifier keeps genuine corners, dead ends, special approaches and room
    boundaries.
-6. **Dock-rooted reachability and outdoor separation.** `ClassifyReachability` runs one structural
-   BFS and one live-accessible BFS from verified dock entries (never picking the largest component),
-   plus an airlock-separated exterior BFS from EVA airlock outer exits. Nodes are `Usable`,
-   `DoorGated` (behind a closed/locked door), `OutdoorUsable` (exterior walkways, exterior stairs,
-   and bounded walkable terrain outside airlocks, tagged `NodeType.Outdoor` so indoor-only agents
-   never enter them), or `Unreachable`. Bounded exterior terrain discovery floods from exterior
-   seeds over walkable non-module ground colliders while respecting slope and capsule clearance.
+6. **Dock-rooted reachability, EVA airlocks, and outdoor separation.** Each EVA airlock links
+   `indoor approach <-> airlock chamber (Ground) <-> exterior approach (Outdoor)` with its
+   `InnerDoor` and `OuterDoor` gates attached, so `NpcDoors.BlocksRouting` and `NodeType.Outdoor`
+   enforce [an-airlock-is-crossed-by-its-cycle](invariants.md#an-airlock-is-crossed-by-its-cycle)
+   at runtime. `ClassifyReachability` runs one structural BFS across dock and airlock entries
+   (classifying airlock chambers and airlock-separated indoor rooms as `DoorGated` instead of
+   `Unreachable`), one live-accessible indoor BFS from verified dock entries (never picking the
+   largest component or entering `Outdoor` nodes), and one exterior BFS from EVA airlock outer
+   exits for `OutdoorUsable` (`NodeType.Outdoor`). Bounded exterior terrain discovery seeds only
+   from ground-level exterior stair landings and airlock exterior exits, validates each step with
+   bidirectional passage clearance, and prunes any terrain nodes that cannot link back to the
+   seed component.
 7. **Route-time diagonal path smoothing.** The static graph stays cardinal-first, and `FindPath`
    string-pulls flat runs across live-loaded rooms whenever the direct shortcut passes full padded
    walker-capsule clearance, continuous flat floor, and door/airlock checks, without skipping

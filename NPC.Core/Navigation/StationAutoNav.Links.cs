@@ -22,6 +22,7 @@ internal sealed partial class StationAutoNav
 
         List<NeighborPair> gaps = [];
         List<NeighborPair> turns = [];
+        List<NeighborPair> rampFallbacks = [];
         int count = snap.Nodes.Count;
         int bucketRadius = Mathf.CeilToInt(MaxBridgeDist / BucketSize);
         for (int i = 0; i < count; i++)
@@ -44,9 +45,13 @@ internal sealed partial class StationAutoNav
                         if (!CanTryBridge(a.LocalFeet, b.LocalFeet)) continue;
                         bool near = Adjacent(a.LocalFeet, b.LocalFeet, rampPair || terrainPair);
                         NeighborPair pair = new(i, j, delta.sqrMagnitude);
-                        if (near && (IsCardinal(delta) || a.Kind == NodeKind.Ramp || b.Kind == NodeKind.Ramp))
+                        if (near && IsCardinal(delta))
                         {
                             TryLink(snap, i, j, reportRejection: true);
+                        }
+                        else if (near && (a.Kind == NodeKind.Ramp) != (b.Kind == NodeKind.Ramp))
+                        {
+                            rampFallbacks.Add(pair);
                         }
                         else if (!IsCardinal(delta))
                         {
@@ -59,6 +64,22 @@ internal sealed partial class StationAutoNav
                     }
                 }
             }
+        }
+
+        // Narrow off-axis ramp-to-landing fallback: only link a ramp tile to an off-axis adjacent
+        // landing when that ramp tile has no cardinal link on its uphill (or downhill) side.
+        rampFallbacks.Sort(ComparePairs);
+        foreach (NeighborPair pair in rampFallbacks)
+        {
+            GeneratedNode a = snap.Nodes[pair.A];
+            GeneratedNode b = snap.Nodes[pair.B];
+            int rampIdx = a.Kind == NodeKind.Ramp ? pair.A : pair.B;
+            GeneratedNode ramp = snap.Nodes[rampIdx];
+            GeneratedNode landing = rampIdx == pair.A ? b : a;
+            if (!TryRampSide(ramp.LocalFeet, ramp.LocalNormal, landing.LocalFeet, out bool isDownhill))
+                continue;
+            if (HasRampSideLink(snap, rampIdx, isDownhill)) continue;
+            TryLink(snap, pair.A, pair.B, reportRejection: false);
         }
 
         gaps.Sort(ComparePairs);
@@ -198,6 +219,22 @@ internal sealed partial class StationAutoNav
 
     private static bool IsFloorLike(NodeKind kind) =>
         kind is NodeKind.Flat or NodeKind.DoorApproach or NodeKind.DockEntry;
+
+    private static bool HasRampSideLink(Snapshot snap, int rampIdx, bool isDownhill)
+    {
+        GeneratedNode ramp = snap.Nodes[rampIdx];
+        List<ReachEdge> edges = snap.Adjacency[rampIdx];
+        for (int i = 0; i < edges.Count; i++)
+        {
+            GeneratedNode other = snap.Nodes[edges[i].To];
+            if (TryRampSide(ramp.LocalFeet, ramp.LocalNormal, other.LocalFeet, out bool otherDownhill) &&
+                otherDownhill == isDownhill)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private bool NeedsLocalLink(Snapshot snap, NeighborPair pair, bool cardinal, bool forCornerBridge = false)
     {

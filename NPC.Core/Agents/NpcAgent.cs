@@ -23,8 +23,8 @@ public sealed partial class NpcAgent : MonoBehaviour, INpc, INpcDoorUser, INpcLi
     internal NpcAgentSettings Settings => settings;
 
     /// <summary>
-    /// Which navigation source currently serves this NPC (for example, generated campaign navigation,
-    /// a player fork, bundled graph, or ship templates).
+    /// Which navigation source currently serves this NPC (for example, <c>generated (&lt;station&gt;)</c>,
+    /// <c>generated (ship)</c>, or <c>unavailable (&lt;reason&gt;)</c>).
     /// </summary>
     public string NavigationSource => NavGraph.DescribeNavigationSource(this);
     private GameObject? ragdollObject;

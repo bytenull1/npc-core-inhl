@@ -277,9 +277,10 @@ public static partial class NavGraph
 
     private static void CollectUsableTyped(StationAutoNav.Snapshot snap, NodeType type, List<Vector3> into)
     {
-        for (int i = 0; i < snap.UsableNodeIndices.Count; i++)
+        List<int> pool = type == NodeType.Outdoor ? snap.OutdoorUsableNodeIndices : snap.UsableNodeIndices;
+        for (int i = 0; i < pool.Count; i++)
         {
-            Node gn = snap.Nodes[snap.UsableNodeIndices[i]].GraphNode;
+            Node gn = snap.Nodes[pool[i]].GraphNode;
             if (gn.Type == type && IsNodeLive(gn)) into.Add(NodeWorld(gn));
         }
     }
@@ -1260,8 +1261,8 @@ public static partial class NavGraph
             if (n == null || !IsNodeLive(n)) continue;
             if (!mayGoOutside && n.Type == NodeType.Outdoor) continue;
 
-            bool usable = (genSnap != null && IsUsableGeneratedNode(genSnap, n.Id)) ||
-                          (shipSnap != null && IsUsableGeneratedNode(shipSnap, n.Id));
+            bool usable = (genSnap != null && IsUsableGeneratedNode(genSnap, n.Id, mayGoOutside)) ||
+                          (shipSnap != null && IsUsableGeneratedNode(shipSnap, n.Id, mayGoOutside));
             if (!usable) continue;
             if (Mathf.Abs(floorY - startFloorY) > SameLevelDeltaY) continue;
             if ((position - start).sqrMagnitude > 6f * 6f) continue;

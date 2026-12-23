@@ -532,7 +532,8 @@ public static partial class NavGraph
 
     private static LinkBlock? GeneratedLinkBlock(Edge edge, Vector3 from, Vector3 to)
     {
-        if (edge.Dock != null && edge.Dock.DockedShip != GameManager.Instance.PlayerShip)
+        SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
+        if (edge.Dock != null && edge.Dock.DockedShip != ship)
             return new LinkBlock(null, "ship undocked", false);
 
         if (edge.Gates != null)
@@ -597,11 +598,13 @@ public static partial class NavGraph
         bool ClosedAcross(Gate? gate) => gate != null && !PassageOpen(gate) && NavProbe.CrossesPassagePlane(gate, a, b, _airlockAxis);
     }
 
-    private static bool IsUsableGeneratedNode(StationAutoNav.Snapshot snap, int nodeId)
+    private static bool IsUsableGeneratedNode(StationAutoNav.Snapshot snap, int nodeId, bool mayGoOutside)
     {
         if (!snap.NodesById.TryGetValue(nodeId, out StationAutoNav.GeneratedNode? gn)) return false;
-        return gn.Index >= 0 && gn.Index < snap.Reach.States.Length &&
-               snap.Reach.States[gn.Index] == StationNavLayout.ReachState.Usable;
+        if (gn.Index < 0 || gn.Index >= snap.Reach.States.Length) return false;
+        StationNavLayout.ReachState state = snap.Reach.States[gn.Index];
+        return state == StationNavLayout.ReachState.Usable ||
+               (mayGoOutside && state == StationNavLayout.ReachState.OutdoorUsable);
     }
 
     private static Node? GeneratedNodeAtIndex(StationAutoNav.Snapshot snap, int genIndex)

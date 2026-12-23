@@ -235,6 +235,7 @@ internal sealed partial class StationAutoNav
     private static Snapshot? _currentShip;
     private static int _currentShipLayoutSig;
     private static float _pendingObstacleRebuildAt;
+    private static float _pendingShipRebuildAt;
     private static readonly StationAutoNav Builder = new();
     private static readonly StationAutoNav ShipBuilder = new();
     private static readonly Stopwatch Timer = new();
@@ -247,6 +248,7 @@ internal sealed partial class StationAutoNav
     {
         CancelPendingJob();
         _pendingObstacleRebuildAt = 0f;
+        _pendingShipRebuildAt = 0f;
         PendingDirtyRooms.Clear();
         _pendingFullObstacleRebuild = false;
         if (_current != null)
@@ -273,20 +275,41 @@ internal sealed partial class StationAutoNav
         Invalidate("Scene reset");
     }
 
+    private static bool IsWithinBounds(Snapshot snap, Vector3 local) =>
+        snap.HasBounds &&
+        local.x >= snap.BoundsMinLocal.x - ObstacleBoundsMargin &&
+        local.x <= snap.BoundsMaxLocal.x + ObstacleBoundsMargin &&
+        local.y >= snap.BoundsMinLocal.y - ObstacleBoundsMargin &&
+        local.y <= snap.BoundsMaxLocal.y + ObstacleBoundsMargin &&
+        local.z >= snap.BoundsMinLocal.z - ObstacleBoundsMargin &&
+        local.z <= snap.BoundsMaxLocal.z + ObstacleBoundsMargin;
+
     internal static void NotifyObstacleChanged(Vector3 worldPos, GameObject? obj = null)
     {
         if (GameManager.Instance == null || !GameManager.Instance.SceneFullyLoaded) return;
+
+        Snapshot? shipSnap = _currentShip;
+        if (shipSnap != null && shipSnap.Available && shipSnap.Ship != null)
+        {
+            Vector3 shipLocal = shipSnap.Ship.transform.InverseTransformPoint(worldPos);
+            bool shipRelevant = (obj != null && obj.transform.IsChildOf(shipSnap.Ship.transform)) ||
+                                IsWithinBounds(shipSnap, shipLocal);
+            if (shipRelevant)
+            {
+                _pendingShipRebuildAt = Time.unscaledTime + ObstacleDebounceSeconds;
+                if (NpcLog.Level >= 2)
+                {
+                    string label = obj != null ? obj.name : "obstacle";
+                    NpcLog.Core.LogInfo($"[autonav] Queued debounced ship rebuild for moved/removed '{label}' at {shipLocal:F2}");
+                }
+            }
+        }
+
         Snapshot? snap = _current;
         if (snap == null || !snap.Available || snap.Station == null) return;
 
         Vector3 local = snap.Station.transform.InverseTransformPoint(worldPos);
-        bool relevant = snap.HasBounds &&
-            local.x >= snap.BoundsMinLocal.x - ObstacleBoundsMargin &&
-            local.x <= snap.BoundsMaxLocal.x + ObstacleBoundsMargin &&
-            local.y >= snap.BoundsMinLocal.y - ObstacleBoundsMargin &&
-            local.y <= snap.BoundsMaxLocal.y + ObstacleBoundsMargin &&
-            local.z >= snap.BoundsMinLocal.z - ObstacleBoundsMargin &&
-            local.z <= snap.BoundsMaxLocal.z + ObstacleBoundsMargin;
+        bool relevant = IsWithinBounds(snap, local);
 
         if (!relevant)
         {
@@ -559,13 +582,15 @@ internal sealed partial class StationAutoNav
         if (ship == null) return EmptySnapshot("No player ship active");
 
         int layoutSig = NavGraph.ShipLayoutSignature();
-        if (!forceRebuild && _currentShip != null && _currentShip.Ship == ship &&
+        bool shipRebuildDue = _pendingShipRebuildAt > 0f && Time.unscaledTime >= _pendingShipRebuildAt;
+        if (!forceRebuild && !shipRebuildDue && _currentShip != null && _currentShip.Ship == ship &&
             _currentShipLayoutSig == layoutSig && _currentShip.Available)
         {
             _currentShip.LastWasCacheHit = true;
             RefreshDynamicDoors(_currentShip, NpcRegistry.ActingNpc as NpcAgent, force: false);
             return _currentShip;
         }
+        _pendingShipRebuildAt = 0f;
 
         Snapshot snap = new()
         {

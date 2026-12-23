@@ -98,6 +98,13 @@ internal sealed partial class StationAutoNav
             return;
         }
 
+        if (_pendingShipRebuildAt > 0f && Time.unscaledTime >= _pendingShipRebuildAt &&
+            GameManager.Instance.PlayerShip != null)
+        {
+            _pendingShipRebuildAt = 0f;
+            EnsureFreshShip(GameManager.Instance.PlayerShip, forceRebuild: true);
+        }
+
         if (_activeJob != null)
         {
             StepPendingBuild(DefaultFrameBudgetMs);

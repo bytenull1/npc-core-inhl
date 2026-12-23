@@ -753,14 +753,17 @@ public sealed partial class NpcAgent
     }
 
     /// <summary>
-    /// The player is on a spacewalk: no NPC follows them out.
+    /// The player is on a spacewalk: either in <see cref="GameManager.SpaceRoom"/>, or outside in
+    /// zero-G via an airlock whose <c>outsideRoom</c> is not <c>SpaceRoom</c> (for example, some
+    /// Map Builder stations).
     /// </summary>
     public static bool IsPlayerInSpace(Player player)
     {
         GameManager gm = GameManager.Instance;
         if (gm == null || gm.SpaceRoom == null) return false;
+        if (player.CurrentRoom == gm.SpaceRoom) return true;
 
-        return player.CurrentRoom == gm.SpaceRoom;
+        return GravityMultiplier > 0f && player.Data != null && player.Data.gravity <= 0f;
     }
 
     /// <summary>

@@ -35,47 +35,36 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
 
     internal static ManualLogSource? PluginLogger;
     internal static ConfigEntry<int>? ConfigDebugLevel;
-    private static ConfigEntry<bool>? _configBundledGraph;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorToggleKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorPlaceKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorDeleteKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorLinksKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorForceLinkKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorClearLinksKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorTypeKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorSaveKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerToggleKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerPreviewKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerInspectKey;
 
     /// <summary>
-    /// Whether owners the player never edited come from the graph shipped in this DLL.
+    /// The in-game navigation overlay (F8), made again if its object is gone; null before the plugin has loaded.
     /// </summary>
-    internal static bool UseBundledGraph => _configBundledGraph == null || _configBundledGraph.Value;
-
-    /// <summary>
-    /// The in-game node editor (F8), made again if its object is gone; null before the plugin has loaded.
-    /// </summary>
-    internal static NodeEditor? NodeEditor
+    internal static NodeViewer? NodeViewer
     {
         get
         {
-            EnsureNodeEditor();
-            return _nodeEditor;
+            EnsureNodeViewer();
+            return _nodeViewer;
         }
     }
-    private static NodeEditor? _nodeEditor;
-    private static bool _nodeEditorMade;
+    private static NodeViewer? _nodeViewer;
+    private static bool _nodeViewerMade;
     private static bool _copiesChecked;
     private readonly List<Harmony> _patchGroups = [];
 
     /// <summary>
     /// At plugin load, on every access and from the shared tick: docs/invariants.md#plugin-objects-outlive-the-first-scene
     /// </summary>
-    internal static void EnsureNodeEditor()
+    internal static void EnsureNodeViewer()
     {
-        if (PluginLogger == null || _nodeEditor != null) return;
+        if (PluginLogger == null || _nodeViewer != null) return;
 
-        if (_nodeEditorMade) NpcLog.Core.LogWarning("[editor] Node editor object was destroyed - creating it again");
-        _nodeEditorMade = true;
-        _nodeEditor = PersistentObject("NPC.Core NodeEditor").AddComponent<NodeEditor>();
+        if (_nodeViewerMade) NpcLog.Core.LogWarning("[editor] Node viewer object was destroyed - creating it again");
+        _nodeViewerMade = true;
+        _nodeViewer = PersistentObject("NPC.Core NodeViewer").AddComponent<NodeViewer>();
     }
 
     /// <summary>
@@ -99,34 +88,15 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "How much every NPC mod logs: 0 = quiet (warnings only), 1 = normal (state changes, doors, " +
             "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
             "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
-        ConfigEntry<bool> bundledGraph = Config.Bind("Navigation", "BundledGraph", true,
-            "Use the ready-made nav graph shipped with NPC.Core for stations. " +
-            "Your own nodes always win: the moment you edit anything on a station, " +
-            "that one becomes yours and updates stop changing it. " +
-            "'npc_node bundled' shows which is which, 'npc_node unfork <owner>' hands one back.");
-        ConfigEditorToggleKey = Config.Bind("NodeEditor", "EditorToggleKey", new KeyboardShortcut(KeyCode.F8),
-            "Toggles the node editor overlay. Can also be toggled with the 'node_editor' console command.");
-        ConfigEditorPlaceKey = Config.Bind("NodeEditor", "EditorPlaceKey", new KeyboardShortcut(KeyCode.Insert),
-            "Places a node at the player's position (Numpad0 works as an always-on alternative).");
-        ConfigEditorDeleteKey = Config.Bind("NodeEditor", "EditorDeleteKey", new KeyboardShortcut(KeyCode.Delete),
-            "Removes the node nearest to the player.");
-        ConfigEditorLinksKey = Config.Bind("NodeEditor", "EditorLinksKey", new KeyboardShortcut(KeyCode.L),
-            "Toggles rendering of node connections. Previously C, which fights the game's crouch key.");
-        ConfigEditorForceLinkKey = Config.Bind("NodeEditor", "EditorForceLinkKey", new KeyboardShortcut(KeyCode.K),
-            "Press once to mark the selected node, then again at another node to link them - the connection " +
-            "always works and skips the hull probe (use for ramps/stair flights the probe rejects). Press again " +
-            "on an already-linked pair to remove the link.");
-        ConfigEditorClearLinksKey = Config.Bind("NodeEditor", "EditorClearLinksKey", new KeyboardShortcut(KeyCode.U),
-            "Removes every link of the selected node at once.");
-        ConfigEditorTypeKey = Config.Bind("NodeEditor", "EditorTypeKey", new KeyboardShortcut(KeyCode.T),
-            "Cycles the selected node's type between Ground and Stair. A Stair node may be entered up to 2m " +
-            "off-level, from right at its foot or head.");
-        ConfigEditorSaveKey = Config.Bind("NodeEditor", "EditorSaveKey", new KeyboardShortcut(KeyCode.F6),
-            "Saves the node graph. Never bind this to F5: that key is the game's own QuickSave.");
+        ConfigViewerToggleKey = Config.Bind("NodeViewer", "ViewerToggleKey", new KeyboardShortcut(KeyCode.F8),
+            "Toggles the generated navigation overlay. Can also be toggled with the 'node_viewer' console command.");
+        ConfigViewerPreviewKey = Config.Bind("NodeViewer", "ViewerPreviewKey", new KeyboardShortcut(KeyCode.P),
+            "Toggle rendering of the generated ship and station navigation overlay.");
+        ConfigViewerInspectKey = Config.Bind("NodeViewer", "ViewerInspectKey", new KeyboardShortcut(KeyCode.I),
+            "Toggle inspection of unreachable nodes and rejected crossings in the navigation overlay.");
 
         ConfigDebugLevel = debugLevel;
-        _configBundledGraph = bundledGraph;
-        if (firstRun) ImportLegacySettings(debugLevel, bundledGraph);
+        if (firstRun) ImportLegacySettings(debugLevel);
 
         Logger.LogInfo("[mod] Initializing...");
         WarnAboutCopiedFiles();
@@ -140,7 +110,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         CoreSidecar.Register();
         NpcLifecare.Init();
 
-        EnsureNodeEditor();
+        EnsureNodeViewer();
         NpcTalkWindow.Ensure();
     }
 
@@ -200,7 +170,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
     /// Carries over what a player set for the graph, the editor and logging while these lived in
     /// YourBuddy. Reads the old file without writing it.
     /// </summary>
-    private void ImportLegacySettings(ConfigEntry<int> debugLevel, ConfigEntry<bool> bundledGraph)
+    private void ImportLegacySettings(ConfigEntry<int> debugLevel)
     {
         string path = Path.Combine(Paths.ConfigPath, LegacyConfigFile);
         if (!File.Exists(path)) return;
@@ -209,16 +179,8 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         {
             ConfigFile legacy = new(path, false) { SaveOnConfigSet = false };
             debugLevel.Value = legacy.Bind("General", "DebugLevel", debugLevel.Value).Value;
-            bundledGraph.Value = legacy.Bind("Navigation", "BundledGraph", bundledGraph.Value).Value;
-            Import(legacy, ConfigEditorToggleKey);
-            Import(legacy, ConfigEditorPlaceKey);
-            Import(legacy, ConfigEditorDeleteKey);
-            Import(legacy, ConfigEditorLinksKey);
-            Import(legacy, ConfigEditorForceLinkKey);
-            Import(legacy, ConfigEditorClearLinksKey);
-            Import(legacy, ConfigEditorTypeKey);
-            Import(legacy, ConfigEditorSaveKey);
-            Logger.LogInfo("[mod] Imported the debug level, bundled-graph and node editor settings from " + LegacyConfigFile);
+            Import(legacy, ConfigViewerToggleKey);
+            Logger.LogInfo("[mod] Imported the debug level and overlay toggle key from " + LegacyConfigFile);
         }
         catch (Exception ex)
         {
@@ -274,7 +236,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         _patchGroups.Clear();
 
         PluginLogger = null;
-        if (_nodeEditor != null) Destroy(_nodeEditor.gameObject);
+        if (_nodeViewer != null) Destroy(_nodeViewer.gameObject);
         NpcTalkWindow.Shutdown();
     }
 

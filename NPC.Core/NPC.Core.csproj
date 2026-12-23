@@ -22,12 +22,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The ready-made nav graph. NavGraph extracts it to BepInEx/config/NPC.Core/nodegraph.bundled.json
-         whenever its BundleVersion changes; regenerate it with tools/bundle_nodegraph.py. -->
-    <EmbeddedResource Include="Resources/nodegraph.bundled.json" LogicalName="NPC.Core.Resources.nodegraph.bundled.json" />
-  </ItemGroup>
-
-  <ItemGroup>
     <Reference Include="0Harmony">
       <HintPath>$(BepInExCoreDir)/0Harmony.dll</HintPath>
       <Private>false</Private>

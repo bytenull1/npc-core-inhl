@@ -31,7 +31,7 @@ internal static class Patches
     private static void Failed(Exception ex, [CallerMemberName] string patch = "") =>
         FailureLog.Report(patch, $"Patch {patch}", ex);
 
-    [HarmonyPatch, Description("the shared tick: nav-graph autosave, registry upkeep, body collision pairs, the airlocks, the trail outside, NpcEvents.Tick")]
+    [HarmonyPatch, Description("the shared tick: registry upkeep, body collision pairs, the airlocks, the trail outside, NpcEvents.Tick")]
     internal static class Tick
     {
         /// <summary>
@@ -55,7 +55,6 @@ internal static class Patches
         {
             NpcRegistry.PruneDestroyed();
             ShipRebuild.CheckLayout();
-            NavGraph.TickSave();
             CoreSidecar.Tick();
             if (NpcMonster.PlayerIgnored) NpcMonster.Apply();
             NpcLifecare.Tick();
@@ -63,7 +62,7 @@ internal static class Patches
             NpcAirlocks.Tick();
             NpcTrail.Tick();
             NpcTalkWindow.Ensure();
-            NpcCorePlugin.EnsureNodeEditor();
+            NpcCorePlugin.EnsureNodeViewer();
             NpcCorePlugin.CheckForMergedCopies();
             NpcEvents.RaiseTick();
         }
@@ -86,6 +85,34 @@ internal static class Patches
             try
             {
                 StartScene();
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(SceneLoader), nameof(SceneLoader.LoadGame))]
+        [HarmonyPrefix]
+        public static void SceneLoader_LoadGame_Prefix()
+        {
+            try
+            {
+                StationAutoNav.Invalidate("Loading save");
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(SceneLoader), nameof(SceneLoader.LoadScene))]
+        [HarmonyPrefix]
+        public static void SceneLoader_LoadScene_Prefix()
+        {
+            try
+            {
+                StationAutoNav.Invalidate("Loading scene");
             }
             catch (Exception ex)
             {
@@ -119,6 +146,7 @@ internal static class Patches
         NpcTrail.ResetScene();
         NpcMonster.ResetScene();
         NpcRegistry.ResetScene();
+        StationAutoNav.ResetScene();
         NpcEvents.RaiseWorldReset();
     }
 
@@ -311,6 +339,22 @@ internal static class Patches
             {
                 Failed(ex);
                 return true;
+            }
+        }
+
+        [HarmonyPatch(typeof(Room), nameof(Room.SetContentEnabled))]
+        [HarmonyPostfix]
+        public static void Room_SetContentEnabled_Postfix(Room __instance, bool state, bool __runOriginal)
+        {
+            if (!__runOriginal || !state) return;
+
+            try
+            {
+                StationAutoNav.NotifyRoomLoaded(__instance);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
             }
         }
     }
@@ -639,12 +683,13 @@ internal static class Patches
         /// </summary>
         [HarmonyPatch(typeof(Docker), nameof(Docker.Undock))]
         [HarmonyPostfix]
-        public static void Docker_Undock_Postfix(SpaceShip ship, List<NpcAgent>? __state, bool __runOriginal)
+        public static void Docker_Undock_Postfix(Docker __instance, SpaceShip ship, List<NpcAgent>? __state, bool __runOriginal)
         {
             if (!__runOriginal) return;
 
             try
             {
+                StationAutoNav.NotifyUndocked(__instance);
                 Undocked(ship, __state);
             }
             catch (Exception ex)
@@ -815,6 +860,63 @@ internal static class Patches
                 using NpcRegistry.ActingScope _ = NpcRegistry.Acting(agent);
                 if (value) agent.UnparkFromShip();
                 else agent.ParkWithShip();
+            }
+        }
+    }
+
+    [HarmonyPatch, Description("automatic station navigation invalidation when furniture moves")]
+    internal static class StationObstacles
+    {
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
+        [HarmonyPrefix]
+        public static void Furniture_Move_Prefix(Furniture __instance, bool __runOriginal, out Vector3? __state)
+        {
+            __state = null;
+            if (!__runOriginal || __instance == null) return;
+            __state = __instance.transform.position;
+        }
+
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Move))]
+        [HarmonyPostfix]
+        public static void Furniture_Move_Postfix(Furniture __instance, Vector3 position, Vector3? __state, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+
+            try
+            {
+                NotifyFurniture(__instance, __state, position);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(Furniture), nameof(Furniture.Destroy))]
+        [HarmonyPostfix]
+        public static void Furniture_Destroy_Postfix(Furniture __instance, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+
+            try
+            {
+                NotifyFurniture(__instance, null, null);
+            }
+            catch (Exception ex)
+            {
+                Failed(ex);
+            }
+        }
+
+        private static void NotifyFurniture(Furniture furniture, Vector3? previous, Vector3? destination)
+        {
+            if (furniture == null) return;
+            if (previous.HasValue) StationAutoNav.NotifyObstacleChanged(previous.Value, furniture.gameObject);
+            Vector3 current = furniture.transform.position;
+            StationAutoNav.NotifyObstacleChanged(current, furniture.gameObject);
+            if (destination.HasValue && (destination.Value - current).sqrMagnitude > 0.01f)
+            {
+                StationAutoNav.NotifyObstacleChanged(destination.Value, furniture.gameObject);
             }
         }
     }

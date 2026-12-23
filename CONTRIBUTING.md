@@ -14,7 +14,7 @@ its way, or in two mods getting in each other's way, belongs here.
 2. **A log.** In the game console `debug_level 2`, reproduce the problem, then take
    `BepInEx/LogOutput.log`. Add a plain-text note where things went wrong.
 3. **Positions, for navigation.** Where you stood, where the NPC stood, and which nav nodes are nearby
-   (`node_editor` shows them).
+   (`node_viewer` shows them).
 
 More on logs: [docs/logging.md](docs/logging.md).
 
@@ -32,7 +32,7 @@ More on logs: [docs/logging.md](docs/logging.md).
 4. Close the game before building. A successful build deploys `NPC.Core.dll` to
    `BepInEx/plugins/` and the preloader project deploys `INHL.EntrypointPatcher.dll` to
    `BepInEx/patchers/`. The [WanderingNpc sample](samples/WanderingNpc/README.md#building-and-installing)
-   deploys only when you opt in. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
+   deploys there too. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
    beside this repository to build it against your checkout.
 
 ```powershell
@@ -40,8 +40,8 @@ dotnet build NPC.Core/NPC.Core.slnx -c Release "-p:GameRoot=C:\Games\Isolated In
 ```
 
 Set the `GameRoot` environment variable before launching Visual Studio to use it for IDE builds.
-Automatic deployment requires an Isolated Inhale installation with BepInEx. Pass
-`-p:DeployToBepInEx=true` to require deployment or `-p:DeployToBepInEx=false` for a build only.
+A successful build always deploys when `GameRoot` points at an Isolated Inhale installation
+with BepInEx. Without an installation, deployment is skipped.
 
 Builds restore the pinned `BepInEx.AssemblyPublicizer.MSBuild` package and generate a compile-only
 publicized `Assembly-CSharp.dll` under `NPC.Core/obj`. The generated DLL and package are build-only:
@@ -60,7 +60,7 @@ The decompile and exports are the game developer's work and must never be commit
 - **Run the checks** that cover your change. See the [verification rules](AGENTS.md#3-code-conventions)
   for when to run the full suite or Stryker.
 
-  CI runs `python tools/doccheck.py` and `python tools/bundle_nodegraph.py --check`. It also runs
+  CI runs `python tools/doccheck.py`. It also runs
   `dotnet test tools/ReachChecks/ReachChecks.csproj -c Release` for reach planning against stubs
   and `dotnet test tools/EntrypointChecks/EntrypointChecks.csproj -c Release` for the preloader
   patcher. When `NpcAgent.Reach.cs` gains a dependency, add it to `tools/ReachChecks/Subject/Boundary.cs`.
@@ -125,11 +125,3 @@ For an NPC.Core release, set `NpcCorePlugin.Version` and the project `<Version>`
 value. Keep `AssemblyVersion` stable across binary-compatible releases so existing consumers
 retain the same assembly identity. BepInEx checks the plugin version for dependencies.
 Follow the [public API release steps](docs/api.md#9-changing-the-api).
-
-### Changing the shipped nav graph
-
-1. Edit the graph in game (F8 editor, see the [README](README.md#the-node-editor)). It saves to
-   `BepInEx/config/NPC.Core/nodegraph.json`.
-2. Regenerate the bundled copy - this also bumps `BundleVersion`, without which no one gets the update:
-   `python tools/bundle_nodegraph.py`
-3. Rebuild and commit `NPC.Core/Resources/nodegraph.bundled.json`.

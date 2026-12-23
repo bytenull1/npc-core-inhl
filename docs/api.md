@@ -92,18 +92,19 @@ dispatch takes effect on the next tick.
 
 ## 3. Navigation - `NPC.Core.Navigation`
 
-The shared walkable network combines authored nodes and generated ship waypoints ([navigation.md](navigation.md)).
+The shared walkable network is generated automatically for the player ship and the docked station ([navigation.md](navigation.md)).
 
 | Member | Use |
 |---|---|
 | `NavGraph.FindPath(start, goal, cameFrom?, avoidEntry?)` | a `NavPath`, or null. `start` is the floor under your NPC, never its body ([the-start-point-is-already-a-floor](invariants.md#the-start-point-is-already-a-floor)) |
+| `NavGraph.InvalidateGeneratedStation(reason?)` | drops the cached generated station/ship snapshots and raises the revision so the next read rebuilds (used after external geometry changes) |
 | `NavGraph.LastPathBlockedByDoor` | the last search failed on a door no NPC can open: wait, do not wander |
 | `NavGraph.CanReachEntry(start, waypoint)` | the one entry predicate; re-check a plan with it ([one-entry-predicate](invariants.md#one-entry-predicate)) |
 | `NavGraph.WaypointIsOnAReachableDeck` | whether an old plan is still worth walking |
-| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes(list, owner?, type?)`, `NearestActiveNodeOwner`, `TypeAt` | destinations; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)); `CollectActiveNodes` includes generated ship waypoints |
-| `NavGraph.CollectActiveIndoorOwners(list)` | fills a caller-owned list with distinct owners of live indoor routing nodes, including generated ship waypoints |
+| `NavGraph.RandomNode(owner?, outdoors?)`, `CollectActiveNodes(list, owner?, type?)`, `NearestActiveNodeOwner`, `TypeAt` | destinations across generated ship and docked-station nodes; `outdoors` picks the side of the airlocks ([navigation.md](navigation.md#node-types)) |
+| `NavGraph.CollectActiveIndoorOwners(list)` | fills a caller-owned list with distinct owners of live indoor routing nodes |
 | `NavGraph.TryVesselOf(t, out ship, out spaceObject)` | which vessel a scene object belongs to |
-| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read authored nodes by their existing indices, followed by generated ship waypoints. Ship waypoint indices can change when the layout changes |
+| `NavGraph.NodeCount`, `GetNodeWorld(i)`, `GetNodeOwner(i)`, `GetNodeType(i)`, `IsNodeActive(i)` | read generated ship structural nodes followed by docked-station structural nodes. Indices change when the ship layout or station snapshot rebuilds |
 | `NavPath` | `Waypoints`, `IsForced(i)` (arrived by a drawn link), `FloorY(i)` (the deck under it) |
 | `NavProbe.TryFloorHeight`, `FloorHeight`, `TryFloorCollider` | the floor under a point ([probes.md](probes.md#floor-probing)) |
 | `NavProbe.ThinLos`, `WalkLos`, `GroundIsContinuous` | walkability of a line |
@@ -234,7 +235,8 @@ where to go. Register the agent, not the brain. The whole contract: [agent.md](a
 |---|---|
 | `NpcIdentity(ModName, Name, Number)` | who it is; `Number` staggers its work and settles who steps aside |
 | `NpcBody` | the ragdoll, animated model, item blocker and step sounds |
-| `NpcAgentSettings` | what it may do, read live: speed, doors, space, mortality, suit, corpse, lifecare, debug lines |
+| `NpcAgentSettings` | what it may do, read live: speed, doors, space, mortality, suit, corpse, lifecare, and debug lines |
+| `NpcAgent.NavigationSource` | describes the active navigation source for the agent (`generated (<station>)`, `generated (ship)`, or `unavailable (<reason>)`) |
 | `INpcBrain` | the hooks the agent calls ([agent.md §3](agent.md#3-the-brain)) |
 | `NpcActivity`, `NpcRecovery` | the kind of walk, for stall recovery ([agent.md §4](agent.md#4-recovery)) |
 | `NpcAgent.Pursue`, `Wander`, `Stay`, `HeadAlongPlan`, `SimpleAdvance` | the walks ([agent.md §5](agent.md#5-walks)) |
@@ -254,7 +256,7 @@ Mods must not duplicate these, or two copies of the same state fight:
 
 - the nav graph and its files, `BepInEx/config/NPC.Core/`, and the node editor with its keys
   (F8, Insert, Numpad0, Delete, L, K, U, T, F6);
-- the console commands `npc_*`, `node_editor`, `debug_level`, `ai_disable`, `ai_notarget`;
+- the console commands `npc_*`, `node_viewer`, `debug_level`, `ai_disable`, `ai_notarget`;
 - the game's Interact key for NPCs, and the input handover to the UI
   ([one-interact-owner](invariants.md#one-interact-owner));
 - the sidecar extension `npccore`;

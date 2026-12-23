@@ -64,7 +64,7 @@ public static class NpcRooms
     {
         if (state || room == null) return true;
 
-        string? reason = doorOptimization ? DoorOccupant(room) : null;
+        string? reason = doorOptimization ? DoorOccupant(room) : LiveNpcOccupant(room);
         reason ??= ReasonToKeep(room);
         if (reason == null) return true;
 
@@ -74,6 +74,16 @@ public static class NpcRooms
                                " (logged once per room)");
         }
         return false;
+    }
+
+    private static string? LiveNpcOccupant(Room room)
+    {
+        foreach (INpc npc in NpcRegistry.Snapshot())
+        {
+            if (NpcRegistry.IsGone(npc) || !npc.IsActive || npc.IsDead) continue;
+            if (npc.TracksRoom(room) || room.Contains(npc.Transform.position)) return npc.Name + " is in it";
+        }
+        return null;
     }
 
     internal static string? DoorOccupant(Room room)

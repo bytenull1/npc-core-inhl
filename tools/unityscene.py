@@ -11,11 +11,12 @@ hard-codes the layouts it needs (GameObject, Transform, MonoBehaviour header, Mo
 No dependencies.
 
 Usage
-    python tools/unityscene.py tree [--root PATH] [--depth N] [--scripts]
-    python tools/unityscene.py find NAME            # GameObjects whose name contains NAME
-    python tools/unityscene.py script CLASS         # GameObjects carrying that MonoBehaviour
-    python tools/unityscene.py refs PATH            # GameObjects a GO's scripts reference
-    ... --data "<game>/<basename>_Data"        # if it isn't found by walking up
+    python tools/unityscene.py [--data "<game>/<basename>_Data"] tree [--root PATH] [--depth N] [--scripts]
+    python tools/unityscene.py [--data DATA] find NAME      # GameObjects whose name contains NAME
+    python tools/unityscene.py [--data DATA] script CLASS   # GameObjects carrying that MonoBehaviour
+    python tools/unityscene.py [--data DATA] refs PATH      # GameObjects a GO's scripts reference
+
+Pass --data before the subcommand when the data folder is not found by walking up.
 
 PATH is a slash path from a root, e.g. StaticObjects/StationParts. Inactive objects are
 shown with [off]. As a library: load_scene(), load_monoscripts(), Scene.

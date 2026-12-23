@@ -28,12 +28,13 @@ deck below passed as "same level", and the NPC walked into a railing.
 
 ### node-hover-not-height
 
-**Rule.** Cache a node's *hover* (`node.y − floorY`), never its absolute floor height.
+**Rule.** Store generated nodes in owner-local space at a fixed `NavGraph.NodeHoverHeight` (1 m)
+above their measured floor, never as an absolute world Y.
 
-**Why.** The hover survives the owner moving during flight; an absolute height goes stale
-every frame the world moves.
+**Why.** The offset survives the owner moving during flight; an absolute height goes stale every
+frame the world moves.
 
-**Enforced in.** `NavGraph.NodeHover` / `NodeFloorY`.
+**Enforced in.** `NavGraph.NodeFloorY`, `StationAutoNav.Generate.cs`.
 
 ### probe-buffers-must-not-truncate
 
@@ -73,18 +74,15 @@ from, so docked in the airlock it was not aboard, and in the Shipyard corridor i
 
 ### unprobeable-floors-keep-the-last-hover
 
-**Rule.** When no floor is found under a node, `NodeFloorY` uses that node's last measured
-hover, else the median hover of all measured nodes (`TypicalHover`). Never the marker's own Y,
-and never drop the node.
+**Rule.** Every graph node comes from `StationAutoNav` with a floor measured during generation, so
+`NodeFloorY(node, worldPos)` computes `worldPos.y - NodeHoverHeight` directly without re-probing.
+Non-node points still probe with `NavProbe.FloorHeight`.
 
-**Why.** Falling back to the marker put corridor nodes ~1 m "off deck", so they were rejected
-as entries while distant station nodes passed. Dropping unprobeable nodes was worse: it removed
-the docking corridor and the first node aboard. All markers are placed the same way, so the
-median is a real estimate.
+**Why.** Probing under a floating marker can miss a deck and push a node ~1 m "off deck", breaking
+entry seeding. Using the known generation hover keeps every node anchored to its true floor.
 
-**Enforced in.** `NavGraph.LastKnownHover` / `TypicalHover`, read by `NodeFloorY`, and through it by
-every plan's `FloorY` - including a goal that is a node - and by `NavGraph.FloorAt` (the reach-node
-search).
+**Enforced in.** `NavGraph.NodeFloorY`, read by `FindPathCore`, `CanReachEntry`,
+`WaypointIsOnAReachableDeck`, and `NavGraph.FloorAt`.
 
 ### the-start-point-is-already-a-floor
 
@@ -369,9 +367,12 @@ through glass and across decks.
 **Rule.** Before seeding, `FindPath` returns a one-waypoint plan when the goal is within
 `MaxGoalFinishDist`, on the same deck, door-clear and endpoint-clear
 ([an-endpoint-must-be-walkable-not-merely-visible](#an-endpoint-must-be-walkable-not-merely-visible)).
+For a generated station goal, the finish leg stays within one and a half tiles and also checks
+the walker capsule. This rule applies both before seeding and when completing a graph route.
 
-**Why.** The graph could answer a 3.7 m walk with a 17.6 m detour. This is the finish-leg
-predicate anchored at the NPC, so it can beeline no further than a finish already may.
+**Why.** A clear short walk can avoid a long detour through graph nodes. In a narrow generated
+aisle, sight and knee rays can clear a conduit or crate that the walker's body clips, causing
+the same blocked finish to be replanned repeatedly.
 
 **Enforced in.** `NavGraph.FindPath`, before seeding.
 
@@ -429,13 +430,13 @@ real nodes only.
 
 ### never-cache-node-world-positions
 
-**Rule.** Call `ToWorld` fresh in each graph query. Never cache world positions, owner
-transforms or docked state across frames.
+**Rule.** Transform local coordinates via `NodeWorld(node)` fresh in each graph query. Never cache
+world positions, owner transforms or docked state across frames.
 
 **Why.** The game moves the world around the ship, so station node positions drift during flight
 while their owner-local coordinates stay valid.
 
-**Enforced in.** `NavGraph.FindPath`, `RebuildEdges`, via a per-call `OwnerSnapshot`.
+**Enforced in.** `NavGraph.FindPathCore`, `NodeAt`, `CollectActiveNodes`, and `RandomNodeCore`.
 
 ### avoid-entry-bars-the-whole-search
 
@@ -689,17 +690,37 @@ new target and walked back down.
 
 ## Graph ownership
 
+### preview-ownership
+
+**Rule.** Generated navigation snapshots (`StationAutoNav`) live in memory and are never written to
+disk. Generated node IDs are negative and temporary. The **F8** overlay and routing read the exact
+same snapshot so drawn links always match walkable links.
+
+**Why.** Two placements can share every module ID, and stale on-disk graphs can outlive a layout
+change or ship edit.
+
+### room-streaming-inactive-colliders
+
+**Rule.** Sample and validate links against the same room collision shapes in either streaming
+state. Rebuild from the ordered geometry each time. Static geometry must yield identical
+station-local nodes and links even when rooms load in a different order.
+
+**Why.** `CampaignStation.LateUpdate` disables `ContentParent` for rooms without the player.
+Unity overlap queries omit those shapes. Feeding previously simplified points back into sampling
+also makes deduplication and link choices depend on which rooms were loaded earlier.
+
 ### a-ship-node-rides-its-room
 
-**Rule.** Generated ship nodes use room-local coordinates and stay in memory. The room's transform
-places them even when its contents unload. Generate nodes from walkable cells and author floor
-points for rooms without usable cell positions. Saved `"ship"` nodes are ignored on load and never
-bundled.
+**Rule.** Generated ship nodes use ship-local coordinates and stay in memory. The ship snapshot
+rebuilds when the room layout signature or dock membership changes, and ship barriers
+(`_shipAirlock`, `_shipDockGate`, `ShipWallGates`) refresh from the live airlock, docked station
+docker, and ship snapshot gates.
 
-**Why.** A ship editor can put a wall where a saved link crossed, mirror the floor under a node,
+**Why.** A ship editor can put a wall where a previous link crossed, mirror the floor under a node,
 or remove that floor entirely.
 
-**Enforced in.** `NavGraph.BuildShipTemplates`, `NavGraph.OwnerSnapshot` and `NavGraph.ShipLayoutSignature`.
+**Enforced in.** `StationAutoNav.EnsureFreshShip`, `NavGraph.RefreshShipBarriers`,
+`NavGraph.ShipLayoutSignature`, and `NavGraph.IsNodeLive`.
 
 ### a-station-owns-its-interior-by-reference
 
@@ -1086,7 +1107,7 @@ makes it again if not, logging that it did.
 alone does not keep them. The talk window and the node editor were each built once in `Awake` and were
 simply missing in game. Who destroys them is not known, which is why the re-make stays even with the flags.
 
-**Enforced in.** `NpcCorePlugin.PersistentObject` / `EnsureNodeEditor` / `NodeEditor`,
+**Enforced in.** `NpcCorePlugin.PersistentObject` / `EnsureNodeViewer` / `NodeViewer`,
 `NpcTalkWindow.Ensure`, both called from the `Tick` patch.
 
 ---
@@ -1153,7 +1174,7 @@ cannot.
 
 **Rule.** Console commands go through `NpcConsole.Register`. A name already taken - by the game,
 NPC.Core or another mod - is refused and logged with its owner, never overwritten. NPC.Core owns
-`npc_*`, `node_editor`, `debug_level`, `ai_disable` and `ai_notarget`; a mod prefixes its own.
+`npc_*`, `node_viewer`, `debug_level`, `ai_disable` and `ai_notarget`; a mod prefixes its own.
 
 **Why.** The game's command table is one dictionary written by indexer: the last mod to load silently
 replaced another's command.
@@ -1271,7 +1292,7 @@ turns it back on only while open.
 mod's allocation, causing a GC every few hundred ms. With layout on, Unity also runs a layout pass
 that allocates on every frame, even for a panel that returns at once.
 
-**Enforced in.** `NodeEditor.OnGUI`, `NpcTalkWindow.Update`, YourBuddy's `BuddyBehaviour.OnGUI` /
+**Enforced in.** `NodeViewer.OnGUI`, `NpcTalkWindow.Update`, YourBuddy's `BuddyBehaviour.OnGUI` /
 `StatusText` / `Awake`, `NavGraph.DescribeNodes`.
 
 ### unity-name-reads-allocate

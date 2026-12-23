@@ -65,41 +65,37 @@ Method = Awake
 | Setting | Section | Default | Description |
 |---|---|---|---|
 | `DebugLevel` | Debug | `1` | Log verbosity of every NPC mod: `0` warnings only, `1` normal, `2` path planning and gate audits, `3` per-frame obstacle reports. Also `debug_level`. |
-| `BundledGraph` | Navigation | `true` | Use the ready-made nav graph for each station you have not edited yourself. |
-| `EditorToggleKey` … `EditorSaveKey` | NodeEditor | F8, Insert, Delete, L, K, U, T, F6 | The node editor's keys. |
+| `EditorToggleKey`, `EditorPreviewKey`, `EditorInspectKey` | NodeEditor | F8, P, I | The navigation overlay's keys. |
 
 ## Console commands
 
 | Command | Arguments | Description |
 |---|---|---|
-| `npc_node` | `add`, `count`, `clear`, `save`, `list`, `remove <index>`, `link <a> <b>`, `unlink <index>`, `type <index> <ground\|stair>`, `bundled`, `unfork <owner>` | Manage the nav graph. `link` toggles a link; `bundled` shows which stations use the shipped graph; `unfork` hands one back to it. |
+| `npc_node` | `count`, `list` | Inspect the active generated ship and docked-station nodes. |
+| `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | Inspect or rebuild the generated station/ship navigation graph. |
 | `npc_gates` | – | Every gate in the scene and the doorway carve-out it was given. |
-| `node_editor` | – | Toggle the node editor overlay. |
+| `node_viewer` | – | Toggle the navigation overlay. |
 | `debug_level` | `<0-3>` | Log verbosity of every NPC mod. |
 | `ai_disable` | `[npc\|monster\|all] [on\|off]` | Switch off the AI of every NPC, of the Breathless, or both. Not saved; a save load clears it. |
 | `ai_notarget` | `[on\|off]` | The Breathless ignores you; NPCs can still be caught. Not saved. |
 
 ## The node editor
 
-NPCs use a bundled graph at stations and generate ship waypoints from installed rooms.
-Editing authored nodes saves an owner-specific copy to `BepInEx/config/NPC.Core/nodegraph.json`
-about 20 seconds after a change. `npc_node bundled` lists the sources, and
-`npc_node unfork <owner>` restores the bundled nodes for that owner after a restart.
+NPCs navigate using generated graphs built automatically from the player ship and the docked station
+([generated ship and station navigation](docs/navigation.md#generated-ship-and-station-navigation)).
+The `F8` overlay visualizes those generated nodes, links, dock bridge, and the nearest NPC's active
+route.
 
 | Key | Action |
 |-----|--------|
-| `F8` | Toggle the editor overlay |
-| `Insert` / `Numpad0` | Place a node at your position on a docked station |
-| `Delete` | Remove the nearest node on your deck |
-| `L` | Toggle connections and inspect the closest ship link |
-| `K` | Link two nodes - press once at one node, again at another (again on a linked pair removes it) |
-| `U` | Remove every link of the nearest node |
-| `T` | Ground <-> **Stair** node |
-| `F6` | Save nodes |
+| `F8` | Toggle the navigation overlay |
+| `P` | Toggle rendering of the generated ship and station overlay (on by default when opened) |
+| `I` | Toggle inspection of unreachable nodes and rejected crossings |
+| `O` | Toggle legacy manual/bundled nodes and blue ship-template waypoints (`NodeEditor.ShowLegacyOverlay`, off by default) |
 
-Generated waypoints appear as blue crosses. The panel shows their count and the nearest room.
-Generated links use green for usable
-and red for blocked. The panel identifies the closest link within 3 m and names its blocker.
+When generated navigation is active, `F8` shows the unified generated ship+station graph cleanly without
+legacy manual nodes or blue ship-template crosses underneath. Press `O` (or set `ShowLegacyOverlay = true`)
+to show legacy manual/bundled nodes and ship-template waypoints.
 See [the node editor reference](docs/reference.md#3-node-editor) for details.
 
 ---

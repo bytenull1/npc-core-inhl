@@ -15,12 +15,12 @@ Read this before opening source files, so you go straight to the two or three th
 | `NpcRegistry.cs` | every NPC of every mod; acting scope and log sources; bodies, claims, rooms across mods | [invariants](invariants.md#several-npc-mods) |
 | `NpcLog.cs` | the shared debug level and the acting source | [logging](logging.md) |
 | `NpcConsole.cs` | console commands of every mod, installed by one patch | [invariants](invariants.md#one-owner-per-console-command) |
-| `CoreCommands.cs` | `npc_node`, `npc_gates`, `node_editor`, `debug_level`, `ai_disable`, `ai_notarget` | [reference](reference.md#2-console-commands) |
+| `CoreCommands.cs` | `npc_node`, `npc_gates`, `node_viewer`, `debug_level`, `ai_disable`, `ai_notarget` | [reference](reference.md#2-console-commands) |
 | `SceneScan.cs` | the scene-sweep budget, and each frame's arrays | [invariants](invariants.md#scene-sweeps-are-budgeted) |
 | `Navigation/NavGraph.cs` | node storage and ownership, `TryVesselOf`, JSON persistence and import, edge cache, node floor cache, A\* (`FindPath`), `CanReachEntry` | [navigation](navigation.md) |
 | `Navigation/NavPath.cs`, `NodeType.cs` | a planned route; node kinds | [navigation](navigation.md#4-a-findpath) |
 | `Navigation/NavProbe.cs` | **every physics probe**: floors, line of sight, `CanSee`, collider filter, gate cache | [probes](probes.md) |
-| `Navigation/NodeEditor.cs` | F8 editor overlay, node and link placement | [reference](reference.md#3-node-editor) |
+| `Navigation/NodeViewer.cs` | F8 navigation overlay | [reference](reference.md#3-node-editor) |
 | `Navigation/StationRooms.cs` | the docked station's rooms by name, which nodes stand in each | [navigation](navigation.md#rooms-by-name) |
 | `World/NpcVessels.cs` | whose floor this is and which transform to ride (`FloorOwner`, `AnchorForOwner`, `InteriorOf`) | [game-model](game-model.md#2a-the-ship-never-moves---the-world-moves-around-it) |
 | `World/NpcDoors.cs` | what every NPC knows about doors: open or route around, codes, doorway sensors, airlocks, NPC closes; `INpcDoorUser` | [doors](doors.md) |
@@ -53,7 +53,7 @@ NpcCorePlugin ─▶ Patches ─┬─▶ NavGraph ─▶ NavProbe ─▶ NpcReg
                           ├─▶ NpcAgent (docking, rebuild, unload)
                           └─▶ NpcEvents ─▶ each mod's handlers
 NpcAgent ─▶ NavGraph, NavProbe, World, NpcRegistry;  ─▶ INpcBrain (the mod's)
-NodeEditor ─▶ NavGraph            NpcTalkWindow ─▶ NpcInteraction
+NodeViewer ─▶ NavGraph            NpcTalkWindow ─▶ NpcInteraction
 everything ─▶ SceneScan, NpcLog                           mods ─▶ everything public
 ```
 
@@ -95,14 +95,11 @@ build.
 
 | File | Written by | Content |
 |---|---|---|
-| `BepInEx/config/com.bytenull1.npccore.cfg` | BepInEx | settings; the first run imports YourBuddy's old graph, editor and debug-level keys |
-| `BepInEx/config/NPC.Core/nodegraph.json` | `NavGraph.Save` (F6, or 20 s after a change) | the player's own nodes and links per owner, and which owners they forked |
-| `BepInEx/config/NPC.Core/nodegraph.bundled.json` | `NavGraph.LoadBundled`, from an embedded resource | the shipped graph; rewritten when `BundleVersion` changes |
+| `BepInEx/config/com.bytenull1.npccore.cfg` | BepInEx | settings; the first run imports YourBuddy's old debug-level and overlay toggle keys |
 | `<game save folder>/SaveFiles/<save>.npccore` | `NpcSaves`, after the game writes that save | the door codes NPCs were told; only while there are any |
 | `<game save folder>/SaveFiles/<save>.<extension>` | `NpcSaves`, from each mod's callback | that mod's own state, such as YourBuddy's `.buddy` |
 
-`nodegraph.json` is user data and **evidence** for routing questions - read it. The bundled file is a
-build input: regenerate it with `tools/bundle_nodegraph.py`, never by hand. Sidecars go with their save:
+Navigation graphs are generated in memory and are never written to disk. Sidecars go with their save:
 NPC.Core deletes them when the game deletes or wipes saves, and prunes any whose save is gone.
 
 ## 5. Change impact - what else to update
@@ -118,8 +115,7 @@ NPC.Core deletes them when the game deletes or wipes saves, and prunes any whose
 | which layers a probe sees | only `NavProbe.ProbeLayers` / `BodyMaskFor` ([probe-what-the-body-collides-with](invariants.md#probe-what-the-body-collides-with)) |
 | a private game member | a direct call against the build-only publicized `Assembly-CSharp.dll`; never ship that copy |
 | a tuning constant | [reference.md](reference.md), and [same-level-tolerance-ceiling](invariants.md#same-level-tolerance-ceiling) |
-| the shipped node graph | regenerate with `tools/bundle_nodegraph.py` **and bump `BundleVersion`**, or installs won't pick it up |
-| which ship nodes are live | only `OwnerSnapshot` (`IsLive`, `WorldOf`) ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
+| which generated nodes are live | `NavGraph.IsNodeLive` / `NodeWorld` and `StationAutoNav` ([a-ship-node-rides-its-room](invariants.md#a-ship-node-rides-its-room)) |
 | matching a scene object to its vessel | only `TryVesselOf` ([a-station-owns-its-interior-by-reference](invariants.md#a-station-owns-its-interior-by-reference)) |
 | a game hook every NPC mod needs | a patch group here, never one per mod ([one-patch-per-game-hook](invariants.md#one-patch-per-game-hook)); an `NpcEvents` event or an optional interface if mods must act on it |
 | which doors NPCs may open, or route around | only `NpcDoors.MayOpen` / `BlocksRouting` ([opening-is-not-passing](invariants.md#opening-is-not-passing)) |

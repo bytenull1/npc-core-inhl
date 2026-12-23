@@ -1,1 +1,3 @@
 #nullable enable
+NPC.Core.Agents.NpcAgent.NavigationSource.get -> string!
+static NPC.Core.Navigation.NavGraph.InvalidateGeneratedStation(string? reason = null) -> void

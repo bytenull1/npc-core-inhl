@@ -21,23 +21,42 @@ internal sealed partial class StationAutoNav
             Mesh
         }
 
-        private readonly record struct Shape(
-            ShapeKind Kind,
-            Collider? Probe,
-            Collider Source,
-            Vector3 Min,
-            Vector3 Max,
-            Vector3 WorldCenter,
-            Quaternion InvRotation,
-            Vector3 HalfExtents,
-            Vector3 CapA,
-            Vector3 CapB,
-            float Radius,
-            bool IsCrate,
-            bool IsAirlockGate);
+        private sealed class Shape(
+            ShapeKind kind,
+            Collider? probe,
+            Collider source,
+            Vector3 min,
+            Vector3 max,
+            Vector3 worldCenter,
+            Quaternion worldRot,
+            Quaternion invRotation,
+            Vector3 halfExtents,
+            Vector3 capA,
+            Vector3 capB,
+            float radius,
+            bool isCrate,
+            bool isAirlockGate)
+        {
+            public readonly ShapeKind Kind = kind;
+            public readonly Collider? Probe = probe;
+            public readonly Collider Source = source;
+            public readonly Vector3 Min = min;
+            public readonly Vector3 Max = max;
+            public readonly Vector3 WorldCenter = worldCenter;
+            public readonly Quaternion WorldRot = worldRot;
+            public readonly Quaternion InvRotation = invRotation;
+            public readonly Vector3 HalfExtents = halfExtents;
+            public readonly Vector3 CapA = capA;
+            public readonly Vector3 CapB = capB;
+            public readonly float Radius = radius;
+            public readonly bool IsCrate = isCrate;
+            public readonly bool IsAirlockGate = isAirlockGate;
+        }
 
         private readonly Dictionary<Vector2Int, List<Shape>> buckets = [];
         private readonly HashSet<Collider> indexed = [];
+        private readonly List<Collider> buildColliders = [];
+        private static readonly List<Collider> FurnitureColliders = [];
         private GameObject? probes;
         private CapsuleCollider? capsule;
 
@@ -67,8 +86,11 @@ internal sealed partial class StationAutoNav
                 if (status.Room == null || status.Room.ContentParent == null) continue;
 
                 Transform content = status.Room.ContentParent;
-                foreach (Collider col in content.GetComponentsInChildren<Collider>(true))
+                buildColliders.Clear();
+                content.GetComponentsInChildren(true, buildColliders);
+                for (int ci = 0; ci < buildColliders.Count; ci++)
                 {
+                    Collider col = buildColliders[ci];
                     if (col == null || !col.enabled || col.isTrigger || col is CharacterController ||
                         (probeLayers & (1 << col.gameObject.layer)) == 0 ||
                         !IsActiveUnderContent(col.transform, content) ||
@@ -137,14 +159,14 @@ internal sealed partial class StationAutoNav
                     {
                         Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(box.center, scale);
                         Vector3 half = Vector3.Scale(box.size * 0.5f, absScale);
-                        return new Shape(ShapeKind.Box, null, source, min, max, worldCenter,
+                        return new Shape(ShapeKind.Box, null, source, min, max, worldCenter, worldRot,
                             Quaternion.Inverse(worldRot), half, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
                     }
                 case SphereCollider sphere:
                     {
                         Vector3 worldCenter = worldPos + worldRot * Vector3.Scale(sphere.center, scale);
                         float r = sphere.radius * Mathf.Max(absScale.x, Mathf.Max(absScale.y, absScale.z));
-                        return new Shape(ShapeKind.Sphere, null, source, min, max, worldCenter,
+                        return new Shape(ShapeKind.Sphere, null, source, min, max, worldCenter, worldRot,
                             Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, r, isCrate, isAirlockGate);
                     }
                 case CapsuleCollider cap:
@@ -157,7 +179,7 @@ internal sealed partial class StationAutoNav
                         float halfSeg = Mathf.Max(0f, h * 0.5f - r);
                         Vector3 localAxis = axis == 0 ? Vector3.right : (axis == 1 ? Vector3.up : Vector3.forward);
                         Vector3 worldAxis = worldRot * localAxis;
-                        return new Shape(ShapeKind.Capsule, null, source, min, max, worldCenter,
+                        return new Shape(ShapeKind.Capsule, null, source, min, max, worldCenter, worldRot,
                             Quaternion.identity, Vector3.zero, worldCenter - worldAxis * halfSeg,
                             worldCenter + worldAxis * halfSeg, r, isCrate, isAirlockGate);
                     }
@@ -166,7 +188,7 @@ internal sealed partial class StationAutoNav
                         // Active MeshColliders already have a live PhysX shape for ComputePenetration;
                         // only clone inactive ones in culled rooms.
                         Collider probe = mesh.gameObject.activeInHierarchy ? mesh : CopyMeshShape(mesh, scale);
-                        return new Shape(ShapeKind.Mesh, probe, source, min, max, worldPos,
+                        return new Shape(ShapeKind.Mesh, probe, source, min, max, worldPos, worldRot,
                             Quaternion.identity, Vector3.zero, Vector3.zero, Vector3.zero, 0f, isCrate, isAirlockGate);
                     }
                 default:
@@ -292,7 +314,7 @@ internal sealed partial class StationAutoNav
                                         capsuleConfigured = true;
                                     }
                                     if (Physics.ComputePenetration(capsule, center, Quaternion.identity, shape.Probe,
-                                        col.transform.position, col.transform.rotation, out _, out _))
+                                        shape.WorldCenter, shape.WorldRot, out _, out _))
                                     {
                                         return true;
                                     }
@@ -396,10 +418,13 @@ internal sealed partial class StationAutoNav
             return (p1 + d1 * s - (p2 + d2 * t)).sqrMagnitude;
         }
 
-        internal static bool IsMovableCrate(Collider col) =>
-            col.GetComponentInParent<Grabbable>(true) != null ||
-            col.name.StartsWith("MetalBox", System.StringComparison.OrdinalIgnoreCase) ||
-            col.name.StartsWith("CardboardBox", System.StringComparison.OrdinalIgnoreCase);
+        internal static bool IsMovableCrate(Collider col)
+        {
+            if (col.GetComponentInParent<Grabbable>(true) != null) return true;
+            string name = col.name;
+            return name.StartsWith("MetalBox", System.StringComparison.OrdinalIgnoreCase) ||
+                   name.StartsWith("CardboardBox", System.StringComparison.OrdinalIgnoreCase);
+        }
 
         private const float SmallObstacleMaxHeight = 0.45f;
         private const float SmallObstacleMaxFootprint = 0.65f;
@@ -445,16 +470,12 @@ internal sealed partial class StationAutoNav
             return true;
         }
 
-        private static bool IsStructuralObstacleName(string name) =>
-            name.StartsWith("Block", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Fence", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Pipe", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Conduit", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Structure", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Wall", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("stock.", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("shipyard.", System.StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Container", System.StringComparison.OrdinalIgnoreCase);
+        private static readonly string[] StructuralObstaclePrefixes =
+        [
+            "Block", "Fence", "Pipe", "Conduit", "Structure", "Wall", "stock.", "shipyard.", "Container"
+        ];
+
+        private static bool IsStructuralObstacleName(string name) => StartsWithAny(name, StructuralObstaclePrefixes);
 
         private static bool TryGetWorldSize(Collider col, out Vector3 size)
         {
@@ -483,8 +504,11 @@ internal sealed partial class StationAutoNav
             bool any = false;
             Vector3 min = Vector3.zero;
             Vector3 max = Vector3.zero;
-            foreach (Collider c in furniture.GetComponentsInChildren<Collider>(true))
+            FurnitureColliders.Clear();
+            furniture.GetComponentsInChildren(true, FurnitureColliders);
+            for (int i = 0; i < FurnitureColliders.Count; i++)
             {
+                Collider c = FurnitureColliders[i];
                 if (c == null || !c.enabled || c.isTrigger || c is CharacterController) continue;
                 if (!TryGetShapeBounds(c, out Bounds b)) continue;
                 Transform pose = c.transform;

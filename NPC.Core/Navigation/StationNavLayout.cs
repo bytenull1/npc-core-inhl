@@ -41,7 +41,12 @@ internal static class StationNavLayout
     /// Normalized XZ offsets within a single tile, ordered center-first, then inner cardinals,
     /// then edge midpoints, then inner diagonals.
     /// </summary>
-    internal readonly record struct OffsetCandidate(float X, float Z, float DistFromCenter);
+    internal readonly struct OffsetCandidate(float x, float z, float distFromCenter)
+    {
+        public readonly float X = x;
+        public readonly float Z = z;
+        public readonly float DistFromCenter = distFromCenter;
+    }
 
     internal static readonly OffsetCandidate[] TileOffsets = BuildTileOffsets();
 
@@ -75,7 +80,12 @@ internal static class StationNavLayout
         Preferred = 2
     }
 
-    internal readonly record struct CandidateScore(bool Valid, ClearanceRank Clearance, float DistFromCenter);
+    internal readonly struct CandidateScore(bool valid, ClearanceRank clearance, float distFromCenter)
+    {
+        public readonly bool Valid = valid;
+        public readonly ClearanceRank Clearance = clearance;
+        public readonly float DistFromCenter = distFromCenter;
+    }
 
     /// <summary>
     /// Returns true if candidate <paramref name="next"/> strictly beats <paramref name="best"/>.
@@ -201,19 +211,21 @@ internal static class StationNavLayout
         posSide.Clear();
         float near = Tile * 0.5f;
         float far = near + DoorApproachExtra;
-        Vector3[] offsets =
-        [
-            forward * near,
-            forward * far,
-            forward * near + right * DoorLateralFallback,
-            forward * near - right * DoorLateralFallback,
-            forward * far + right * DoorLateralFallback,
-            forward * far - right * DoorLateralFallback
-        ];
-        foreach (Vector3 offset in offsets)
+        Vector3 fwdNear = forward * near;
+        Vector3 fwdFar = forward * far;
+        Vector3 lat = right * DoorLateralFallback;
+
+        AddPair(origin, fwdNear, negSide, posSide);
+        AddPair(origin, fwdFar, negSide, posSide);
+        AddPair(origin, fwdNear + lat, negSide, posSide);
+        AddPair(origin, fwdNear - lat, negSide, posSide);
+        AddPair(origin, fwdFar + lat, negSide, posSide);
+        AddPair(origin, fwdFar - lat, negSide, posSide);
+
+        static void AddPair(Vector3 o, Vector3 offset, List<Vector3> neg, List<Vector3> pos)
         {
-            negSide.Add(origin - offset);
-            posSide.Add(origin + offset);
+            neg.Add(o - offset);
+            pos.Add(o + offset);
         }
     }
 
@@ -276,6 +288,8 @@ internal static class StationNavLayout
         }
     }
 
+    private static readonly float[] NudgedCornerShifts = [0.25f, 0.40f];
+
     /// <summary>
     /// Emits nudged right-angle corner candidates for joining disconnected components around
     /// tight furniture alcoves or chamfered walls (e.g. a U-shaped reception desk).
@@ -288,9 +302,9 @@ internal static class StationNavLayout
         Vector3 c2 = new(b.x, height, a.z);
         float sx = b.x >= a.x ? 1f : -1f;
         float sz = b.z >= a.z ? 1f : -1f;
-        float[] shifts = [0.25f, 0.40f];
-        foreach (float s in shifts)
+        for (int i = 0; i < NudgedCornerShifts.Length; i++)
         {
+            float s = NudgedCornerShifts[i];
             candidates.Add(c1 + new Vector3(sx * s, 0f, -sz * s * 0.5f));
             candidates.Add(c1 + new Vector3(sx * s, 0f, 0f));
             candidates.Add(c1 + new Vector3(0f, 0f, -sz * s));
@@ -333,7 +347,23 @@ internal static class StationNavLayout
         OutdoorUsable = 3
     }
 
-    internal readonly record struct ReachEdge(int To, float Cost, bool IsDoor, bool DoorAccessible, bool IsAirlock);
+    internal readonly struct ReachEdge
+    {
+        public readonly int To;
+        public readonly float Cost;
+        public readonly bool IsDoor;
+        public readonly bool DoorAccessible;
+        public readonly bool IsAirlock;
+
+        public ReachEdge(int To, float Cost, bool IsDoor, bool DoorAccessible, bool IsAirlock)
+        {
+            this.To = To;
+            this.Cost = Cost;
+            this.IsDoor = IsDoor;
+            this.DoorAccessible = DoorAccessible;
+            this.IsAirlock = IsAirlock;
+        }
+    }
 
     internal sealed class ReachResult
     {
@@ -395,27 +425,13 @@ internal static class StationNavLayout
         Queue<int> queue = result.ScratchQueue;
         queue.Clear();
 
+        ReachState[] states = result.States;
+        List<List<ReachEdge>>? adjList = adjacency as List<List<ReachEdge>>;
+        int outdoorLen = isOutdoor?.Length ?? 0;
+
         // Connected components over all non-airlock links (for diagnostics).
-        for (int start = 0; start < nodeCount; start++)
-        {
-            if (result.StructuralComponent[start] >= 0) continue;
-            int compId = result.StructuralComponentCount++;
-            result.StructuralComponent[start] = compId;
-            queue.Enqueue(start);
-            while (queue.Count > 0)
-            {
-                int cur = queue.Dequeue();
-                List<ReachEdge> edges = adjacency[cur];
-                for (int i = 0; i < edges.Count; i++)
-                {
-                    ReachEdge edge = edges[i];
-                    if (edge.IsAirlock || edge.To < 0 || edge.To >= nodeCount) continue;
-                    if (result.StructuralComponent[edge.To] >= 0) continue;
-                    result.StructuralComponent[edge.To] = compId;
-                    queue.Enqueue(edge.To);
-                }
-            }
-        }
+        result.StructuralComponentCount = LabelComponents(nodeCount, adjacency, adjList,
+            result.StructuralComponent, queue, skipBlockedDoors: false);
 
         // Pass 1: structural reachability from verified dock entries and airlock exterior entries
         // (including airlock links so chambers and airlock-separated rooms like FuelRefinery stay
@@ -423,8 +439,8 @@ internal static class StationNavLayout
         for (int i = 0; i < dockEntries.Count; i++)
         {
             int entry = dockEntries[i];
-            if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
-            result.States[entry] = ReachState.DoorGated;
+            if (entry < 0 || entry >= nodeCount || states[entry] != ReachState.Unreachable) continue;
+            states[entry] = ReachState.DoorGated;
             queue.Enqueue(entry);
         }
         if (outdoorEntries != null)
@@ -432,22 +448,22 @@ internal static class StationNavLayout
             for (int i = 0; i < outdoorEntries.Count; i++)
             {
                 int entry = outdoorEntries[i];
-                if (entry < 0 || entry >= nodeCount || result.States[entry] != ReachState.Unreachable) continue;
-                result.States[entry] = ReachState.DoorGated;
+                if (entry < 0 || entry >= nodeCount || states[entry] != ReachState.Unreachable) continue;
+                states[entry] = ReachState.DoorGated;
                 queue.Enqueue(entry);
             }
         }
         while (queue.Count > 0)
         {
             int cur = queue.Dequeue();
-            List<ReachEdge> edges = adjacency[cur];
-            for (int i = 0; i < edges.Count; i++)
+            List<ReachEdge> edges = adjList != null ? adjList[cur] : adjacency[cur];
+            int edgeCount = edges.Count;
+            for (int i = 0; i < edgeCount; i++)
             {
-                ReachEdge edge = edges[i];
-                if (edge.To < 0 || edge.To >= nodeCount) continue;
-                if (result.States[edge.To] != ReachState.Unreachable) continue;
-                result.States[edge.To] = ReachState.DoorGated;
-                queue.Enqueue(edge.To);
+                int to = edges[i].To;
+                if (to < 0 || to >= nodeCount || states[to] != ReachState.Unreachable) continue;
+                states[to] = ReachState.DoorGated;
+                queue.Enqueue(to);
             }
         }
 
@@ -455,24 +471,26 @@ internal static class StationNavLayout
         for (int i = 0; i < dockEntries.Count; i++)
         {
             int entry = dockEntries[i];
-            if (entry < 0 || entry >= nodeCount || result.States[entry] == ReachState.Usable) continue;
-            if (isOutdoor != null && entry < isOutdoor.Length && isOutdoor[entry]) continue;
-            result.States[entry] = ReachState.Usable;
+            if (entry < 0 || entry >= nodeCount || states[entry] == ReachState.Usable) continue;
+            if (isOutdoor != null && entry < outdoorLen && isOutdoor[entry]) continue;
+            states[entry] = ReachState.Usable;
             queue.Enqueue(entry);
         }
         while (queue.Count > 0)
         {
             int cur = queue.Dequeue();
-            List<ReachEdge> edges = adjacency[cur];
-            for (int i = 0; i < edges.Count; i++)
+            List<ReachEdge> edges = adjList != null ? adjList[cur] : adjacency[cur];
+            int edgeCount = edges.Count;
+            for (int i = 0; i < edgeCount; i++)
             {
                 ReachEdge edge = edges[i];
                 if (edge.IsDoor && !edge.DoorAccessible) continue;
-                if (edge.To < 0 || edge.To >= nodeCount || result.States[edge.To] == ReachState.Usable) continue;
-                if (isOutdoor != null && edge.To < isOutdoor.Length && isOutdoor[edge.To]) continue;
+                int to = edge.To;
+                if (to < 0 || to >= nodeCount || states[to] == ReachState.Usable) continue;
+                if (isOutdoor != null && to < outdoorLen && isOutdoor[to]) continue;
                 if (edge.IsAirlock && isOutdoor == null) continue;
-                result.States[edge.To] = ReachState.Usable;
-                queue.Enqueue(edge.To);
+                states[to] = ReachState.Usable;
+                queue.Enqueue(to);
             }
         }
 
@@ -483,63 +501,85 @@ internal static class StationNavLayout
             for (int i = 0; i < outdoorEntries.Count; i++)
             {
                 int entry = outdoorEntries[i];
-                if (entry < 0 || entry >= nodeCount || result.States[entry] == ReachState.Usable ||
-                    result.States[entry] == ReachState.OutdoorUsable) continue;
-                if (isOutdoor != null && entry < isOutdoor.Length && !isOutdoor[entry]) continue;
-                result.States[entry] = ReachState.OutdoorUsable;
+                if (entry < 0 || entry >= nodeCount || states[entry] == ReachState.Usable ||
+                    states[entry] == ReachState.OutdoorUsable) continue;
+                if (isOutdoor != null && entry < outdoorLen && !isOutdoor[entry]) continue;
+                states[entry] = ReachState.OutdoorUsable;
                 queue.Enqueue(entry);
             }
             while (queue.Count > 0)
             {
                 int cur = queue.Dequeue();
-                List<ReachEdge> edges = adjacency[cur];
-                for (int i = 0; i < edges.Count; i++)
+                List<ReachEdge> edges = adjList != null ? adjList[cur] : adjacency[cur];
+                int edgeCount = edges.Count;
+                for (int i = 0; i < edgeCount; i++)
                 {
                     ReachEdge edge = edges[i];
                     if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
-                    if (edge.To < 0 || edge.To >= nodeCount) continue;
-                    if (isOutdoor != null && edge.To < isOutdoor.Length && !isOutdoor[edge.To]) continue;
-                    if (result.States[edge.To] == ReachState.Usable ||
-                        result.States[edge.To] == ReachState.OutdoorUsable) continue;
-                    result.States[edge.To] = ReachState.OutdoorUsable;
-                    queue.Enqueue(edge.To);
+                    int to = edge.To;
+                    if (to < 0 || to >= nodeCount) continue;
+                    if (isOutdoor != null && to < outdoorLen && !isOutdoor[to]) continue;
+                    if (states[to] == ReachState.Usable || states[to] == ReachState.OutdoorUsable) continue;
+                    states[to] = ReachState.OutdoorUsable;
+                    queue.Enqueue(to);
                 }
             }
         }
 
         // Usable connected components (excluding door-blocked edges).
+        result.UsableComponentCount = LabelComponents(nodeCount, adjacency, adjList,
+            result.UsableComponent, queue, skipBlockedDoors: true);
+
+        int usable = 0, outdoor = 0, doorGated = 0, unreachable = 0;
+        for (int i = 0; i < nodeCount; i++)
+        {
+            switch (states[i])
+            {
+                case ReachState.Usable: usable++; break;
+                case ReachState.OutdoorUsable: outdoor++; break;
+                case ReachState.DoorGated: doorGated++; break;
+                default: unreachable++; break;
+            }
+        }
+        result.UsableCount = usable;
+        result.OutdoorUsableCount = outdoor;
+        result.DoorGatedCount = doorGated;
+        result.UnreachableCount = unreachable;
+        return result;
+    }
+
+    private static int LabelComponents(
+        int nodeCount,
+        IReadOnlyList<List<ReachEdge>> adjacency,
+        List<List<ReachEdge>>? adjList,
+        int[] components,
+        Queue<int> queue,
+        bool skipBlockedDoors)
+    {
+        int count = 0;
         for (int start = 0; start < nodeCount; start++)
         {
-            if (result.UsableComponent[start] >= 0) continue;
-            int compId = result.UsableComponentCount++;
-            result.UsableComponent[start] = compId;
+            if (components[start] >= 0) continue;
+            int compId = count++;
+            components[start] = compId;
             queue.Enqueue(start);
             while (queue.Count > 0)
             {
                 int cur = queue.Dequeue();
-                List<ReachEdge> edges = adjacency[cur];
-                for (int i = 0; i < edges.Count; i++)
+                List<ReachEdge> edges = adjList != null ? adjList[cur] : adjacency[cur];
+                int edgeCount = edges.Count;
+                for (int i = 0; i < edgeCount; i++)
                 {
                     ReachEdge edge = edges[i];
-                    if (edge.IsAirlock || (edge.IsDoor && !edge.DoorAccessible)) continue;
-                    if (edge.To < 0 || edge.To >= nodeCount || result.UsableComponent[edge.To] >= 0) continue;
-                    result.UsableComponent[edge.To] = compId;
-                    queue.Enqueue(edge.To);
+                    if (edge.IsAirlock || (skipBlockedDoors && edge.IsDoor && !edge.DoorAccessible)) continue;
+                    int to = edge.To;
+                    if (to < 0 || to >= nodeCount || components[to] >= 0) continue;
+                    components[to] = compId;
+                    queue.Enqueue(to);
                 }
             }
         }
-
-        for (int i = 0; i < nodeCount; i++)
-        {
-            switch (result.States[i])
-            {
-                case ReachState.Usable: result.UsableCount++; break;
-                case ReachState.OutdoorUsable: result.OutdoorUsableCount++; break;
-                case ReachState.DoorGated: result.DoorGatedCount++; break;
-                default: result.UnreachableCount++; break;
-            }
-        }
-        return result;
+        return count;
     }
 
     internal const float AxisTolerance = 0.02f;
@@ -681,23 +721,21 @@ internal static class StationNavLayout
     /// </summary>
     internal static bool SegmentsCross2D(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
-        if (SameXZ(a, c) || SameXZ(a, d) || SameXZ(b, c) || SameXZ(b, d)) return false;
-        float d1 = Cross2D(c, d, a);
-        float d2 = Cross2D(c, d, b);
-        float d3 = Cross2D(a, b, c);
-        float d4 = Cross2D(a, b, d);
+        float dx, dz;
+        dx = a.x - c.x; dz = a.z - c.z; if (dx * dx + dz * dz < 1e-4f) return false;
+        dx = a.x - d.x; dz = a.z - d.z; if (dx * dx + dz * dz < 1e-4f) return false;
+        dx = b.x - c.x; dz = b.z - c.z; if (dx * dx + dz * dz < 1e-4f) return false;
+        dx = b.x - d.x; dz = b.z - d.z; if (dx * dx + dz * dz < 1e-4f) return false;
+
+        float cdx = d.x - c.x, cdz = d.z - c.z;
+        float d1 = cdx * (a.z - c.z) - cdz * (a.x - c.x);
+        float d2 = cdx * (b.z - c.z) - cdz * (b.x - c.x);
         const float eps = 1e-4f;
-        return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
-               ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
-    }
+        if (!((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps))) return false;
 
-    private static bool SameXZ(Vector3 a, Vector3 b)
-    {
-        float dx = a.x - b.x;
-        float dz = a.z - b.z;
-        return dx * dx + dz * dz < 1e-4f;
+        float abx = b.x - a.x, abz = b.z - a.z;
+        float d3 = abx * (c.z - a.z) - abz * (c.x - a.x);
+        float d4 = abx * (d.z - a.z) - abz * (d.x - a.x);
+        return (d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps);
     }
-
-    private static float Cross2D(Vector3 o, Vector3 a, Vector3 b) =>
-        (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
 }

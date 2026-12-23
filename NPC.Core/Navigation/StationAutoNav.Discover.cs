@@ -8,8 +8,46 @@ namespace NPC.Core.Navigation;
 
 internal sealed partial class StationAutoNav
 {
+    private static readonly HashSet<string> ExcludedSubtreeNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SimplifiedParts",
+        "Ceil",
+        "Walls",
+        "Windows",
+        "Piles",
+        "Deco",
+        "SolarPanels",
+        "AsteroidCluster",
+        "Asteroids",
+        "NavNodes"
+    };
+
+    private static readonly string[] NonFloorPrefixes =
+    [
+        "BlockWall", "BlockCeil", "Fence", "BlockBump", "BlockPile",
+        "BlockStructure", "StructurePile", "Pipe", "HugeFuelTank",
+        "StaicasePlayerCollision", "StaircasePlayerCollision"
+    ];
+
+    private static readonly string[] FloorPrefixes =
+    [
+        "BlockFloor", "BlockAirlock", "stock.floor.", "shipyard.floor.", "stock.hull.dock-"
+    ];
+
     private readonly HashSet<Transform> roomContentRoots = [];
     private readonly HashSet<Transform> visitedTiles = [];
+    private readonly Dictionary<Transform, bool> excludedCache = [];
+    private readonly List<Transform> scanTransforms = [];
+    private readonly List<Collider> scanColliders = [];
+
+    private static bool StartsWithAny(string value, string[] prefixes)
+    {
+        for (int i = 0; i < prefixes.Length; i++)
+        {
+            if (value.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Discovers walkable floors, slopes, stairs, and passage doors for any station — using
@@ -43,6 +81,7 @@ internal sealed partial class StationAutoNav
         Transform st = station.transform;
         roomContentRoots.Clear();
         visitedTiles.Clear();
+        excludedCache.Clear();
 
         for (int i = 0; i < station.Rooms.Count; i++)
         {
@@ -50,7 +89,7 @@ internal sealed partial class StationAutoNav
             if (r != null && r.ContentParent != null) roomContentRoots.Add(r.ContentParent);
         }
 
-        int probeLayers = NavProbe.ProbeLayers;
+        int probeLayers = cachedProbeLayers;
         if (station.contentParent != null)
         {
             ScanStationRoot(station.contentParent.transform, st, probeLayers);
@@ -75,6 +114,9 @@ internal sealed partial class StationAutoNav
 
         roomContentRoots.Clear();
         visitedTiles.Clear();
+        excludedCache.Clear();
+        scanTransforms.Clear();
+        scanColliders.Clear();
         return tiles.Count > 0 || flights.Count > 0;
     }
 
@@ -84,8 +126,11 @@ internal sealed partial class StationAutoNav
 
         // First discover BlockStairs transforms directly (stock FuelStation puts the ramp collider
         // on sibling StaicasePlayerCollision objects rather than on BlockStairs itself).
-        foreach (Transform t in root.GetComponentsInChildren<Transform>(false))
+        scanTransforms.Clear();
+        root.GetComponentsInChildren(false, scanTransforms);
+        for (int i = 0; i < scanTransforms.Count; i++)
         {
+            Transform t = scanTransforms[i];
             if (t == null || IsUnderExcludedSubtree(t, root)) continue;
             if (!t.name.StartsWith("BlockStairs", StringComparison.OrdinalIgnoreCase)) continue;
             if ((t.lossyScale - Vector3.one).magnitude <= 0.01f &&
@@ -96,8 +141,11 @@ internal sealed partial class StationAutoNav
             }
         }
 
-        foreach (Collider col in root.GetComponentsInChildren<Collider>(false))
+        scanColliders.Clear();
+        root.GetComponentsInChildren(false, scanColliders);
+        for (int i = 0; i < scanColliders.Count; i++)
         {
+            Collider col = scanColliders[i];
             if (col == null || !col.enabled || col.isTrigger || col is CharacterController) continue;
             if ((probeLayers & (1 << col.gameObject.layer)) == 0) continue;
 
@@ -122,7 +170,7 @@ internal sealed partial class StationAutoNav
                 continue;
             }
 
-            if (!IsStructuralFloor(col, t, root, out bool isSlope, out Transform tileRoot)) continue;
+            if (!IsStructuralFloor(col, t, name, root, out bool isSlope, out Transform tileRoot)) continue;
 
             floors.Add(t);
             if (tileRoot != t) floors.Add(tileRoot);
@@ -141,55 +189,34 @@ internal sealed partial class StationAutoNav
 
     private bool IsUnderExcludedSubtree(Transform t, Transform stopAt)
     {
-        for (Transform? cur = t; cur != null && cur != stopAt; cur = cur.parent)
+        if (t == stopAt) return false;
+        if (excludedCache.TryGetValue(t, out bool cached)) return cached;
+
+        bool result = roomContentRoots.Contains(t) || ExcludedSubtreeNames.Contains(t.name);
+        if (!result)
         {
-            if (roomContentRoots.Contains(cur)) return true;
-            string n = cur.name;
-            if (n.Equals("SimplifiedParts", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Ceil", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Walls", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Windows", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Piles", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Deco", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("SolarPanels", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("AsteroidCluster", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("Asteroids", StringComparison.OrdinalIgnoreCase) ||
-                n.Equals("NavNodes", StringComparison.OrdinalIgnoreCase))
+            Transform? parent = t.parent;
+            if (parent != null && parent != stopAt)
             {
-                return true;
+                result = IsUnderExcludedSubtree(parent, stopAt);
             }
         }
-        return false;
+        excludedCache[t] = result;
+        return result;
     }
 
-    private static bool IsStructuralFloor(Collider col, Transform t, Transform root, out bool isSlope, out Transform tileRoot)
+    private static bool IsStructuralFloor(Collider col, Transform t, string name, Transform root, out bool isSlope, out Transform tileRoot)
     {
         isSlope = false;
         tileRoot = t;
-        string name = t.name;
 
         // Exclude known non-floor structural elements (walls, ceilings, fences, bumps, piles, stairs).
-        if (name.StartsWith("BlockWall", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("BlockCeil", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Fence", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("BlockBump", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("BlockPile", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("BlockStructure", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("StructurePile", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("Pipe", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("HugeFuelTank", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("StaicasePlayerCollision", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("StaircasePlayerCollision", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("Asteroid", StringComparison.OrdinalIgnoreCase))
+        if (StartsWithAny(name, NonFloorPrefixes) || name.Contains("Asteroid", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        if (name.StartsWith("BlockFloor", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("BlockAirlock", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("stock.floor.", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("shipyard.floor.", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("stock.hull.dock-", StringComparison.OrdinalIgnoreCase))
+        if (StartsWithAny(name, FloorPrefixes))
         {
             isSlope = name.Contains("Slope", StringComparison.OrdinalIgnoreCase) ||
                       name.Contains("Ramp", StringComparison.OrdinalIgnoreCase);
@@ -201,11 +228,7 @@ internal sealed partial class StationAutoNav
         if (parent != null && parent != root)
         {
             string pname = parent.name;
-            if (pname.StartsWith("BlockFloor", StringComparison.OrdinalIgnoreCase) ||
-                pname.StartsWith("BlockAirlock", StringComparison.OrdinalIgnoreCase) ||
-                pname.StartsWith("stock.floor.", StringComparison.OrdinalIgnoreCase) ||
-                pname.StartsWith("shipyard.floor.", StringComparison.OrdinalIgnoreCase) ||
-                pname.StartsWith("stock.hull.dock-", StringComparison.OrdinalIgnoreCase))
+            if (StartsWithAny(pname, FloorPrefixes))
             {
                 tileRoot = parent;
                 isSlope = pname.Contains("Slope", StringComparison.OrdinalIgnoreCase) ||
@@ -249,8 +272,11 @@ internal sealed partial class StationAutoNav
             if (room.ContentParent != null) roomContentRoots.Add(room.ContentParent);
 
             // Register structural colliders inside this CustomRoom as walkable floors so GroundNear accepts them.
-            foreach (Collider col in room.GetComponentsInChildren<Collider>(false))
+            scanColliders.Clear();
+            room.GetComponentsInChildren(false, scanColliders);
+            for (int ci = 0; ci < scanColliders.Count; ci++)
             {
+                Collider col = scanColliders[ci];
                 if (col == null || !col.enabled || col.isTrigger || col is CharacterController) continue;
                 if ((probeLayers & (1 << col.gameObject.layer)) == 0) continue;
                 if (room.ContentParent != null && col.transform.IsChildOf(room.ContentParent)) continue;
@@ -302,6 +328,7 @@ internal sealed partial class StationAutoNav
 
         roomContentRoots.Clear();
         visitedTiles.Clear();
+        scanColliders.Clear();
         return tiles.Count > 0 || ship.Airlock != null;
     }
 

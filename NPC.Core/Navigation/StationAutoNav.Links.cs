@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using static NPC.Core.Navigation.StationNavLayout;
@@ -6,10 +7,57 @@ namespace NPC.Core.Navigation;
 
 internal sealed partial class StationAutoNav
 {
-    private readonly record struct NeighborPair(int A, int B, float Distance);
-    private readonly record struct OffsetOption(Vector3 World, Vector3 Local, Vector3 Normal, ClearanceRank Clearance, float Dist);
+    private readonly struct NeighborPair(int a, int b, float distance) : IComparable<NeighborPair>
+    {
+        public readonly int A = a;
+        public readonly int B = b;
+        public readonly float Distance = distance;
+
+        public int CompareTo(NeighborPair other)
+        {
+            int order = Distance.CompareTo(other.Distance);
+            if (order == 0) order = A.CompareTo(other.A);
+            return order == 0 ? B.CompareTo(other.B) : order;
+        }
+    }
+
+    private readonly struct OffsetOption(Vector3 world, Vector3 local, Vector3 normal, ClearanceRank clearance, float dist)
+    {
+        public readonly Vector3 World = world;
+        public readonly Vector3 Local = local;
+        public readonly Vector3 Normal = normal;
+        public readonly ClearanceRank Clearance = clearance;
+        public readonly float Dist = dist;
+    }
+
     private readonly Queue<int> localSearch = new();
-    private readonly Dictionary<int, float> localCosts = [];
+    private float[] localCostBuf = [];
+    private int[] localCostStamp = [];
+    private int localSearchStamp;
+    private readonly (Vector3 P1, Vector3 P2)[] twoStepCandidates = new (Vector3, Vector3)[4];
+
+    private int BeginLocalSearch(int nodeCount, int start)
+    {
+        if (localCostBuf.Length < nodeCount)
+        {
+            int nextSize = Math.Max(nodeCount, Math.Max(64, localCostBuf.Length * 2));
+            localCostBuf = new float[nextSize];
+            localCostStamp = new int[nextSize];
+            localSearchStamp = 0;
+        }
+        int stamp = ++localSearchStamp;
+        if (stamp == int.MaxValue)
+        {
+            Array.Clear(localCostStamp, 0, localCostStamp.Length);
+            localSearchStamp = 1;
+            stamp = 1;
+        }
+        localSearch.Clear();
+        localSearch.Enqueue(start);
+        localCostStamp[start] = stamp;
+        localCostBuf[start] = 0f;
+        return stamp;
+    }
 
     private bool LinkCardinalSliced(Snapshot snap, BuildJob job, long sliceStart, double budgetMs)
     {
@@ -64,9 +112,9 @@ internal sealed partial class StationAutoNav
             }
             if ((i & 7) == 7 && ElapsedMs(sliceStart) >= budgetMs) return false;
         }
-        job.RampFallbacks.Sort(ComparePairs);
-        job.Gaps.Sort(ComparePairs);
-        job.Turns.Sort(ComparePairs);
+        job.RampFallbacks.Sort();
+        job.Gaps.Sort();
+        job.Turns.Sort();
         return true;
     }
 
@@ -195,17 +243,14 @@ internal sealed partial class StationAutoNav
         float sx = b.LocalFeet.x >= a.LocalFeet.x ? 1f : -1f;
         float sz = b.LocalFeet.z >= a.LocalFeet.z ? 1f : -1f;
 
-        (Vector3 P1, Vector3 P2)[] candidates =
-        [
-            (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z - sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z - sz * 0.18f)),
-            (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z + sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z + sz * 0.18f)),
-            (new(b.LocalFeet.x - sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x - sx * 0.18f, y, b.LocalFeet.z)),
-            (new(b.LocalFeet.x + sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x + sx * 0.18f, y, b.LocalFeet.z))
-        ];
+        twoStepCandidates[0] = (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z - sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z - sz * 0.18f));
+        twoStepCandidates[1] = (new(a.LocalFeet.x + sx * 0.35f, y, b.LocalFeet.z + sz * 0.18f), new(b.LocalFeet.x, y, b.LocalFeet.z + sz * 0.18f));
+        twoStepCandidates[2] = (new(b.LocalFeet.x - sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x - sx * 0.18f, y, b.LocalFeet.z));
+        twoStepCandidates[3] = (new(b.LocalFeet.x + sx * 0.18f, y, a.LocalFeet.z + sz * 0.35f), new(b.LocalFeet.x + sx * 0.18f, y, b.LocalFeet.z));
 
-        for (int c = 0; c < candidates.Length; c++)
+        for (int c = 0; c < twoStepCandidates.Length; c++)
         {
-            var (raw1, raw2) = candidates[c];
+            var (raw1, raw2) = twoStepCandidates[c];
             if ((raw1 - a.LocalFeet).sqrMagnitude < 0.09f || (raw2 - b.LocalFeet).sqrMagnitude < 0.01f ||
                 (raw2 - raw1).sqrMagnitude < 0.09f) continue;
 
@@ -284,31 +329,30 @@ internal sealed partial class StationAutoNav
         if (budget <= 0f) return false;
 
         // Only a genuinely short existing path makes the local connection redundant.
-        localSearch.Clear();
-        localCosts.Clear();
-        localSearch.Enqueue(pair.A);
-        localCosts.Add(pair.A, 0f);
+        return !HasShortAdjacencyPath(snap, pair.A, pair.B, budget);
+    }
+
+    private bool HasShortAdjacencyPath(Snapshot snap, int start, int goal, float budget)
+    {
+        int stamp = BeginLocalSearch(snap.Nodes.Count, start);
         while (localSearch.Count > 0)
         {
             int current = localSearch.Dequeue();
-            float cost = localCosts[current];
-            foreach (ReachEdge edge in snap.Adjacency[current])
+            float cost = localCostBuf[current];
+            List<ReachEdge> edges = snap.Adjacency[current];
+            for (int i = 0; i < edges.Count; i++)
             {
+                ReachEdge edge = edges[i];
                 float next = cost + edge.Cost;
-                if (next > budget || localCosts.TryGetValue(edge.To, out float previous) && next >= previous) continue;
-                if (edge.To == pair.B) return false;
-                localCosts[edge.To] = next;
-                localSearch.Enqueue(edge.To);
+                int to = edge.To;
+                if (next > budget || (localCostStamp[to] == stamp && next >= localCostBuf[to])) continue;
+                if (to == goal) return true;
+                localCostStamp[to] = stamp;
+                localCostBuf[to] = next;
+                localSearch.Enqueue(to);
             }
         }
-        return true;
-    }
-
-    private static int ComparePairs(NeighborPair a, NeighborPair b)
-    {
-        int order = a.Distance.CompareTo(b.Distance);
-        if (order == 0) order = a.A.CompareTo(b.A);
-        return order == 0 ? a.B.CompareTo(b.B) : order;
+        return false;
     }
 
     private bool TryLink(Snapshot snap, int i, int j, Gate? door = null, bool reportRejection = false)
@@ -429,25 +473,7 @@ internal sealed partial class StationAutoNav
         GeneratedNode a = snap.Nodes[pair.A];
         GeneratedNode b = snap.Nodes[pair.B];
         float straight = Vector3.Distance(a.LocalFeet, b.LocalFeet);
-        float largeBudget = straight * 2.2f + Tile;
-        localSearch.Clear();
-        localCosts.Clear();
-        localSearch.Enqueue(pair.A);
-        localCosts.Add(pair.A, 0f);
-        while (localSearch.Count > 0)
-        {
-            int current = localSearch.Dequeue();
-            float cost = localCosts[current];
-            foreach (ReachEdge edge in snap.Adjacency[current])
-            {
-                float next = cost + edge.Cost;
-                if (next > largeBudget || localCosts.TryGetValue(edge.To, out float previous) && next >= previous) continue;
-                if (edge.To == pair.B) return false;
-                localCosts[edge.To] = next;
-                localSearch.Enqueue(edge.To);
-            }
-        }
-        return true;
+        return !HasShortAdjacencyPath(snap, pair.A, pair.B, straight * 2.2f + Tile);
     }
 
     private bool TryBridge(Snapshot snap, NeighborPair pair, Vector3 local, float minLeg = MinBridgeClearDist)
@@ -635,7 +661,7 @@ internal sealed partial class StationAutoNav
                 }
             }
         }
-        pairs.Sort(ComparePairs);
+        pairs.Sort();
         for (int p = 0; p < pairs.Count; p++)
         {
             NeighborPair pair = pairs[p];
@@ -758,21 +784,54 @@ internal sealed partial class StationAutoNav
         if (job.DiagCount == null)
         {
             job.DiagCount = new int[count];
+            int[] activeDeg = new int[count];
+            job.ActiveDegree = activeDeg;
+            HashSet<int>? dirtyRooms = job.DirtyRooms;
+
+            for (int i = 0; i < snap.Links.Count; i++)
+            {
+                GeneratedLink link = snap.Links[i];
+                if (link.A < 0 || link.B < 0 || removed[link.A] || removed[link.B]) continue;
+                activeDeg[link.A]++;
+                activeDeg[link.B]++;
+                if (!IsFlatLink(link)) continue;
+                GeneratedNode na = snap.Nodes[link.A];
+                GeneratedNode nb = snap.Nodes[link.B];
+                if (na.RoomIndex != nb.RoomIndex || na.IsOutdoor != nb.IsOutdoor) continue;
+                if (link.IsOpenDiagonal)
+                {
+                    job.DiagCount[link.A]++;
+                    job.DiagCount[link.B]++;
+                }
+                if (dirtyRooms != null && !dirtyRooms.Contains(na.RoomIndex)) continue;
+                Vector3 p = na.LocalFeet;
+                Vector3 q = nb.LocalFeet;
+                FlatSegment2D seg = new(p, q, na.RoomIndex, na.IsOutdoor,
+                    Mathf.Min(p.x, q.x), Mathf.Max(p.x, q.x), Mathf.Min(p.z, q.z), Mathf.Max(p.z, q.z));
+                int segIdx = job.ActiveEdges.Count;
+                job.ActiveEdges.Add(seg);
+                IndexEdgeSegment(job.EdgeGrid, seg, segIdx);
+            }
+
             int bucketRadius = Mathf.CeilToInt(MaxOpenDiagonalDist / BucketSize);
             for (int i = 0; i < count; i++)
             {
                 if (removed[i]) continue;
                 GeneratedNode a = snap.Nodes[i];
                 if (a.Kind != NodeKind.Flat || a.Clearance == ClearanceRank.Blocked) continue;
+                if (dirtyRooms != null && !dirtyRooms.Contains(a.RoomIndex)) continue;
+                if (!CanAddOpenDiagonal(activeDeg[i], job.DiagCount[i])) continue;
                 Vector2Int key = Bucket(a.LocalFeet);
                 for (int dx = -bucketRadius; dx <= bucketRadius; dx++)
                 {
                     for (int dz = -bucketRadius; dz <= bucketRadius; dz++)
                     {
                         if (!nodeBuckets.TryGetValue(new Vector2Int(key.x + dx, key.y + dz), out List<int>? bucket)) continue;
-                        foreach (int j in bucket)
+                        for (int bi = 0; bi < bucket.Count; bi++)
                         {
+                            int j = bucket[bi];
                             if (j <= i || removed[j]) continue;
+                            if (!CanAddOpenDiagonal(activeDeg[j], job.DiagCount[j])) continue;
                             GeneratedNode b = snap.Nodes[j];
                             if (b.Kind != NodeKind.Flat || b.Clearance == ClearanceRank.Blocked) continue;
                             if (b.RoomIndex != a.RoomIndex || b.IsOutdoor != a.IsOutdoor) continue;
@@ -786,35 +845,15 @@ internal sealed partial class StationAutoNav
                 }
             }
             if (job.DiagCandidates.Count == 0) return true;
-            job.DiagCandidates.Sort(ComparePairs);
-
-            for (int i = 0; i < snap.Links.Count; i++)
-            {
-                GeneratedLink link = snap.Links[i];
-                if (link.A < 0 || link.B < 0 || removed[link.A] || removed[link.B] || !IsFlatLink(link)) continue;
-                GeneratedNode na = snap.Nodes[link.A];
-                GeneratedNode nb = snap.Nodes[link.B];
-                if (na.RoomIndex != nb.RoomIndex || na.IsOutdoor != nb.IsOutdoor) continue;
-                if (link.IsOpenDiagonal)
-                {
-                    job.DiagCount[link.A]++;
-                    job.DiagCount[link.B]++;
-                }
-                Vector3 p = na.LocalFeet;
-                Vector3 q = nb.LocalFeet;
-                FlatSegment2D seg = new(p, q, na.RoomIndex, na.IsOutdoor,
-                    Mathf.Min(p.x, q.x), Mathf.Max(p.x, q.x), Mathf.Min(p.z, q.z), Mathf.Max(p.z, q.z));
-                int segIdx = job.ActiveEdges.Count;
-                job.ActiveEdges.Add(seg);
-                IndexEdgeSegment(job.EdgeGrid, seg, segIdx);
-            }
+            job.DiagCandidates.Sort();
         }
 
+        if (job.ActiveDegree is not { } activeDegree) return true;
         while (job.DiagCursor < job.DiagCandidates.Count)
         {
             NeighborPair pair = job.DiagCandidates[job.DiagCursor++];
-            if (CanAddOpenDiagonal(ActiveDegree(snap, pair.A, incident[pair.A], removed), job.DiagCount[pair.A]) &&
-                CanAddOpenDiagonal(ActiveDegree(snap, pair.B, incident[pair.B], removed), job.DiagCount[pair.B]))
+            if (CanAddOpenDiagonal(activeDegree[pair.A], job.DiagCount[pair.A]) &&
+                CanAddOpenDiagonal(activeDegree[pair.B], job.DiagCount[pair.B]))
             {
                 GeneratedNode a = snap.Nodes[pair.A];
                 GeneratedNode b = snap.Nodes[pair.B];
@@ -854,6 +893,8 @@ internal sealed partial class StationAutoNav
                         AddFlatLinkTracked(snap, incident, pair.A, pair.B, isOpenDiagonal: true);
                         job.DiagCount[pair.A]++;
                         job.DiagCount[pair.B]++;
+                        activeDegree[pair.A]++;
+                        activeDegree[pair.B]++;
                         FlatSegment2D addedSeg = new(a.LocalFeet, b.LocalFeet, a.RoomIndex, a.IsOutdoor, minX, maxX, minZ, maxZ);
                         int addedIdx = job.ActiveEdges.Count;
                         job.ActiveEdges.Add(addedSeg);
@@ -866,8 +907,18 @@ internal sealed partial class StationAutoNav
         return true;
     }
 
-    private readonly record struct FlatSegment2D(Vector3 P, Vector3 Q, int Room, bool Outdoor,
-        float MinX, float MaxX, float MinZ, float MaxZ);
+    private readonly struct FlatSegment2D(Vector3 p, Vector3 q, int room, bool outdoor,
+        float minX, float maxX, float minZ, float maxZ)
+    {
+        public readonly Vector3 P = p;
+        public readonly Vector3 Q = q;
+        public readonly int Room = room;
+        public readonly bool Outdoor = outdoor;
+        public readonly float MinX = minX;
+        public readonly float MaxX = maxX;
+        public readonly float MinZ = minZ;
+        public readonly float MaxZ = maxZ;
+    }
 
     private void AddOpenSpaceDiagonals(Snapshot snap, List<int>[] incident, bool[] removed)
     {
@@ -900,24 +951,24 @@ internal sealed partial class StationAutoNav
 
     private bool HasShortFlatPath(Snapshot snap, List<int>[] incident, bool[] removed, int start, int goal, float budget)
     {
-        localSearch.Clear();
-        localCosts.Clear();
-        localSearch.Enqueue(start);
-        localCosts.Add(start, 0f);
+        int stamp = BeginLocalSearch(snap.Nodes.Count, start);
+        List<GeneratedLink> links = snap.Links;
         while (localSearch.Count > 0)
         {
             int cur = localSearch.Dequeue();
-            float cost = localCosts[cur];
-            foreach (int edgeIdx in incident[cur])
+            float cost = localCostBuf[cur];
+            List<int> edges = incident[cur];
+            for (int i = 0; i < edges.Count; i++)
             {
-                GeneratedLink link = snap.Links[edgeIdx];
+                GeneratedLink link = links[edges[i]];
                 if (link.A < 0 || link.B < 0 || !IsFlatLink(link)) continue;
                 int nextNode = link.A == cur ? link.B : link.A;
                 if (removed[nextNode]) continue;
                 float nextCost = cost + link.Cost;
-                if (nextCost > budget || (localCosts.TryGetValue(nextNode, out float prev) && nextCost >= prev)) continue;
+                if (nextCost > budget || (localCostStamp[nextNode] == stamp && nextCost >= localCostBuf[nextNode])) continue;
                 if (nextNode == goal) return true;
-                localCosts[nextNode] = nextCost;
+                localCostStamp[nextNode] = stamp;
+                localCostBuf[nextNode] = nextCost;
                 localSearch.Enqueue(nextNode);
             }
         }
@@ -953,7 +1004,7 @@ internal sealed partial class StationAutoNav
             }
         }
 
-        closePairs.Sort(ComparePairs);
+        closePairs.Sort();
         List<int> toRewire = new(8);
         foreach (NeighborPair pair in closePairs)
         {

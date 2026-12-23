@@ -20,7 +20,7 @@ Read this before opening source files, so you go straight to the two or three th
 | `Navigation/NavGraph.cs` | node storage and ownership, `TryVesselOf`, JSON persistence and import, edge cache, node floor cache, A\* (`FindPath`), `CanReachEntry` | [navigation](navigation.md) |
 | `Navigation/NavPath.cs`, `NodeType.cs` | a planned route; node kinds | [navigation](navigation.md#4-a-findpath) |
 | `Navigation/NavProbe.cs` | **every physics probe**: floors, line of sight, `CanSee`, collider filter, gate cache | [probes](probes.md) |
-| `Navigation/NodeEditor.cs` | F8 editor overlay, node and link placement | [reference](reference.md#3-node-editor) |
+| `Navigation/NodeViewer.cs` | F8 navigation overlay | [reference](reference.md#3-node-editor) |
 | `Navigation/StationRooms.cs` | the docked station's rooms by name, which nodes stand in each | [navigation](navigation.md#rooms-by-name) |
 | `World/NpcVessels.cs` | whose floor this is and which transform to ride (`FloorOwner`, `AnchorForOwner`, `InteriorOf`) | [game-model](game-model.md#2a-the-ship-never-moves---the-world-moves-around-it) |
 | `World/NpcDoors.cs` | what every NPC knows about doors: open or route around, codes, doorway sensors, airlocks, NPC closes; `INpcDoorUser` | [doors](doors.md) |
@@ -53,7 +53,7 @@ NpcCorePlugin ─▶ Patches ─┬─▶ NavGraph ─▶ NavProbe ─▶ NpcReg
                           ├─▶ NpcAgent (docking, rebuild, unload)
                           └─▶ NpcEvents ─▶ each mod's handlers
 NpcAgent ─▶ NavGraph, NavProbe, World, NpcRegistry;  ─▶ INpcBrain (the mod's)
-NodeEditor ─▶ NavGraph            NpcTalkWindow ─▶ NpcInteraction
+NodeViewer ─▶ NavGraph            NpcTalkWindow ─▶ NpcInteraction
 everything ─▶ SceneScan, NpcLog                           mods ─▶ everything public
 ```
 

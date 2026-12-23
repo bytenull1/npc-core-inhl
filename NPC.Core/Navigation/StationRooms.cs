@@ -40,8 +40,8 @@ public static class StationRooms
     {
         bool docked = NavGraph.TryDockedStation(out string owner, out Room[]? rooms);
         int genRev = StationAutoNav.Revision;
-        var editor = NpcCorePlugin.NodeEditor;
-        float ttl = editor != null && editor.Active ? EditorCacheSeconds : CacheSeconds;
+        var viewer = NpcCorePlugin.NodeViewer;
+        float ttl = viewer != null && viewer.Active ? EditorCacheSeconds : CacheSeconds;
         if (!ReferenceEquals(rooms, _builtFor) || genRev != _builtGenRevision ||
             Time.unscaledTime >= _builtAt + ttl)
         {

@@ -13,7 +13,7 @@ namespace NPC.Core.Navigation;
 /// IMGUI for the summary panel. Toggle with 'node_viewer' or the configured key (default F8);
 /// keys live in the BepInEx config section "NodeEditor". docs/reference.md#3-node-editor
 /// </summary>
-internal sealed class NodeEditor : MonoBehaviour
+internal sealed class NodeViewer : MonoBehaviour
 {
     private readonly StringBuilder hudText = new();
     private readonly GUIContent hudContent = new();

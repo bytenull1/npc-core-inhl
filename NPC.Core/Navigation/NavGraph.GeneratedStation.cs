@@ -10,6 +10,7 @@ namespace NPC.Core.Navigation;
 public static partial class NavGraph
 {
     private static readonly Dictionary<int, List<Edge>> GeneratedEdges = [];
+    private static readonly Stack<List<Edge>> EdgeListPool = new();
     private static readonly Dictionary<int, Node> GeneratedNodesById = [];
     private static readonly Dictionary<(int A, int B), float> BlockedLinkLogAt = [];
     private static readonly HashSet<Gate> ShipWallGates = [];
@@ -24,6 +25,7 @@ public static partial class NavGraph
     private static bool _genEdgesDockLinked;
     private static readonly Collider[] GeneratedFinishHits = new Collider[32];
     private static readonly RaycastHit[] GeneratedSmoothFloorHits = new RaycastHit[16];
+    private static readonly RaycastHit[] GeneratedSweepHits = new RaycastHit[16];
     private static readonly List<int> SmoothedChain = [];
     private const float MaxSmoothShortcutDist = 18f;
     private const float SmoothClearancePadding = 0.04f;
@@ -182,6 +184,8 @@ public static partial class NavGraph
         float bottom = radius + 0.06f;
         float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius + 0.02f);
         float minNormalY = Mathf.Cos(snap.WalkerSlope * Mathf.Deg2Rad);
+        int probeLayers = NavProbe.ProbeLayers;
+        Transform? pilotTransform = NpcPlayer.Pilot != null ? NpcPlayer.Pilot.transform : null;
         int steps = Mathf.Max(2, Mathf.CeilToInt(dist / 0.22f));
         float previousY = feetA.y;
 
@@ -189,7 +193,7 @@ public static partial class NavGraph
         {
             Vector3 p = Vector3.Lerp(feetA, feetB, (float)s / steps);
             int hits = Physics.RaycastNonAlloc(new Vector3(p.x, previousY + 0.35f, p.z), Vector3.down,
-                GeneratedSmoothFloorHits, 0.70f, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
+                GeneratedSmoothFloorHits, 0.70f, probeLayers, QueryTriggerInteraction.Ignore);
             if (hits == GeneratedSmoothFloorHits.Length) return false;
 
             float bestDiff = float.PositiveInfinity;
@@ -201,7 +205,7 @@ public static partial class NavGraph
                 if (rh.normal.y < minNormalY) continue;
                 Collider col = rh.collider;
                 if (col is CharacterController || NpcRegistry.IsNpcBody(col.transform) ||
-                    (NpcPlayer.Pilot != null && col.transform.IsChildOf(NpcPlayer.Pilot.transform)))
+                    (pilotTransform != null && col.transform.IsChildOf(pilotTransform)))
                 {
                     continue;
                 }
@@ -217,13 +221,13 @@ public static partial class NavGraph
             p.y = hitY;
 
             int count = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * bottom, p + Vector3.up * top, radius,
-                GeneratedFinishHits, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
+                GeneratedFinishHits, probeLayers, QueryTriggerInteraction.Ignore);
             if (count == GeneratedFinishHits.Length) return false;
             for (int j = 0; j < count; j++)
             {
                 Collider hit = GeneratedFinishHits[j];
                 if (hit is CharacterController || NpcRegistry.IsNpcBody(hit.transform) ||
-                    (NpcPlayer.Pilot != null && hit.transform.IsChildOf(NpcPlayer.Pilot.transform)))
+                    (pilotTransform != null && hit.transform.IsChildOf(pilotTransform)))
                 {
                     continue;
                 }
@@ -261,22 +265,39 @@ public static partial class NavGraph
         float radius = snap.WalkerRadius;
         float bottom = radius + Mathf.Clamp(snap.WalkerStep * 0.65f, 0.10f, 0.15f);
         float top = Mathf.Max(bottom + 0.05f, snap.WalkerHeight - radius);
+        int probeLayers = NavProbe.ProbeLayers;
+
+        // Fast continuous PhysX sweep: if nothing touches the swept volume at all, skip discrete sampling.
+        if (distance > 1e-4f)
+        {
+            Vector3 upBottom = Vector3.up * bottom;
+            Vector3 upTop = Vector3.up * top;
+            Vector3 dir = (goal - start) / distance;
+            if (Physics.CapsuleCastNonAlloc(start + upBottom, start + upTop, radius, dir,
+                GeneratedSweepHits, distance, probeLayers, QueryTriggerInteraction.Ignore) == 0)
+            {
+                return true;
+            }
+        }
+
+        Transform? pilotTransform = NpcPlayer.Pilot != null ? NpcPlayer.Pilot.transform : null;
+        float maxStepOffset = snap.WalkerStep + 0.02f;
         int samples = Mathf.Max(1, Mathf.CeilToInt(distance / (radius * 0.5f)));
         for (int i = 1; i <= samples; i++)
         {
             Vector3 feet = Vector3.Lerp(start, goal, (float)i / samples);
             int count = Physics.OverlapCapsuleNonAlloc(feet + Vector3.up * bottom, feet + Vector3.up * top, radius,
-                GeneratedFinishHits, NavProbe.ProbeLayers, QueryTriggerInteraction.Ignore);
+                GeneratedFinishHits, probeLayers, QueryTriggerInteraction.Ignore);
             if (count == GeneratedFinishHits.Length) return false;
             for (int j = 0; j < count; j++)
             {
                 Collider hit = GeneratedFinishHits[j];
                 if (hit is CharacterController || NpcRegistry.IsNpcBody(hit.transform) ||
-                    (NpcPlayer.Pilot != null && hit.transform.IsChildOf(NpcPlayer.Pilot.transform))) continue;
+                    (pilotTransform != null && hit.transform.IsChildOf(pilotTransform))) continue;
+                if (hit.bounds.max.y <= feet.y + maxStepOffset) continue;
                 Door? swing = hit.GetComponentInParent<Door>(true);
                 if (swing != null && NpcDoors.IsSwingingGate(swing)) continue;
                 if (StationAutoNav.IsSmallIgnorableObstacle(hit)) continue;
-                if (hit.bounds.max.y <= feet.y + snap.WalkerStep + 0.02f) continue;
                 return false;
             }
         }
@@ -290,7 +311,7 @@ public static partial class NavGraph
     public static void InvalidateGeneratedStation(string? reason = null)
     {
         StationAutoNav.Invalidate(reason ?? "manual invalidation");
-        GeneratedEdges.Clear();
+        ReturnEdgeListsToPool();
         GeneratedNodesById.Clear();
         BlockedLinkLogAt.Clear();
         ShipWallGates.Clear();
@@ -370,32 +391,29 @@ public static partial class NavGraph
             SpaceShip? ship = GameManager.Instance != null ? GameManager.Instance.PlayerShip : null;
             if (ship == null) return "unavailable (no player ship)";
             using NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent);
-            StationAutoNav.Snapshot shipSnap = StationAutoNav.EnsureFreshShip(ship, forceRebuild: false);
-            bool fits = agent == null || shipSnap.FitsWalker(agent.Controller);
-            if (fits && shipSnap.Available && shipSnap.StructuralNodeIndices.Count > 0 && shipSnap.DockEntries.Count > 0)
-            {
-                return "generated (ship)";
-            }
-            string reason = shipSnap.Available && !fits && agent != null
-                ? shipSnap.DescribeWalkerMismatch(agent.Controller)
-                : shipSnap.Status;
-            return $"unavailable ({reason})";
+            return FormatNavigationSource(StationAutoNav.EnsureFreshShip(ship, forceRebuild: false), agent, "ship");
         }
 
-        string stationName = station.gameObject.name;
         using (NpcRegistry.ActingScope scope = NpcRegistry.Acting(agent))
         {
-            StationAutoNav.Snapshot snap = StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true);
-            bool fits = agent == null || snap.FitsWalker(agent.Controller);
-            if (fits && snap.Available && snap.StructuralNodeIndices.Count > 0 && snap.DockEntries.Count > 0)
-            {
-                return $"generated ({stationName})";
-            }
-            string reason = snap.Available && !fits && agent != null
-                ? snap.DescribeWalkerMismatch(agent.Controller)
-                : snap.Status;
-            return $"unavailable ({reason})";
+            return FormatNavigationSource(
+                StationAutoNav.EnsureFresh(station, forceRebuild: false, forPreview: true),
+                agent,
+                station.gameObject.name);
         }
+    }
+
+    private static string FormatNavigationSource(StationAutoNav.Snapshot snap, NpcAgent? agent, string ownerLabel)
+    {
+        bool fits = agent == null || snap.FitsWalker(agent.Controller);
+        if (fits && snap.Available && snap.StructuralNodeIndices.Count > 0 && snap.DockEntries.Count > 0)
+        {
+            return $"generated ({ownerLabel})";
+        }
+        string reason = snap.Available && !fits && agent != null
+            ? snap.DescribeWalkerMismatch(agent.Controller)
+            : snap.Status;
+        return $"unavailable ({reason})";
     }
 
     private static void EnsureGeneratedEdges(StationAutoNav.Snapshot? stationSnap, StationAutoNav.Snapshot? shipSnap)
@@ -421,7 +439,7 @@ public static partial class NavGraph
         }
 
         RefreshShipBarriers(shipSnap);
-        GeneratedEdges.Clear();
+        ReturnEdgeListsToPool();
         GeneratedNodesById.Clear();
         BlockedLinkLogAt.Clear();
         _genEdgesRev = stationRev;
@@ -448,18 +466,18 @@ public static partial class NavGraph
 
             if (!GeneratedEdges.TryGetValue(shipChamberNode.Id, out List<Edge>? chamberEdges))
             {
-                chamberEdges = [];
+                chamberEdges = RentEdgeList();
                 GeneratedEdges[shipChamberNode.Id] = chamberEdges;
             }
+            Gate[] dockGates = [outer, dockDoor];
             for (int i = 0; i < stationSnap.DockEntries.Count; i++)
             {
                 StationAutoNav.GeneratedNode entry = stationSnap.Nodes[stationSnap.DockEntries[i]];
                 if (!GeneratedEdges.TryGetValue(entry.GraphNode.Id, out List<Edge>? entryEdges)) continue;
                 Vector3 entryWorld = st.TransformPoint(entry.GraphNode.LocalPos);
                 float dist = Vector3.Distance(chamberWorld, entryWorld);
-                Gate[] gates = [outer, dockDoor];
-                chamberEdges.Add(new Edge(entry.GraphNode.Id, dist, gates, dock));
-                entryEdges.Add(new Edge(shipChamberNode.Id, dist, gates, dock));
+                chamberEdges.Add(new Edge(entry.GraphNode.Id, dist, dockGates, dock));
+                entryEdges.Add(new Edge(shipChamberNode.Id, dist, dockGates, dock));
             }
         }
     }
@@ -501,13 +519,25 @@ public static partial class NavGraph
         }
     }
 
+    private static void ReturnEdgeListsToPool()
+    {
+        foreach (List<Edge> list in GeneratedEdges.Values)
+        {
+            list.Clear();
+            EdgeListPool.Push(list);
+        }
+        GeneratedEdges.Clear();
+    }
+
+    private static List<Edge> RentEdgeList() => EdgeListPool.Count > 0 ? EdgeListPool.Pop() : [];
+
     private static void AppendSnapshotToGeneratedEdges(StationAutoNav.Snapshot snap)
     {
         for (int i = 0; i < snap.StructuralNodeIndices.Count; i++)
         {
             StationAutoNav.GeneratedNode gn = snap.Nodes[snap.StructuralNodeIndices[i]];
             GeneratedNodesById[gn.GraphNode.Id] = gn.GraphNode;
-            GeneratedEdges[gn.GraphNode.Id] = [];
+            GeneratedEdges[gn.GraphNode.Id] = RentEdgeList();
         }
 
         for (int i = 0; i < snap.Links.Count; i++)
@@ -582,11 +612,12 @@ public static partial class NavGraph
     {
         if (_shipAirlock != null)
         {
-            if (ClosedAcross(_shipAirlock.InnerDoor)) return _shipAirlock.InnerDoor;
-            if (ClosedAcross(_shipAirlock.OuterDoor)) return _shipAirlock.OuterDoor;
+            if (ClosedAcross(_shipAirlock.InnerDoor, a, b)) return _shipAirlock.InnerDoor;
+            if (ClosedAcross(_shipAirlock.OuterDoor, a, b)) return _shipAirlock.OuterDoor;
         }
-        if (ClosedAcross(_shipDockGate)) return _shipDockGate;
+        if (ClosedAcross(_shipDockGate, a, b)) return _shipDockGate;
 
+        if (ShipWallGates.Count == 0) return null;
         foreach (Gate gate in ShipWallGates)
         {
             if (gate == null || (gate.gameObject.activeInHierarchy && !NpcDoors.BlocksRouting(gate))) continue;
@@ -594,9 +625,10 @@ public static partial class NavGraph
             if (NavProbe.SegmentCrossesGate(gate, a, b, 0f)) return gate;
         }
         return null;
-
-        bool ClosedAcross(Gate? gate) => gate != null && !PassageOpen(gate) && NavProbe.CrossesPassagePlane(gate, a, b, _airlockAxis);
     }
+
+    private static bool ClosedAcross(Gate? gate, Vector3 a, Vector3 b) =>
+        gate != null && !PassageOpen(gate) && NavProbe.CrossesPassagePlane(gate, a, b, _airlockAxis);
 
     private static bool IsUsableGeneratedNode(StationAutoNav.Snapshot snap, int nodeId, bool mayGoOutside)
     {

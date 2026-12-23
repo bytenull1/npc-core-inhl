@@ -85,12 +85,14 @@ public static partial class NavGraph
     }
 
     // A route entry candidate: its distance, its seed cost and the A* f it would enter with.
-    private readonly struct SeedCandidate(int id, float dist, float g, float f)
+    private readonly struct SeedCandidate(int id, float dist, float g, float f) : IComparable<SeedCandidate>
     {
         public readonly int Id = id;
         public readonly float Dist = dist;
         public readonly float G = g;
         public readonly float F = f;
+
+        public int CompareTo(SeedCandidate other) => F.CompareTo(other.F);
     }
 
     /// <summary>
@@ -168,32 +170,63 @@ public static partial class NavGraph
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static Vector3 RandomNode(string? owner) => RandomNodeCore(owner, false);
 
+    private static readonly List<Node> RandomPoolScratch = [];
+
     private static Vector3 RandomNodeCore(string? owner, bool outdoors)
     {
         EnsureContextFresh();
-        StationAutoNav.Snapshot? shipSnap = TryActiveGeneratedShip(out StationAutoNav.Snapshot? activeShip)
-            ? activeShip
-            : null;
-        StationAutoNav.Snapshot? genSnap = TryActiveGeneratedStation(out StationAutoNav.Snapshot? activeGen)
-            ? activeGen
-            : null;
-
-        List<Node> active = [];
-        if (shipSnap != null && (owner == null || owner == ShipOwner))
-            AppendRandomPool(shipSnap, outdoors, active);
-        if (genSnap != null && (owner == null || owner == genSnap.StationName))
-            AppendRandomPool(genSnap, outdoors, active);
-
-        return active.Count == 0 ? Vector3.zero : NodeWorld(active[UnityEngine.Random.Range(0, active.Count)]);
+        RandomPoolScratch.Clear();
+        CollectLiveNodes(RandomPoolScratch, owner, outdoors, requiredType: null, static n => n);
+        return RandomPoolScratch.Count == 0
+            ? Vector3.zero
+            : NodeWorld(RandomPoolScratch[UnityEngine.Random.Range(0, RandomPoolScratch.Count)]);
     }
 
-    private static void AppendRandomPool(StationAutoNav.Snapshot snap, bool outdoors, List<Node> into)
+    private static void CollectLiveNodes<T>(List<T> into, string? owner, bool outdoors,
+        NodeType? requiredType, Func<Node, T> select)
+    {
+        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap) && (owner == null || owner == ShipOwner))
+            AppendLiveNodes(shipSnap, outdoors, requiredType, select, into);
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap) && (owner == null || owner == genSnap.StationName))
+            AppendLiveNodes(genSnap, outdoors, requiredType, select, into);
+    }
+
+    private static void AppendLiveNodes<T>(StationAutoNav.Snapshot snap, bool outdoors,
+        NodeType? requiredType, Func<Node, T> select, List<T> into)
     {
         List<int> pool = outdoors ? snap.OutdoorUsableNodeIndices : snap.UsableNodeIndices;
         for (int i = 0; i < pool.Count; i++)
         {
             Node gn = snap.Nodes[pool[i]].GraphNode;
-            if (IsNodeLive(gn)) into.Add(gn);
+            if (!IsNodeLive(gn)) continue;
+            if (requiredType is { } expected && gn.Type != expected) continue;
+            into.Add(select(gn));
+        }
+    }
+
+    private static Node? FindNearestLiveNode(Vector3 worldPos, float maxDistSqr, bool structural)
+    {
+        Node? best = null;
+        float bestSqr = maxDistSqr;
+        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap))
+            ScanNearest(shipSnap, structural, worldPos, ref best, ref bestSqr);
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
+            ScanNearest(genSnap, structural, worldPos, ref best, ref bestSqr);
+        return best;
+
+        static void ScanNearest(StationAutoNav.Snapshot snap, bool useStructural, Vector3 target,
+            ref Node? bestNode, ref float bestDistSqr)
+        {
+            List<int> pool = useStructural ? snap.StructuralNodeIndices : snap.UsableNodeIndices;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                Node node = snap.Nodes[pool[i]].GraphNode;
+                if (!IsNodeLive(node)) continue;
+                float sqr = (NodeWorld(node) - target).sqrMagnitude;
+                if (sqr >= bestDistSqr) continue;
+                bestDistSqr = sqr;
+                bestNode = node;
+            }
         }
     }
 
@@ -213,30 +246,7 @@ public static partial class NavGraph
     public static string? NearestActiveNodeOwner(Vector3 worldPos, float maxDist)
     {
         EnsureContextFresh();
-        string? best = null;
-        float bestDistanceSquared = maxDist * maxDist;
-
-        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap))
-            CheckNearestInSnapshot(shipSnap, worldPos, ref best, ref bestDistanceSquared);
-        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
-            CheckNearestInSnapshot(genSnap, worldPos, ref best, ref bestDistanceSquared);
-        return best;
-    }
-
-    private static void CheckNearestInSnapshot(StationAutoNav.Snapshot snap, Vector3 worldPos,
-        ref string? best, ref float bestDistanceSquared)
-    {
-        for (int i = 0; i < snap.UsableNodeIndices.Count; i++)
-        {
-            Node gn = snap.Nodes[snap.UsableNodeIndices[i]].GraphNode;
-            if (!IsNodeLive(gn)) continue;
-
-            float distanceSquared = (NodeWorld(gn) - worldPos).sqrMagnitude;
-            if (distanceSquared >= bestDistanceSquared) continue;
-
-            bestDistanceSquared = distanceSquared;
-            best = gn.Owner;
-        }
+        return FindNearestLiveNode(worldPos, maxDist * maxDist, structural: false)?.Owner;
     }
 
     /// <summary>
@@ -246,19 +256,7 @@ public static partial class NavGraph
     {
         EnsureContextFresh();
         into.Clear();
-        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap))
-            CollectUsableWorld(shipSnap, into);
-        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
-            CollectUsableWorld(genSnap, into);
-    }
-
-    private static void CollectUsableWorld(StationAutoNav.Snapshot snap, List<Vector3> into)
-    {
-        for (int i = 0; i < snap.UsableNodeIndices.Count; i++)
-        {
-            Node gn = snap.Nodes[snap.UsableNodeIndices[i]].GraphNode;
-            if (IsNodeLive(gn)) into.Add(NodeWorld(gn));
-        }
+        CollectLiveNodes(into, owner: null, outdoors: false, requiredType: null, static n => NodeWorld(n));
     }
 
     /// <summary>
@@ -269,20 +267,7 @@ public static partial class NavGraph
     {
         EnsureContextFresh();
         into.Clear();
-        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap) && (owner == null || owner == ShipOwner))
-            CollectUsableTyped(shipSnap, type, into);
-        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap) && (owner == null || owner == genSnap.StationName))
-            CollectUsableTyped(genSnap, type, into);
-    }
-
-    private static void CollectUsableTyped(StationAutoNav.Snapshot snap, NodeType type, List<Vector3> into)
-    {
-        List<int> pool = type == NodeType.Outdoor ? snap.OutdoorUsableNodeIndices : snap.UsableNodeIndices;
-        for (int i = 0; i < pool.Count; i++)
-        {
-            Node gn = snap.Nodes[pool[i]].GraphNode;
-            if (gn.Type == type && IsNodeLive(gn)) into.Add(NodeWorld(gn));
-        }
+        CollectLiveNodes(into, owner, outdoors: type == NodeType.Outdoor, requiredType: type, static n => NodeWorld(n));
     }
 
     /// <summary>
@@ -320,19 +305,7 @@ public static partial class NavGraph
     {
         EnsureContextFresh();
         into.Clear();
-        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap))
-            CollectUsableActive(shipSnap, into);
-        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
-            CollectUsableActive(genSnap, into);
-    }
-
-    private static void CollectUsableActive(StationAutoNav.Snapshot snap, List<ActiveNode> into)
-    {
-        for (int i = 0; i < snap.UsableNodeIndices.Count; i++)
-        {
-            Node gn = snap.Nodes[snap.UsableNodeIndices[i]].GraphNode;
-            if (IsNodeLive(gn)) into.Add(new ActiveNode(gn, NodeWorld(gn)));
-        }
+        CollectLiveNodes(into, owner: null, outdoors: false, requiredType: null, static n => new ActiveNode(n, NodeWorld(n)));
     }
 
     /// <summary>
@@ -656,6 +629,7 @@ public static partial class NavGraph
     private static readonly HashSet<int> PathExcluded = [];
     private static readonly List<SeedCandidate> PathCandidates = [];
     private static readonly List<int> PathOpen = [];
+    private static readonly HashSet<int> PathInOpen = [];
     private static readonly HashSet<int> PathClosed = [];
     private static readonly Dictionary<int, int> PathCameFrom = [];
     private static readonly Dictionary<int, float> PathG = [];
@@ -770,30 +744,7 @@ public static partial class NavGraph
     private static Node? NodeAt(Vector3 worldPos)
     {
         EnsureContextFresh();
-        Node? best = null;
-        float bestDistanceSquared = 0.25f;
-
-        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap))
-            CheckNodeAtInSnapshot(shipSnap, worldPos, ref best, ref bestDistanceSquared);
-        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? genSnap))
-            CheckNodeAtInSnapshot(genSnap, worldPos, ref best, ref bestDistanceSquared);
-        return best;
-    }
-
-    private static void CheckNodeAtInSnapshot(StationAutoNav.Snapshot snap, Vector3 worldPos,
-        ref Node? best, ref float bestDistanceSquared)
-    {
-        for (int i = 0; i < snap.StructuralNodeIndices.Count; i++)
-        {
-            Node node = snap.Nodes[snap.StructuralNodeIndices[i]].GraphNode;
-            if (!IsNodeLive(node)) continue;
-
-            float distanceSquared = (NodeWorld(node) - worldPos).sqrMagnitude;
-            if (distanceSquared >= bestDistanceSquared) continue;
-
-            bestDistanceSquared = distanceSquared;
-            best = node;
-        }
+        return FindNearestLiveNode(worldPos, 0.25f, structural: true);
     }
 
     /// <summary>
@@ -940,7 +891,7 @@ public static partial class NavGraph
             float g = SeedCost(start, startFloorY, position, floorY, cameFromPos);
             candidates.Add(new SeedCandidate(id, d, g, g + Vector3.Distance(position, end)));
         }
-        candidates.Sort((x, y) => x.F.CompareTo(y.F));
+        candidates.Sort();
         int nextCandidate = 0;
         int probed = 0;
         int seeds = 0;
@@ -950,11 +901,13 @@ public static partial class NavGraph
         int rejectsShown = 0;
 
         List<int> openSet = PathOpen;
+        HashSet<int> inOpen = PathInOpen;
         HashSet<int> closedSet = PathClosed;
         Dictionary<int, int> cameFrom = PathCameFrom;
         Dictionary<int, float> gScore = PathG;
         Dictionary<int, float> fScore = PathF;
         openSet.Clear();
+        inOpen.Clear();
         closedSet.Clear();
         cameFrom.Clear();
         gScore.Clear();
@@ -971,14 +924,18 @@ public static partial class NavGraph
         float startGoalCost = GoalCost(start, startFloorY, end, endFloorY) - ApproachMinGain;
         while (true)
         {
-            int? current = null;
+            int currentIdx = -1;
+            int currentId = 0;
             float currentF = float.MaxValue;
-            foreach (int id in openSet)
+            for (int oi = 0; oi < openSet.Count; oi++)
             {
-                if (fScore[id] < currentF)
+                int id = openSet[oi];
+                float f = fScore[id];
+                if (f < currentF)
                 {
-                    currentF = fScore[id];
-                    current = id;
+                    currentF = f;
+                    currentId = id;
+                    currentIdx = oi;
                 }
             }
 
@@ -1020,16 +977,16 @@ public static partial class NavGraph
                 cameFrom.Remove(c.Id);
                 gScore[c.Id] = c.G;
                 fScore[c.Id] = c.F;
-                if (!openSet.Contains(c.Id)) openSet.Add(c.Id);
+                if (inOpen.Add(c.Id)) openSet.Add(c.Id);
                 continue;
             }
 
-            if (current is not { } currentId)
+            if (currentIdx < 0)
             {
                 if (seeds > 0 || fellBack) break;
 
                 fellBack = true;
-                if (debug) LogSeeds();
+                if (debug) LogSeeds(candidates.Count, probed, seeds, startFloorY, seedTrace, rejectTrace);
                 if (!TryFallbackEntry(start, startFloorY, cameFromPos, excluded, mayGoOutside, pathNodes, genSnap, shipSnap,
                         out int fallback, out float fallbackG))
                 {
@@ -1041,7 +998,7 @@ public static partial class NavGraph
                     NpcLog.Log.LogInfo(
                         $"[nav] FindPath: no clear entry seed, falling back to nearest active node #{fallback}");
                 }
-                openSet.Add(fallback);
+                if (inOpen.Add(fallback)) openSet.Add(fallback);
                 gScore[fallback] = fallbackG;
                 fScore[fallback] = fallbackG + Vector3.Distance(pathNodes[fallback].Position, end);
                 continue;
@@ -1072,7 +1029,10 @@ public static partial class NavGraph
                 approachId = currentId;
             }
 
-            openSet.Remove(currentId);
+            int lastIdx = openSet.Count - 1;
+            openSet[currentIdx] = openSet[lastIdx];
+            openSet.RemoveAt(lastIdx);
+            inOpen.Remove(currentId);
             closedSet.Add(currentId);
 
             // Optimal stop: f is a lower bound for any route through an unexpanded
@@ -1080,9 +1040,10 @@ public static partial class NavGraph
             if (bestTotal < float.MaxValue)
             {
                 float minF = nextCandidate < candidates.Count ? candidates[nextCandidate].F : float.MaxValue;
-                foreach (int t in openSet)
+                for (int oi = 0; oi < openSet.Count; oi++)
                 {
-                    if (fScore[t] < minF) minF = fScore[t];
+                    float f = fScore[openSet[oi]];
+                    if (f < minF) minF = f;
                 }
                 if (minF >= bestTotal) break;
             }
@@ -1111,10 +1072,10 @@ public static partial class NavGraph
                 cameFrom[e.To] = currentId;
                 gScore[e.To] = tentative;
                 fScore[e.To] = tentative + Vector3.Distance(destination.Position, end);
-                if (!openSet.Contains(e.To)) openSet.Add(e.To);
+                if (inOpen.Add(e.To)) openSet.Add(e.To);
             }
         }
-        if (debug && !fellBack) LogSeeds();
+        if (debug && !fellBack) LogSeeds(candidates.Count, probed, seeds, startFloorY, seedTrace, rejectTrace);
 
         // Only a validated finish may append the goal as a waypoint; an approach
         // must not, or it recreates the beeline the finish cap exists to prevent.
@@ -1205,14 +1166,15 @@ public static partial class NavGraph
         }
 
         return new NavPath(waypoints, forced, decks);
+    }
 
-        void LogSeeds()
-        {
-            NpcLog.Log.LogInfo(
-                $"[nav] FindPath: {candidates.Count} candidates in range, {probed} probed, {seeds} visible entry seeds " +
-                $"(start floor {startFloorY:0.00}):{seedTrace}" +
-                (rejectTrace.Length > 0 ? $" | rejected:{rejectTrace}" : ""));
-        }
+    private static void LogSeeds(int candidateCount, int probed, int seeds, float startFloorY,
+        StringBuilder seedTrace, StringBuilder rejectTrace)
+    {
+        NpcLog.Log.LogInfo(
+            $"[nav] FindPath: {candidateCount} candidates in range, {probed} probed, {seeds} visible entry seeds " +
+            $"(start floor {startFloorY:0.00}):{seedTrace}" +
+            (rejectTrace.Length > 0 ? $" | rejected:{rejectTrace}" : ""));
     }
 
     private static void AddSnapshotToPathNodes(StationAutoNav.Snapshot snap,

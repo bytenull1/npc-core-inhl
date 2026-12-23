@@ -67,6 +67,7 @@ internal sealed partial class StationAutoNav
         public List<FlatSegment2D> ActiveEdges = [];
         public Dictionary<Vector2Int, List<int>> EdgeGrid = [];
         public int[]? DiagCount;
+        public int[]? ActiveDegree;
         public readonly HashSet<int> CheckedEdges = [];
 
         // Terrain BFS state
@@ -85,7 +86,7 @@ internal sealed partial class StationAutoNav
     internal static bool HasPendingBuild => _activeJob != null;
 
     /// <summary>
-    /// Called once per frame from <see cref="NodeEditor.Update"/> to advance any in-progress
+    /// Called once per frame from <see cref="NodeViewer.Update"/> to advance any in-progress
     /// time-sliced navigation build within the frame budget, and to start debounced furniture
     /// rebuilds without stalling the main thread.
     /// </summary>
@@ -258,6 +259,7 @@ internal sealed partial class StationAutoNav
                     snap.ClearData();
                     ClearReferences();
                     stationTransform = station.transform;
+                    cachedProbeLayers = NavProbe.ProbeLayers;
 
                     ResolveWalkerDimensions(NpcPlayer.Controller);
                     snap.WalkerRadius = walkerRadius;
@@ -290,7 +292,7 @@ internal sealed partial class StationAutoNav
                 {
                     long t0 = Stopwatch.GetTimestamp();
                     // Always index all rooms so boundary checks (e.g. doorways into adjacent rooms) stay exact.
-                    roomColliders.Build(snap.Rooms, RequireStation(), NavProbe.ProbeLayers);
+                    roomColliders.Build(snap.Rooms, RequireStation(), cachedProbeLayers);
                     snap.Profile.RoomCollidersMs = ElapsedMs(t0);
                     snap.Profile.IndexedColliderCount = roomColliders.IndexedCount;
                     snap.Profile.CopiedMeshColliderCount = roomColliders.CopiedMeshCount;

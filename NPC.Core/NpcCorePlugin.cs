@@ -42,29 +42,29 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
     /// <summary>
     /// The in-game navigation overlay (F8), made again if its object is gone; null before the plugin has loaded.
     /// </summary>
-    internal static NodeEditor? NodeEditor
+    internal static NodeViewer? NodeViewer
     {
         get
         {
-            EnsureNodeEditor();
-            return _nodeEditor;
+            EnsureNodeViewer();
+            return _nodeViewer;
         }
     }
-    private static NodeEditor? _nodeEditor;
-    private static bool _nodeEditorMade;
+    private static NodeViewer? _nodeViewer;
+    private static bool _nodeViewerMade;
     private static bool _copiesChecked;
     private readonly List<Harmony> _patchGroups = [];
 
     /// <summary>
     /// At plugin load, on every access and from the shared tick: docs/invariants.md#plugin-objects-outlive-the-first-scene
     /// </summary>
-    internal static void EnsureNodeEditor()
+    internal static void EnsureNodeViewer()
     {
-        if (PluginLogger == null || _nodeEditor != null) return;
+        if (PluginLogger == null || _nodeViewer != null) return;
 
-        if (_nodeEditorMade) NpcLog.Core.LogWarning("[editor] Node editor object was destroyed - creating it again");
-        _nodeEditorMade = true;
-        _nodeEditor = PersistentObject("NPC.Core NodeEditor").AddComponent<NodeEditor>();
+        if (_nodeViewerMade) NpcLog.Core.LogWarning("[editor] Node viewer object was destroyed - creating it again");
+        _nodeViewerMade = true;
+        _nodeViewer = PersistentObject("NPC.Core NodeViewer").AddComponent<NodeViewer>();
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         CoreSidecar.Register();
         NpcLifecare.Init();
 
-        EnsureNodeEditor();
+        EnsureNodeViewer();
         NpcTalkWindow.Ensure();
     }
 
@@ -236,7 +236,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         _patchGroups.Clear();
 
         PluginLogger = null;
-        if (_nodeEditor != null) Destroy(_nodeEditor.gameObject);
+        if (_nodeViewer != null) Destroy(_nodeViewer.gameObject);
         NpcTalkWindow.Shutdown();
     }
 

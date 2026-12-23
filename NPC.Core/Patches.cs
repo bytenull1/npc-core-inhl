@@ -62,7 +62,7 @@ internal static class Patches
             NpcAirlocks.Tick();
             NpcTrail.Tick();
             NpcTalkWindow.Ensure();
-            NpcCorePlugin.EnsureNodeEditor();
+            NpcCorePlugin.EnsureNodeViewer();
             NpcCorePlugin.CheckForMergedCopies();
             NpcEvents.RaiseTick();
         }

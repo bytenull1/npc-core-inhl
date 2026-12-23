@@ -29,17 +29,17 @@ internal static class CoreCommands
             ["status", "rebuild", "inspect", "rooms", "components", "rejected"]);
         NpcConsole.Register(Owner, "node_viewer", _ =>
         {
-            NodeEditor? editor = NpcCorePlugin.NodeEditor;
-            if (editor == null)
+            NodeViewer? viewer = NpcCorePlugin.NodeViewer;
+            if (viewer == null)
             {
                 NpcConsole.Print("Navigation overlay not available");
                 return;
             }
-            editor.Active = !editor.Active;
-            NpcConsole.Print($"Navigation overlay: {(editor.Active ? "ON" : "OFF")} - " +
-                             $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorToggleKey)}=toggle, " +
-                             $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorPreviewKey)}=generated nav, " +
-                             $"{NodeEditor.KeyName(NpcCorePlugin.ConfigEditorInspectKey)}=inspect");
+            viewer.Active = !viewer.Active;
+            NpcConsole.Print($"Navigation overlay: {(viewer.Active ? "ON" : "OFF")} - " +
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorToggleKey)}=toggle, " +
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorPreviewKey)}=generated nav, " +
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorInspectKey)}=inspect");
         });
         NpcConsole.Register(Owner, "debug_level", args =>
         {
@@ -97,14 +97,14 @@ internal static class CoreCommands
         SpaceStation? station = NavGraph.PreviewStation();
         if (sub == "inspect")
         {
-            NodeEditor? editor = NpcCorePlugin.NodeEditor;
-            if (editor == null)
+            NodeViewer? viewer = NpcCorePlugin.NodeViewer;
+            if (viewer == null)
             {
-                NpcConsole.Print("Node editor unavailable");
+                NpcConsole.Print("Navigation overlay unavailable");
                 return;
             }
-            bool on = NpcConsole.Toggle(args, 1, editor.InspectPreview);
-            editor.InspectPreview = on;
+            bool on = NpcConsole.Toggle(args, 1, viewer.InspectPreview);
+            viewer.InspectPreview = on;
             NpcConsole.Print($"Station nav inspection overlay: {(on ? "ON" : "OFF")}");
             return;
         }

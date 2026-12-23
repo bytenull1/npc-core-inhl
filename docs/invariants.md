@@ -1107,7 +1107,7 @@ makes it again if not, logging that it did.
 alone does not keep them. The talk window and the node editor were each built once in `Awake` and were
 simply missing in game. Who destroys them is not known, which is why the re-make stays even with the flags.
 
-**Enforced in.** `NpcCorePlugin.PersistentObject` / `EnsureNodeEditor` / `NodeEditor`,
+**Enforced in.** `NpcCorePlugin.PersistentObject` / `EnsureNodeViewer` / `NodeViewer`,
 `NpcTalkWindow.Ensure`, both called from the `Tick` patch.
 
 ---
@@ -1292,7 +1292,7 @@ turns it back on only while open.
 mod's allocation, causing a GC every few hundred ms. With layout on, Unity also runs a layout pass
 that allocates on every frame, even for a panel that returns at once.
 
-**Enforced in.** `NodeEditor.OnGUI`, `NpcTalkWindow.Update`, YourBuddy's `BuddyBehaviour.OnGUI` /
+**Enforced in.** `NodeViewer.OnGUI`, `NpcTalkWindow.Update`, YourBuddy's `BuddyBehaviour.OnGUI` /
 `StatusText` / `Awake`, `NavGraph.DescribeNodes`.
 
 ### unity-name-reads-allocate

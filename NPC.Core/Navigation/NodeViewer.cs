@@ -11,7 +11,7 @@ namespace NPC.Core.Navigation;
 /// <summary>
 /// In-game generated navigation overlay: pooled LineRenderers for the 3D overlay and
 /// IMGUI for the summary panel. Toggle with 'node_viewer' or the configured key (default F8);
-/// keys live in the BepInEx config section "NodeEditor". docs/reference.md#3-node-editor
+/// keys live in the BepInEx config section "NodeViewer". docs/reference.md#3-node-editor
 /// </summary>
 internal sealed class NodeViewer : MonoBehaviour
 {
@@ -85,7 +85,7 @@ internal sealed class NodeViewer : MonoBehaviour
         StationAutoNav.Tick();
         bool consoleOpen = NpcConsole.IsOpen;
 
-        if (!consoleOpen && KeyDown(NpcCorePlugin.ConfigEditorToggleKey))
+        if (!consoleOpen && KeyDown(NpcCorePlugin.ConfigViewerToggleKey))
         {
             Active = !Active;
             NpcLog.Log.LogInfo("[editor] Overlay " + (Active ? "opened" : "closed"));
@@ -102,13 +102,13 @@ internal sealed class NodeViewer : MonoBehaviour
 
         lastPlayerPos = player.Controller.CachedTransform.position;
 
-        if (KeyDown(NpcCorePlugin.ConfigEditorPreviewKey))
+        if (KeyDown(NpcCorePlugin.ConfigViewerPreviewKey))
         {
             previewEnabled = !previewEnabled;
             if (!previewEnabled) preview = null;
             visUpdateTimer = 0f;
         }
-        if (previewEnabled && KeyDown(NpcCorePlugin.ConfigEditorInspectKey))
+        if (previewEnabled && KeyDown(NpcCorePlugin.ConfigViewerInspectKey))
         {
             inspectPreview = !inspectPreview;
             visUpdateTimer = 0f;
@@ -395,12 +395,12 @@ internal sealed class NodeViewer : MonoBehaviour
 
         hudText.Clear();
         if (shipSummary.Length > 0) hudText.Append(shipSummary).Append("\n\n");
-        hudText.Append(KeyName(NpcCorePlugin.ConfigEditorToggleKey)).Append(": Toggle overlay")
-            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorPreviewKey)).Append(": Generated navigation ")
+        hudText.Append(KeyName(NpcCorePlugin.ConfigViewerToggleKey)).Append(": Toggle overlay")
+            .Append('\n').Append(KeyName(NpcCorePlugin.ConfigViewerPreviewKey)).Append(": Generated navigation ")
             .Append(previewEnabled ? "[ON]" : "[OFF]");
         if (previewEnabled)
         {
-            hudText.Append('\n').Append(KeyName(NpcCorePlugin.ConfigEditorInspectKey)).Append(": Inspect rejected/unreachable ")
+            hudText.Append('\n').Append(KeyName(NpcCorePlugin.ConfigViewerInspectKey)).Append(": Inspect rejected/unreachable ")
                 .Append(inspectPreview ? "[ON]" : "[OFF]");
         }
 

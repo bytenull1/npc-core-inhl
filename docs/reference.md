@@ -269,10 +269,10 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 ## 3. Node editor
 
 Toggle with **F8** or `node_viewer`. Keys are listed in the [README](../README.md#the-node-editor)
-and configurable in the `NodeEditor` config section.
-**P** (`EditorPreviewKey`) toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
+and configurable in the `NodeViewer` config section.
+**P** (`ViewerPreviewKey`) toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
 (on by default when opened).
-**I** (`EditorInspectKey`) toggles inspection of unreachable nodes and rejected crossings, showing
+**I** (`ViewerInspectKey`) toggles inspection of unreachable nodes and rejected crossings, showing
 the nearest rejection reason within 3 m in the panel.
 Generated overlay colours: violet indoor, teal/cyan ramp, magenta stair, light green dock entry,
 sea-green outdoor, cyan passable door/dock bridge link, red blocked door/dock bridge link, dark red

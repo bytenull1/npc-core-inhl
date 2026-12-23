@@ -37,9 +37,9 @@ internal static class CoreCommands
             }
             viewer.Active = !viewer.Active;
             NpcConsole.Print($"Navigation overlay: {(viewer.Active ? "ON" : "OFF")} - " +
-                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorToggleKey)}=toggle, " +
-                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorPreviewKey)}=generated nav, " +
-                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigEditorInspectKey)}=inspect");
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigViewerToggleKey)}=toggle, " +
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigViewerPreviewKey)}=generated nav, " +
+                             $"{NodeViewer.KeyName(NpcCorePlugin.ConfigViewerInspectKey)}=inspect");
         });
         NpcConsole.Register(Owner, "debug_level", args =>
         {

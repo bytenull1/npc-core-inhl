@@ -35,9 +35,9 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
 
     internal static ManualLogSource? PluginLogger;
     internal static ConfigEntry<int>? ConfigDebugLevel;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorToggleKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorPreviewKey;
-    internal static ConfigEntry<KeyboardShortcut> ConfigEditorInspectKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerToggleKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerPreviewKey;
+    internal static ConfigEntry<KeyboardShortcut> ConfigViewerInspectKey;
 
     /// <summary>
     /// The in-game navigation overlay (F8), made again if its object is gone; null before the plugin has loaded.
@@ -88,11 +88,11 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "How much every NPC mod logs: 0 = quiet (warnings only), 1 = normal (state changes, doors, " +
             "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
             "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
-        ConfigEditorToggleKey = Config.Bind("NodeEditor", "EditorToggleKey", new KeyboardShortcut(KeyCode.F8),
+        ConfigViewerToggleKey = Config.Bind("NodeViewer", "ViewerToggleKey", new KeyboardShortcut(KeyCode.F8),
             "Toggles the generated navigation overlay. Can also be toggled with the 'node_viewer' console command.");
-        ConfigEditorPreviewKey = Config.Bind("NodeEditor", "EditorPreviewKey", new KeyboardShortcut(KeyCode.P),
+        ConfigViewerPreviewKey = Config.Bind("NodeViewer", "ViewerPreviewKey", new KeyboardShortcut(KeyCode.P),
             "Toggle rendering of the generated ship and station navigation overlay.");
-        ConfigEditorInspectKey = Config.Bind("NodeEditor", "EditorInspectKey", new KeyboardShortcut(KeyCode.I),
+        ConfigViewerInspectKey = Config.Bind("NodeViewer", "ViewerInspectKey", new KeyboardShortcut(KeyCode.I),
             "Toggle inspection of unreachable nodes and rejected crossings in the navigation overlay.");
 
         ConfigDebugLevel = debugLevel;
@@ -179,7 +179,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
         {
             ConfigFile legacy = new(path, false) { SaveOnConfigSet = false };
             debugLevel.Value = legacy.Bind("General", "DebugLevel", debugLevel.Value).Value;
-            Import(legacy, ConfigEditorToggleKey);
+            Import(legacy, ConfigViewerToggleKey);
             Logger.LogInfo("[mod] Imported the debug level and overlay toggle key from " + LegacyConfigFile);
         }
         catch (Exception ex)

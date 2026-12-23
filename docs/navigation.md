@@ -92,8 +92,8 @@ and for the player ship (`EnsureFreshShip`). The **F8** overlay and routing read
 snapshot, so what is drawn always matches what an NPC can walk.
 
 Dock at any station (or stand aboard the player ship) and open the overlay with **F8**.
-Press **P** (`EditorPreviewKey`) to toggle rendering of generated navigation and **I**
-(`EditorInspectKey`) to toggle inspection of unreachable nodes and rejected crossings (printing the
+Press **P** (`ViewerPreviewKey`) to toggle rendering of generated navigation and **I**
+(`ViewerInspectKey`) to toggle inspection of unreachable nodes and rejected crossings (printing the
 nearest rejection reason within 3 m). Generated navigation works with or without Map Builder
 installed. Use `npc_station_nav [status|rebuild|inspect|rooms|components|rejected]` from the
 console to inspect or force a rebuild without keeping the overlay open.

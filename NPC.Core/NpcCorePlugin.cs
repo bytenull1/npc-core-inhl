@@ -89,7 +89,7 @@ public sealed class NpcCorePlugin : BaseUnityPlugin
             "stuck diagnostics), 2 = thinking (path planning, the gate inventory and the gate-frame audit), " +
             "3 = obstacle (per-frame obstacle reports). Can also be changed at runtime with 'debug_level'.");
         ConfigEditorToggleKey = Config.Bind("NodeEditor", "EditorToggleKey", new KeyboardShortcut(KeyCode.F8),
-            "Toggles the generated navigation overlay. Can also be toggled with the 'node_editor' console command.");
+            "Toggles the generated navigation overlay. Can also be toggled with the 'node_viewer' console command.");
         ConfigEditorPreviewKey = Config.Bind("NodeEditor", "EditorPreviewKey", new KeyboardShortcut(KeyCode.P),
             "Toggle rendering of the generated ship and station navigation overlay.");
         ConfigEditorInspectKey = Config.Bind("NodeEditor", "EditorInspectKey", new KeyboardShortcut(KeyCode.I),

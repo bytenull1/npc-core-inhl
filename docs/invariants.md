@@ -1174,7 +1174,7 @@ cannot.
 
 **Rule.** Console commands go through `NpcConsole.Register`. A name already taken - by the game,
 NPC.Core or another mod - is refused and logged with its owner, never overwritten. NPC.Core owns
-`npc_*`, `node_editor`, `debug_level`, `ai_disable` and `ai_notarget`; a mod prefixes its own.
+`npc_*`, `node_viewer`, `debug_level`, `ai_disable` and `ai_notarget`; a mod prefixes its own.
 
 **Why.** The game's command table is one dictionary written by indexer: the last mod to load silently
 replaced another's command.

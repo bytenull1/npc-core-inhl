@@ -250,13 +250,13 @@ Registered in `CoreCommands.cs` through `NpcConsole`, which every NPC mod shares
 | `npc_node` | `count`, `list` | inspects the active generated ship and docked-station nodes ([navigation.md](navigation.md#1-the-model)) |
 | `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | inspects or rebuilds the generated station/ship graph ([navigation.md](navigation.md#generated-ship-and-station-navigation)) |
 | `npc_gates` | - | every gate and the doorway carve-out it was given ([probes.md](probes.md#the-audit)) |
-| `node_editor` | - | toggles the navigation overlay (§3) |
+| `node_viewer` | - | toggles the navigation overlay (§3) |
 | `debug_level` | `<0-3>` | log verbosity of every NPC mod ([logging.md](logging.md#1-levels)) |
 | `ai_disable` | `[npc\|monster\|all] [on\|off]` | switches the AI of every NPC mod, the Breathless, or both off; a flip without `on`/`off`. `buddy` is taken for `npc` |
 | `ai_notarget` | `[on\|off]` | the Breathless ignores the **player** only; NPCs stay fair game |
 
 When the console opens, each owner's commands are listed once:
-`NPC.Core commands registered (7): ai_disable, ai_notarget, debug_level, node_editor, npc_gates, npc_node, npc_station_nav`.
+`NPC.Core commands registered (7): ai_disable, ai_notarget, debug_level, node_viewer, npc_gates, npc_node, npc_station_nav`.
 A refused name is logged as a warning naming who has it.
 
 `ai_notarget` suppresses player sight, player reactions, and new scripted aggressor catches. A
@@ -268,7 +268,7 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 
 ## 3. Node editor
 
-Toggle with **F8** or `node_editor`. Keys are listed in the [README](../README.md#the-node-editor)
+Toggle with **F8** or `node_viewer`. Keys are listed in the [README](../README.md#the-node-editor)
 and configurable in the `NodeEditor` config section.
 **P** (`EditorPreviewKey`) toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
 (on by default when opened).

@@ -256,7 +256,7 @@ Mods must not duplicate these, or two copies of the same state fight:
 
 - the nav graph and its files, `BepInEx/config/NPC.Core/`, and the node editor with its keys
   (F8, Insert, Numpad0, Delete, L, K, U, T, F6);
-- the console commands `npc_*`, `node_editor`, `debug_level`, `ai_disable`, `ai_notarget`;
+- the console commands `npc_*`, `node_viewer`, `debug_level`, `ai_disable`, `ai_notarget`;
 - the game's Interact key for NPCs, and the input handover to the UI
   ([one-interact-owner](invariants.md#one-interact-owner));
 - the sidecar extension `npccore`;

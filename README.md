@@ -74,7 +74,7 @@ Method = Awake
 | `npc_node` | `count`, `list` | Inspect the active generated ship and docked-station nodes. |
 | `npc_station_nav` | `[status\|rebuild\|inspect\|rooms\|components\|rejected]` | Inspect or rebuild the generated station/ship navigation graph. |
 | `npc_gates` | – | Every gate in the scene and the doorway carve-out it was given. |
-| `node_editor` | – | Toggle the navigation overlay. |
+| `node_viewer` | – | Toggle the navigation overlay. |
 | `debug_level` | `<0-3>` | Log verbosity of every NPC mod. |
 | `ai_disable` | `[npc\|monster\|all] [on\|off]` | Switch off the AI of every NPC, of the Breathless, or both. Not saved; a save load clears it. |
 | `ai_notarget` | `[on\|off]` | The Breathless ignores you; NPCs can still be caught. Not saved. |

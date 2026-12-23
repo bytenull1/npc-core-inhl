@@ -14,7 +14,7 @@ its way, or in two mods getting in each other's way, belongs here.
 2. **A log.** In the game console `debug_level 2`, reproduce the problem, then take
    `BepInEx/LogOutput.log`. Add a plain-text note where things went wrong.
 3. **Positions, for navigation.** Where you stood, where the NPC stood, and which nav nodes are nearby
-   (`node_editor` shows them).
+   (`node_viewer` shows them).
 
 More on logs: [docs/logging.md](docs/logging.md).
 

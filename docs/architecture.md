@@ -15,7 +15,7 @@ Read this before opening source files, so you go straight to the two or three th
 | `NpcRegistry.cs` | every NPC of every mod; acting scope and log sources; bodies, claims, rooms across mods | [invariants](invariants.md#several-npc-mods) |
 | `NpcLog.cs` | the shared debug level and the acting source | [logging](logging.md) |
 | `NpcConsole.cs` | console commands of every mod, installed by one patch | [invariants](invariants.md#one-owner-per-console-command) |
-| `CoreCommands.cs` | `npc_node`, `npc_gates`, `node_editor`, `debug_level`, `ai_disable`, `ai_notarget` | [reference](reference.md#2-console-commands) |
+| `CoreCommands.cs` | `npc_node`, `npc_gates`, `node_viewer`, `debug_level`, `ai_disable`, `ai_notarget` | [reference](reference.md#2-console-commands) |
 | `SceneScan.cs` | the scene-sweep budget, and each frame's arrays | [invariants](invariants.md#scene-sweeps-are-budgeted) |
 | `Navigation/NavGraph.cs` | node storage and ownership, `TryVesselOf`, JSON persistence and import, edge cache, node floor cache, A\* (`FindPath`), `CanReachEntry` | [navigation](navigation.md) |
 | `Navigation/NavPath.cs`, `NodeType.cs` | a planned route; node kinds | [navigation](navigation.md#4-a-findpath) |

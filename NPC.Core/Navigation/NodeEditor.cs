@@ -10,7 +10,7 @@ namespace NPC.Core.Navigation;
 
 /// <summary>
 /// In-game generated navigation overlay: pooled LineRenderers for the 3D overlay and
-/// IMGUI for the summary panel. Toggle with 'node_editor' or the configured key (default F8);
+/// IMGUI for the summary panel. Toggle with 'node_viewer' or the configured key (default F8);
 /// keys live in the BepInEx config section "NodeEditor". docs/reference.md#3-node-editor
 /// </summary>
 internal sealed class NodeEditor : MonoBehaviour

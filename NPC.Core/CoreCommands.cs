@@ -27,7 +27,7 @@ internal static class CoreCommands
             ["count", "list"]);
         NpcConsole.Register(Owner, "npc_station_nav", StationNav, "[status|rebuild|inspect|rooms|components|rejected]",
             ["status", "rebuild", "inspect", "rooms", "components", "rejected"]);
-        NpcConsole.Register(Owner, "node_editor", _ =>
+        NpcConsole.Register(Owner, "node_viewer", _ =>
         {
             NodeEditor? editor = NpcCorePlugin.NodeEditor;
             if (editor == null)

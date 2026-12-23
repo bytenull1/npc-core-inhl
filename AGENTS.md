@@ -59,30 +59,35 @@ give the answer and the evidence it rests on.
 
 ## 3. Code conventions
 
-- Write idiomatic C# using language features and .NET APIs supported by the
-  target project. Prefer established C# patterns over direct translations
-  of C++, Java, or Python idioms.
-- Keep comments short. Link to the owning topic when the reason needs context. Use plain
-  capitalization in comments and documentation.
-- Use Allman braces, required for nested control flow and all branches when any branch uses braces.
-  A single simple guard such as `if (x) return;` can fit on one line within 120 columns.
-- Reuse preallocated buffers and use NonAlloc overloads for repeated physics queries.
-- For null-forgiving operators, document the guard the compiler cannot see. On `UnityEngine.Object`
-  subclasses, always use `== null` / `!= null` so destroyed objects are handled correctly; never use
-  `?.`, `??`, `is null`, `is not null`, or `{ }` property patterns (which `UNT0029` misses).
-  Resolve nullable warnings by establishing the actual guard or fallback.
-- Keep one-off tools local. Commit tools contributors will run again.
 - Prefer direct calls against the build-only publicized game assembly and typed HarmonyX injection.
   Keep the publicized DLL local to the build. Check compiled references with GameCompat.
 - Keep in-memory models and copies typed. Keep JSON at format boundaries and preserve existing
   save formats and public API binary compatibility.
-- Keep nullable analysis and warnings as errors.
 - Keep new members internal unless another mod needs them. For public API changes, follow the
   [versioning rules](CONTRIBUTING.md#versioning-and-releases) and update [docs/api.md](docs/api.md).
 - Use `INpc` and `NpcRegistry` to work with NPCs independently of any particular mod or the player.
   Keep shared NPC state in NPC.Core ([invariant](docs/invariants.md#several-npc-mods)).
 - Catch and log failures at game boundaries so the game can keep running
   ([invariant](docs/invariants.md#mod-code-never-throws-into-the-game)).
+- For null-forgiving operators, document the guard the compiler cannot see. On `UnityEngine.Object`
+  subclasses, always use `== null` / `!= null` so destroyed objects are handled correctly; never use
+  `?.`, `??`, `is null`, `is not null`, or `{ }` property patterns (which `UNT0029` misses).
+  Resolve nullable warnings by establishing the actual guard or fallback.
+- Reuse preallocated buffers and use NonAlloc overloads for repeated physics queries.
+- Keep nullable analysis and warnings as errors.
+- Write idiomatic C# using features supported by the target project. Prefer
+  established C# patterns over direct translations from C++, Java, or Python;
+  use pattern matching, target-typed `new`, and collection expressions where clear.
+- Extract repeated logic into helper, extension, or generic methods. Avoid
+  abstractions that couple unrelated code or obscure a simple operation.
+- Use generics, delegates (`Func<>`, `Action<>`), and lambdas where they improve
+  readability. Avoid deeply nested lambdas and capturing lambdas or delegate
+  allocations in repeated or per-frame code.
+- Keep comments short. Link to the owning topic when the reason needs context. Use plain
+  capitalization in comments and documentation.
+- Use Allman braces, required for nested control flow and all branches when any branch uses braces.
+  A single simple guard such as `if (x) return;` can fit on one line within 120 columns.
+- Keep one-off tools local. Commit tools contributors will run again.
 - Preserve UTF-8 without BOM and LF when editing tracked text, and never use `Set-Content` because
   it can change the encoding.
 - Put long Python code in a script file to avoid shell quoting and heredoc parsing problems.

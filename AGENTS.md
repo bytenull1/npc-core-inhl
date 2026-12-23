@@ -43,17 +43,26 @@ Other docs and code link to it.
    special case, say why the general rule can't cover it.
 5. **Narrow changes.** Identify the affected file or method and explain why it is the narrowest
    safe place. Check how fixes interact, especially when two changes can trigger each other in a loop.
-6. **Verification is separate from implementation.** Confirm a fix with a test or capture.
+6. **Verification is separate from implementation.** Confirm a fix with a test or capture
+   that exercises the changed behavior; passing unrelated checks or a successful build is not
+   confirmation. If no existing check covers the change, report it as unverified; add a test
+   only when durable regression coverage is warranted.
    When logs are the verification signal, name the expected line and the line that would disprove
    the fix. Report which checks were offline and which ran in the game.
 7. **Observability.** Any state machine that can stall must log why. Throttle repeated messages
    per the [logging rules](docs/logging.md#4-rules-for-adding-logs).
 8. **Trace conclusions to evidence.** Cite the code path, measurement, cause-and-effect chain, and
    a test that could disprove the conclusion. If the trace is incomplete, call it a hypothesis.
+9. **Do not guess against failed probes.** After a probe fails because an input shape,
+   path, or flag was assumed rather than verified, inspect the actual input or the owning
+   documentation before retrying. Repeated speculative variants are not progress.
 
-For non-trivial investigations, lead with the verdict. Give the evidence, root causes, fixes,
-expected and falsifying validation signals, and docs to update. For a small edit or short question,
-give the answer and the evidence it rests on.
+For non-trivial investigations, lead with the best-supported conclusion and label it as
+verified, a hypothesis, or an unresolved contradiction. Provide evidence, root causes when
+confirmed, proposed fixes, expected and falsifying validation signals, and docs to update.
+Do not present a partial explanation as the verdict.
+
+For small edits or short questions, give the answer and the evidence it rests on.
 
 ---
 

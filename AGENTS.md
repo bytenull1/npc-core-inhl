@@ -121,7 +121,8 @@ Follow the [development setup](CONTRIBUTING.md#setting-up) for an authorized run
 ## 4. Documentation rules
 
 Docs describe current behavior for players and contributors. Explain why a rule exists and what
-breaks if it is violated. Use short sentences and remove stale text when editing a topic.
+breaks if it is violated. Use short sentences, keep the text concise, and remove stale text when
+editing a topic.
 
 Keep verification status, dated work notes, session markers such as “fixed on …” or “round 3,”
 playtest and capture references, and pending test plans in the task reply or local handoff. Keep

@@ -16,11 +16,11 @@ It is also the check that two NPC mods coexist: run it next to YourBuddy.
 ## Building and installing
 
 Use the [NPC.Core build setup](../../CONTRIBUTING.md#setting-up) for game references. Close the
-game and build the sample with `-p:DeployWanderingNpc=true` to place `WanderingNpc.dll` next to
+game and build the sample; a successful build places `WanderingNpc.dll` next to
 `NPC.Core.dll` in `BepInEx/plugins/`.
 
 ```powershell
-dotnet build samples/WanderingNpc/WanderingNpc.csproj -c Release "-p:DeployWanderingNpc=true"
+dotnet build samples/WanderingNpc/WanderingNpc.csproj -c Release
 ```
 
 The configuration file is `BepInEx/config/com.bytenull1.wanderingnpc.cfg`: `ShowOnLifecare` (off)

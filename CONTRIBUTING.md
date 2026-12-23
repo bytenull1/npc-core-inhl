@@ -32,7 +32,7 @@ More on logs: [docs/logging.md](docs/logging.md).
 4. Close the game before building. A successful build deploys `NPC.Core.dll` to
    `BepInEx/plugins/` and the preloader project deploys `INHL.EntrypointPatcher.dll` to
    `BepInEx/patchers/`. The [WanderingNpc sample](samples/WanderingNpc/README.md#building-and-installing)
-   deploys only when you opt in. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
+   deploys there too. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
    beside this repository to build it against your checkout.
 
 ```powershell
@@ -40,8 +40,8 @@ dotnet build NPC.Core/NPC.Core.slnx -c Release "-p:GameRoot=C:\Games\Isolated In
 ```
 
 Set the `GameRoot` environment variable before launching Visual Studio to use it for IDE builds.
-Automatic deployment requires an Isolated Inhale installation with BepInEx. Pass
-`-p:DeployToBepInEx=true` to require deployment or `-p:DeployToBepInEx=false` for a build only.
+A successful build always deploys when `GameRoot` points at an Isolated Inhale installation
+with BepInEx. Without an installation, deployment is skipped.
 
 Builds restore the pinned `BepInEx.AssemblyPublicizer.MSBuild` package and generate a compile-only
 publicized `Assembly-CSharp.dll` under `NPC.Core/obj`. The generated DLL and package are build-only:

@@ -51,5 +51,5 @@
     </Reference>
   </ItemGroup>
 
-  <Import Project="../../BepInExDeployment.targets" Condition="'$(DeployWanderingNpc)' == 'true'" />
+  <Import Project="../../BepInExDeployment.targets" />
 </Project>

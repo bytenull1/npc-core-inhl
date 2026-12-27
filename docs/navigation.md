@@ -350,6 +350,13 @@ Picking a destination and planning to it happen in one call (`TryStartWanderRout
 `WanderRetryDelay` after a failure. Three failed rounds trigger the shared step-off
 ([step-off-applies-in-every-mode](invariants.md#step-off-applies-in-every-mode)).
 
+The pool is the live nodes in the NPC's own usable component (`NavGraph.RandomReachableNode`), not
+the dock-rooted `RandomNode` set:
+[a-wander-picks-from-the-npcs-own-component](invariants.md#a-wander-picks-from-the-npcs-own-component).
+A component with no target outside the brain's `avoid` turns is reported once per 10 s as
+`No reachable wander target in this component` or `Every wander target in this component is turned
+down` instead of retrying silently.
+
 Counting: [escalate-over-a-window](invariants.md#escalate-over-a-window). Index:
 [drop-the-index-on-a-blocked-entry](invariants.md#drop-the-index-on-a-blocked-entry).
 

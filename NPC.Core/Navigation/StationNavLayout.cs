@@ -380,6 +380,18 @@ internal static class StationNavLayout
     }
 
     /// <summary>
+    /// Whether node `index` is on the `outdoors` side and in `component`, with any reachability
+    /// from the dock. docs/invariants.md#a-wander-picks-from-the-npcs-own-component
+    /// </summary>
+    internal static bool IsInUsableComponent(ReachResult reach, int index, int component,
+        bool isOutdoor, bool outdoors)
+    {
+        return isOutdoor == outdoors &&
+               reach.States[index] != ReachState.Unreachable &&
+               reach.UsableComponent[index] == component;
+    }
+
+    /// <summary>
     /// Classifies every node via dock-rooted breadth-first searches (plus optional exterior airlock
     /// entries for OutdoorUsable classification):
     /// Pass 1 traverses all links (including airlock links) from dock and outdoor entries for

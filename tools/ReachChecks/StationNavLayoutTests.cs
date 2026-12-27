@@ -203,6 +203,38 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
+    public void ClassifyReachability_LockedDockDoorLeavesTheLobbyInTheNpcsOwnComponent()
+    {
+        // Shipyard layout: 0,1 YardEntry; 1<->2 the tutorial-locked dock door; 2..4 YardHallway;
+        // 4<->5 an unlocked door to YardLibrary (5,6); 6<->7 an unlocked door to YardCryo.
+        List<List<ReachEdge>> adj =
+        [
+            [new ReachEdge(1, 1f, false, true, false)],
+            [new ReachEdge(0, 1f, false, true, false), new ReachEdge(2, 1f, true, false, false)],
+            [new ReachEdge(1, 1f, true, false, false), new ReachEdge(3, 1f, false, true, false)],
+            [new ReachEdge(2, 1f, false, true, false), new ReachEdge(4, 1f, false, true, false)],
+            [new ReachEdge(3, 1f, false, true, false), new ReachEdge(5, 1f, true, true, false)],
+            [new ReachEdge(4, 1f, true, true, false), new ReachEdge(6, 1f, false, true, false)],
+            [new ReachEdge(5, 1f, false, true, false), new ReachEdge(7, 1f, true, true, false)],
+            [new ReachEdge(6, 1f, true, true, false)]
+        ];
+
+        ReachResult res = ClassifyReachability(8, adj, [0]);
+        Assert.Equal(ReachState.Usable, res.States[0]);
+        Assert.Equal(ReachState.Usable, res.States[1]);
+        for (int i = 2; i < 8; i++) Assert.Equal(ReachState.DoorGated, res.States[i]);
+
+        int lobby = res.UsableComponent[2];
+        Assert.NotEqual(res.UsableComponent[0], lobby);
+        Assert.Equal(lobby, res.UsableComponent[4]);
+        Assert.Equal(lobby, res.UsableComponent[6]);
+        Assert.False(IsInUsableComponent(res, 0, lobby, isOutdoor: false, outdoors: false));
+        Assert.True(IsInUsableComponent(res, 2, lobby, isOutdoor: false, outdoors: false));
+        Assert.True(IsInUsableComponent(res, 5, lobby, isOutdoor: false, outdoors: false));
+        Assert.True(IsInUsableComponent(res, 7, lobby, isOutdoor: false, outdoors: false));
+    }
+
+    [Fact]
     public void ClassifyReachability_AirlockChambers()
     {
         // 0: indoor dock -> 1: airlock1 chamber -> 2: exterior1 -> 3: exterior2 -> 4: airlock2 chamber -> 5: refinery

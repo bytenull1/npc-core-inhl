@@ -200,7 +200,7 @@ A brain's `Steer` returns one of these, or its own step. Each checks the step-of
 | Walk | Does |
 |---|---|
 | `Pursue(goal)` | to a goal that moves, replanning as it goes; straight at it with no plan; stands still when only a door it cannot open is in the way. The brain decides when it has arrived |
-| `Wander(owner, avoid)` | to random nodes of `owner` (null: any), a short pause between; `avoid` turns nodes down |
+| `Wander(owner, avoid)` | to random nodes of `owner` (null: any) in the NPC's own usable component, a short pause between; `avoid` turns nodes down |
 | `Stay()` | nothing but the step-off |
 | `HeadAlongPlan(speed)` | a plan the brain committed, after `AdvancePlan`, while `HasPlanLeft` |
 | `SimpleAdvance()` | a committed plan straight from waypoint to waypoint, without the stair or deck rules; planned again from here when the NPC can no longer walk to its waypoint ([a-blocked-stretch-is-planned-again](invariants.md#a-blocked-stretch-is-planned-again)) |

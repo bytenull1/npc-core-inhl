@@ -182,6 +182,60 @@ public static partial class NavGraph
             : NodeWorld(RandomPoolScratch[UnityEngine.Random.Range(0, RandomPoolScratch.Count)]);
     }
 
+    /// <summary>
+    /// Returns a random node of `owner` in the live-accessible component of the node nearest to
+    /// `from`, on the side of the airlocks `outdoors` names. A wander target: unlike
+    /// <see cref="RandomNode(string?, bool)"/>, usable from the dock is not required. A locked door can leave
+    /// the NPC in a fully walkable room the dock-rooted usable set does not reach.
+    /// docs/invariants.md#a-wander-picks-from-the-npcs-own-component
+    /// </summary>
+    internal static Vector3 RandomReachableNode(Vector3 from, string? owner, bool outdoors)
+    {
+        EnsureContextFresh();
+        StationAutoNav.Snapshot? nearest = null;
+        float bestSqr = float.PositiveInfinity;
+        int component = -1;
+        if (TryActiveGeneratedShip(out StationAutoNav.Snapshot? shipSnap) && (owner == null || owner == ShipOwner))
+            ScanNearestComponent(shipSnap, from, outdoors, ref nearest, ref bestSqr, ref component);
+        if (TryActiveGeneratedStation(out StationAutoNav.Snapshot? stationSnap) &&
+            (owner == null || owner == stationSnap.StationName))
+        {
+            ScanNearestComponent(stationSnap, from, outdoors, ref nearest, ref bestSqr, ref component);
+        }
+        if (nearest == null) return Vector3.zero;
+
+        RandomPoolScratch.Clear();
+        List<StationAutoNav.GeneratedNode> nodes = nearest.Nodes;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            StationAutoNav.GeneratedNode gn = nodes[i];
+            if (!StationNavLayout.IsInUsableComponent(nearest.Reach, i, component, gn.IsOutdoor, outdoors)) continue;
+            if (!IsNodeLive(gn.GraphNode)) continue;
+            RandomPoolScratch.Add(gn.GraphNode);
+        }
+        return RandomPoolScratch.Count == 0
+            ? Vector3.zero
+            : NodeWorld(RandomPoolScratch[UnityEngine.Random.Range(0, RandomPoolScratch.Count)]);
+    }
+
+    private static void ScanNearestComponent(StationAutoNav.Snapshot snap, Vector3 from, bool outdoors,
+        ref StationAutoNav.Snapshot? nearest, ref float bestSqr, ref int component)
+    {
+        List<StationAutoNav.GeneratedNode> nodes = snap.Nodes;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            StationAutoNav.GeneratedNode gn = nodes[i];
+            if (gn.IsOutdoor != outdoors || snap.Reach.States[i] == StationNavLayout.ReachState.Unreachable) continue;
+            if (!IsNodeLive(gn.GraphNode)) continue;
+
+            float sqr = (NodeWorld(gn.GraphNode) - from).sqrMagnitude;
+            if (sqr >= bestSqr) continue;
+            bestSqr = sqr;
+            nearest = snap;
+            component = snap.Reach.UsableComponent[i];
+        }
+    }
+
     private static void CollectLiveNodes<T>(List<T> into, string? owner, bool outdoors,
         NodeType? requiredType, Func<Node, T> select)
     {

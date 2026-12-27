@@ -436,7 +436,8 @@ world positions, owner transforms or docked state across frames.
 **Why.** The game moves the world around the ship, so station node positions drift during flight
 while their owner-local coordinates stay valid.
 
-**Enforced in.** `NavGraph.FindPathCore`, `NodeAt`, `CollectActiveNodes`, and `RandomNodeCore`.
+**Enforced in.** `NavGraph.FindPathCore`, `NodeAt`, `CollectActiveNodes`, `RandomNodeCore`, and
+`RandomReachableNode`.
 
 ### avoid-entry-bars-the-whole-search
 
@@ -507,6 +508,21 @@ logs why (throttled). No random step-off, and Wander does not count it as a fail
 "waiting for you" into milling about.
 
 **Enforced in.** `NpcAgent.Pursue`, `Wander`, via `LogDoorBlockedRoute`.
+
+### a-wander-picks-from-the-npcs-own-component
+
+**Rule.** A Wander target is drawn from the live nodes in the NPC's own usable component, on its
+side of the airlocks. "Usable from the dock" is not the wander pool.
+
+**Why.** In a new ShipyardStation game the tutorial locks the corridor-to-lobby door. The dock-rooted
+usable set is then only the six `YardEntry` corridor nodes, which the docking-corridor rule turns
+down. The NPC stands in `YardHallway`, with `YardLibrary` reachable through the unlocked hallway
+door (and `YardCryo` beyond it when its door is passable), but it was offered no node outside the
+corridor and retried silently for the whole bout. FuelStation worked because its dock-rooted usable
+set still had nodes outside the excluded corridor.
+
+**Enforced in.** `NavGraph.RandomReachableNode`, using `ReachResult.UsableComponent`; called from
+`NpcAgent.TryStartWanderRoute`. A pick with nothing left logs why (`LogWanderNoTarget`).
 
 ---
 
@@ -887,7 +903,7 @@ Its gravity is the player's: `ExitGravity` out, 9.81 in ([agent.md §8](agent.md
 
 **Enforced in.** `NpcAirlocks`, `NpcAgent.CycledWith`, `UpdateAirlockSide`, `EnterThrough`,
 `IsOutside`, `SetOutside`, `UpdateSpaceState`, `UpdateRoomTracking` (skipped outside);
-`NpcDoors.ChamberAt`, `TryChamberSide`, `BlocksRouting`; `NavGraph.RandomNode`,
+`NpcDoors.ChamberAt`, `TryChamberSide`, `BlocksRouting`; `NavGraph.RandomNode`, `RandomReachableNode`,
 `NpcAgent.TryStartWanderRoute`.
 
 ### no-safe-spot-in-a-chamber

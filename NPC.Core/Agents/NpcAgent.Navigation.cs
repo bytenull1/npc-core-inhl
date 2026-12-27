@@ -80,6 +80,7 @@ public sealed partial class NpcAgent
     private const float WanderIdleMin = 0.3f;
     private const float WanderIdleMax = 1.4f;
     private const float WanderRetryDelay = 0.5f;
+    private float wanderNoTargetLogAt = 0f;
     /// <summary>
     /// Destinations tried per pick. Each costs one A* over the active graph, so
     /// this stays small.
@@ -828,11 +829,15 @@ public sealed partial class NpcAgent
     private bool TryStartWanderRoute(string? owner, Predicate<Vector3>? avoid)
     {
         int planned = 0;
+        int drawn = 0;
         for (int attempt = 0; attempt < WanderPickAttempts; attempt++)
         {
             // On its own side of the airlocks: docs/invariants.md#an-airlock-is-crossed-by-its-cycle
-            Vector3 node = NavGraph.RandomNode(owner, outdoors: outside);
+            // The component the NPC stands in, not the dock-rooted usable set:
+            // docs/invariants.md#a-wander-picks-from-the-npcs-own-component
+            Vector3 node = NavGraph.RandomReachableNode(FloorUnderNpc(), owner, outdoors: outside);
             if (node == Vector3.zero) break;
+            drawn++;
             if (avoid != null && avoid(node)) continue;
 
             planned++;
@@ -856,10 +861,25 @@ public sealed partial class NpcAgent
         }
 
         wanderIdleUntil = Time.time + WanderRetryDelay;
+        if (planned == 0) LogWanderNoTarget(drawn);
         // Every pick turned down by `avoid` is a choice, not a stranded NPC.
         if (planned > 0 || avoid == null) StepOffAfterWanderFailure();
 
         return false;
+    }
+
+    /// <summary>
+    /// Says why a pick found nowhere to go, throttled. Repeating the same silent pick left a
+    /// wander looking alive while the NPC stood still. docs/logging.md#4-rules-for-adding-logs
+    /// </summary>
+    private void LogWanderNoTarget(int drawn)
+    {
+        if (Time.time < wanderNoTargetLogAt) return;
+
+        wanderNoTargetLogAt = Time.time + 10f;
+        NpcLog.Log.LogInfo(drawn == 0
+            ? "[ai] No reachable wander target in this component - waiting here"
+            : "[ai] Every wander target in this component is turned down - waiting here");
     }
 
     /// <summary>

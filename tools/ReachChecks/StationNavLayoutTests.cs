@@ -203,7 +203,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void ClassifyReachability_LockedDockDoorLeavesTheLobbyInTheNpcsOwnComponent()
+    public void ClassifyReachability_LockedDockKeepsLobby()
     {
         // Shipyard layout: 0,1 YardEntry; 1<->2 the tutorial-locked dock door; 2..4 YardHallway;
         // 4<->5 an unlocked door to YardLibrary (5,6); 6<->7 an unlocked door to YardCryo.
@@ -452,7 +452,7 @@ public sealed class StationNavLayoutTests
     }
 
     [Fact]
-    public void CanAddOpenDiagonal_CapsAtFourDiagonalsAndEightLinks()
+    public void CanAddOpenDiagonal_EnforcesLinkCaps()
     {
         Assert.True(CanAddOpenDiagonal(activeDegree: 7, openDiagonals: 3));
         Assert.False(CanAddOpenDiagonal(activeDegree: 8, openDiagonals: 0));

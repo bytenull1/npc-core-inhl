@@ -10,7 +10,7 @@ public sealed class DoorCloseStateTests
     private static readonly Vector3 YardCryoForward = new(0f, 0f, 1f);
 
     [Fact]
-    public void HasCrossedPlane_UsesGateNormalEvenAfterAngledApproachAndLateralTurn()
+    public void HasCrossedPlane_UsesGateNormal()
     {
         // Approached YardCryo door diagonally from YardLibrary, then turned east inside YardCryo.
         Vector3 openedFrom = new(-5.4f, 0.52f, 19.2f);
@@ -24,7 +24,7 @@ public sealed class DoorCloseStateTests
     }
 
     [Fact]
-    public void ShouldHoldOpenForApproach_HoldsWhileWaitingOrHeadingThroughDoor()
+    public void ShouldHoldOpen_WhileWaitingOrCrossing()
     {
         Vector3 agentPos = new(-6.25f, 0.52f, 18.85f);
         Vector3 acrossTarget = new(-6.25f, 1.00f, 20.63f);
@@ -47,7 +47,7 @@ public sealed class DoorCloseStateTests
     }
 
     [Fact]
-    public void ShouldHoldOpenForApproach_ReleasesWhenAgentAbandonsOrWalksAwayOnSameSide()
+    public void ShouldHoldOpen_ReleasesWhenLeaving()
     {
         // Opened YardCryo door from YardLibrary, then abandoned target (no move target).
         Assert.False(DoorCloseState.ShouldHoldOpenForApproach(
@@ -75,7 +75,7 @@ public sealed class DoorCloseStateTests
     }
 
     [Fact]
-    public void ShouldHoldOpenForApproach_ReleasesAfterCrossingOrLeaveDoors()
+    public void ShouldHoldOpen_ReleasesAfterCrossOrLeave()
     {
         Vector3 agentPos = new(-6.25f, 0.52f, 18.85f);
         Vector3 acrossTarget = new(-6.25f, 1.00f, 20.63f);
@@ -92,7 +92,7 @@ public sealed class DoorCloseStateTests
     }
 
     [Fact]
-    public void SegmentCrossesOpening_RejectsWallBypassOutsideOpeningWidth()
+    public void SegmentCrossesOpening_ChecksOpeningWidth()
     {
         // Crosses the z = 20 plane at x = -1.0 (in YardHallway, 5.25 m east of YardCryo door).
         Assert.False(DoorCloseState.SegmentCrossesOpening(

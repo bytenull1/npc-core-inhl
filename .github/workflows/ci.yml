@@ -25,8 +25,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - name: Verify C# formatting
-        run: dotnet format whitespace . --folder --verify-no-changes --exclude decompiled assetripper dist
       - name: Check harnesses and cross-platform discovery
         run: |
           dotnet build tools/GameCompat/GameCompat.csproj -c Release

@@ -69,6 +69,8 @@ The decompile and exports are the game developer's work and must never be commit
 
   For mutation testing, run `dotnet tool restore` once, then `dotnet stryker` in `tools/ReachChecks`. The
   [YourBuddy guide](https://github.com/bytenull1/yourbuddy-inhl/blob/main/CONTRIBUTING.md#check-harnesses) explains the report.
+- **Enable the formatting hook** once per clone with `git config core.hooksPath .githooks`. It checks
+  staged C# files with `dotnet format whitespace`; run `git hook run pre-commit` to run it on demand.
 - **Mind the public API.** Mods compile against it ([docs/api.md](docs/api.md)); a changed signature
   breaks them. The build lists every public member in `NPC.Core/PublicAPI.*.txt`
   ([api.md §9](docs/api.md#9-changing-the-api)). Rebuild YourBuddy against your change before you open

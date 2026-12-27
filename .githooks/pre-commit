@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.cs' |
+    xargs -0 -r dotnet format whitespace . --folder --verify-no-changes --exclude decompiled assetripper dist --include

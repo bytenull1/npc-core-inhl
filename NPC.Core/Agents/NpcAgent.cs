@@ -143,11 +143,11 @@ public sealed partial class NpcAgent : MonoBehaviour, INpc, INpcDoorUser, INpcLi
         /// </summary>
         public float DeferredSince;
         /// <summary>
-        /// Where the NPC stood when it opened this gate, and whether it has since
-        /// come out the other side.
+        /// Which side of the gate's plane (+1 / -1, or 0 if right on it) the NPC stood on when it
+        /// opened the gate, and whether it has since crossed to the far side.
         /// docs/invariants.md#close-only-what-you-walked-through
         /// </summary>
-        public Vector3 OpenedFrom;
+        public float OpenedSideSign;
         public bool Crossed;
         /// <summary>
         /// The body left the world (LeaveDoors): closed even while Asleep, its body never in the way.

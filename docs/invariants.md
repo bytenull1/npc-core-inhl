@@ -512,17 +512,23 @@ logs why (throttled). No random step-off, and Wander does not count it as a fail
 ### a-wander-picks-from-the-npcs-own-component
 
 **Rule.** A Wander target is drawn from the live nodes in the NPC's own usable component, on its
-side of the airlocks. "Usable from the dock" is not the wander pool.
+side of the airlocks, and only a complete (non-partial) path is committed. When a requested owner
+(such as `"ship"` while a station's dock corridor door is locked) has no complete route from the
+NPC, Wander falls back to the NPC's own reachable component. "Usable from the dock" is not the
+wander pool.
 
 **Why.** In a new ShipyardStation game the tutorial locks the corridor-to-lobby door. The dock-rooted
 usable set is then only the six `YardEntry` corridor nodes, which the docking-corridor rule turns
 down. The NPC stands in `YardHallway`, with `YardLibrary` reachable through the unlocked hallway
 door (and `YardCryo` beyond it when its door is passable), but it was offered no node outside the
 corridor and retried silently for the whole bout. FuelStation worked because its dock-rooted usable
-set still had nodes outside the excluded corridor.
+set still had nodes outside the excluded corridor. Likewise, when an ordered wander picked `"ship"`
+while that same dock door was locked, `FindPath` returned a partial approach ending right against
+the locked door and then waited there (`No route that avoids a door I cannot open`) for the rest of
+the bout.
 
 **Enforced in.** `NavGraph.RandomReachableNode`, using `ReachResult.UsableComponent`; called from
-`NpcAgent.TryStartWanderRoute`. A pick with nothing left logs why (`LogWanderNoTarget`).
+`NpcAgent.TryStartWanderRoute` / `TryStartWanderOn`. A pick with nothing left logs why (`LogWanderNoTarget`).
 
 ---
 
@@ -856,14 +862,22 @@ fixes. Keep stepping out; the 90 s cap ends it.
 
 ### close-only-what-you-walked-through
 
-**Rule.** A pending close fires only once the agent is on the **opposite side** of the gate from
-where it opened it. `NoteCloseFailed` entries start already crossed; `LeaveDoors` marks every entry
-crossed, since a body out of the world can never cross and the door would stay open.
+**Rule.** A pending close holds off while the gate is still opening, or while the agent has not
+crossed the gate's plane yet and is still within `DoorCloseState.ApproachHoldRadius` heading
+through that doorway. Crossing is measured against the gate's own doorway normal on every slow door
+tick, not only after `CloseAt`. Once the agent has crossed, stopped, moved clear of the approach, or
+turned away from the doorway, the close proceeds as soon as the doorway is clear. `NoteCloseFailed`
+entries start already crossed; `LeaveDoors` marks every entry left and crossed. Re-arming an
+existing entry in `ArmDoorClose` resets every tracking field.
 
-**Why.** A 3 s timer from opening shut doors in the NPC's face when it had not got through yet,
-then it reopened them, forever.
+**Why.** A bare 3 s timer from opening shut doors in the NPC's face while it was still trying to
+get through, causing an open/close loop. Conversely, refusing to close until observed on the far
+side after 3 s permanently abandoned doors open whenever the agent opened a door and walked away
+without crossing (abandoned target, near-side waypoint, player moved) or dipped just past a bridge
+node and walked back before 3 s, then silently dropped the entry at 90 s. Measuring against the
+approach vector instead of the gate's normal also misclassified angled crossings.
 
-**Enforced in.** `NpcAgent.HasCrossed`, in `UpdateDoorCloseBehind`.
+**Enforced in.** `DoorCloseState`, `NpcAgent.ArmDoorClose`, `NpcAgent.UpdateDoorCloseBehind`.
 
 ### fail-close-must-not-rearm
 

@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="NPC.Core.csproj" />
   <Project Path="../EntrypointPatcher/EntrypointPatcher.csproj" />
-  <Project Path="../samples/WanderingNpc/WanderingNpc.csproj" />
+  <Project Path="../samples/WanderingNpc/WanderingNpc.csproj">
+    <Build Project="false" />
+  </Project>
 </Solution>

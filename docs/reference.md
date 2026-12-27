@@ -94,6 +94,8 @@ See [doors.md §6-7](doors.md#6-opening).
 | `DoorwayClearRadius` | 1.2 m | fallback occupancy radius if `AntiCrasher` can't be read |
 | `DoorDeferGiveUp` | 20 s | longest a close may be deferred |
 | `PinPanelReachDist` | 1.6 m | how near a pin panel the agent must get |
+| `CrossedMargin` | 0.25 m | distance past a gate's plane on the far side that counts as crossed (`DoorCloseState`) |
+| `ApproachHoldRadius` | 3 m | range within which an uncrossed agent still heading through holds a door open (`DoorCloseState`) |
 
 ### Walking into reach - `NpcAgent.cs`
 

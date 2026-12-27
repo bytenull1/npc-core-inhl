@@ -828,8 +828,42 @@ public sealed partial class NpcAgent
     /// </summary>
     private bool TryStartWanderRoute(string? owner, Predicate<Vector3>? avoid)
     {
-        int planned = 0;
-        int drawn = 0;
+        if (TryStartWanderOn(owner, avoid, out bool doorBlocked, out int drawn, out int planned))
+        {
+            return true;
+        }
+
+        // A requested owner on the other side of a locked door or closed dock (for example, "ship"
+        // while the station's dock corridor door is locked) has no full route: fall back to the
+        // NPC's own reachable component instead of walking up to the locked door and waiting there.
+        // docs/invariants.md#a-wander-picks-from-the-npcs-own-component
+        if (owner != null && owner != CurrentOwner &&
+            TryStartWanderOn(null, avoid, out doorBlocked, out drawn, out planned))
+        {
+            return true;
+        }
+
+        if (doorBlocked)
+        {
+            LogDoorBlockedRoute();
+            wanderIdleUntil = Time.time + WanderRetryDelay;
+            return false;
+        }
+
+        wanderIdleUntil = Time.time + WanderRetryDelay;
+        if (planned == 0) LogWanderNoTarget(drawn);
+        // Every pick turned down by `avoid` is a choice, not a stranded NPC.
+        if (planned > 0 || avoid == null) StepOffAfterWanderFailure();
+
+        return false;
+    }
+
+    private bool TryStartWanderOn(string? owner, Predicate<Vector3>? avoid,
+        out bool doorBlocked, out int drawn, out int planned)
+    {
+        doorBlocked = false;
+        drawn = 0;
+        planned = 0;
         for (int attempt = 0; attempt < WanderPickAttempts; attempt++)
         {
             // On its own side of the airlocks: docs/invariants.md#an-airlock-is-crossed-by-its-cycle
@@ -843,8 +877,10 @@ public sealed partial class NpcAgent
             planned++;
 
             // From the floor, like Pursue: docs/invariants.md#floor-to-floor
+            // Reject partial paths: walking an approach to an unreachable target behind a locked
+            // door just marches the NPC up to the door and stalls it there.
             NavPath? plan = NavGraph.FindPath(FloorUnderNpc(), node, mayGoOutside: settings.MayGoOutside);
-            if (plan is { Count: > 0 })
+            if (plan is { Count: > 0, IsPartial: false })
             {
                 wanderPickFailures = 0;
                 CommitPlan(plan.Value, true);
@@ -854,17 +890,10 @@ public sealed partial class NpcAgent
             // docs/invariants.md#stand-still-when-door-blocked
             if (NavGraph.LastPathBlockedByDoor)
             {
-                LogDoorBlockedRoute();
-                wanderIdleUntil = Time.time + WanderRetryDelay;
+                doorBlocked = true;
                 return false;
             }
         }
-
-        wanderIdleUntil = Time.time + WanderRetryDelay;
-        if (planned == 0) LogWanderNoTarget(drawn);
-        // Every pick turned down by `avoid` is a choice, not a stranded NPC.
-        if (planned > 0 || avoid == null) StepOffAfterWanderFailure();
-
         return false;
     }
 

@@ -32,7 +32,8 @@ More on logs: [docs/logging.md](docs/logging.md).
 4. Close the game before building. A successful build deploys `NPC.Core.dll` to
    `BepInEx/plugins/` and the preloader project deploys `INHL.EntrypointPatcher.dll` to
    `BepInEx/patchers/`. The [WanderingNpc sample](samples/WanderingNpc/README.md#building-and-installing)
-   deploys there too. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
+   is optional and excluded from solution builds; build its `.csproj` directly to build and deploy
+   it. Clone [YourBuddy](https://github.com/bytenull1/yourbuddy-inhl)
    beside this repository to build it against your checkout.
 
 ```powershell

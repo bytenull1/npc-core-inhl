@@ -111,7 +111,7 @@ public sealed partial class NpcAgent
                         waitingGate = gate;
                         waitingGateSince = Time.time;
                         ArmDoorClose(gate);
-                        NpcLog.Log.LogInfo("[ai] Opening door '" + gate.gameObject.name + "'");
+                        NpcLog.Log.LogInfo("[ai] Opening door " + DescribeDoor(gate));
                     }
                 }
             }
@@ -202,9 +202,7 @@ public sealed partial class NpcAgent
 
         if (NpcDoors.IsAirlockGate(gate) || NpcDoors.IsPasswordGate(gate)) return false;
 
-        // A close already owed from an earlier walk keeps the side it was armed from, which may be
-        // the side it is heading to now: it would never count as crossed. Armed afresh from here.
-        pendingDoorCloses.RemoveAll(p => p.Gate == gate);
+        // ArmDoorClose resets an existing entry from where the agent stands now.
         ArmDoorClose(gate);
         return true;
     }
@@ -252,11 +250,15 @@ public sealed partial class NpcAgent
     }
 
     /// <summary>
-    /// Registers a door the NPC just opened; re-arming only refreshes the timer.
-    /// `alreadyCrossed` is for a door it blocked rather than opened. docs/doors.md
+    /// Registers a door the NPC just opened, resetting every tracking field when re-armed for a new
+    /// pass. `alreadyCrossed` is for a door it blocked rather than opened. docs/doors.md
     /// </summary>
     private void ArmDoorClose(Gate gate, bool alreadyCrossed = false)
     {
+        Vector3 gatePos = gate.transform.position;
+        Vector3 normal = DoorCloseState.FlatNormal(gate.transform.forward, transform.position, gatePos);
+        float sideSign = alreadyCrossed ? 0f : DoorCloseState.SideSign(transform.position, gatePos, normal);
+
         foreach (PendingDoorClose existing in pendingDoorCloses)
         {
             if (existing.Gate == gate)
@@ -264,6 +266,10 @@ public sealed partial class NpcAgent
                 existing.CloseAt = Time.time + 3f;
                 existing.ArmedAt = Time.time;
                 existing.Attempts = 0;
+                existing.DeferredSince = 0f;
+                existing.OpenedSideSign = sideSign;
+                existing.Crossed = alreadyCrossed;
+                existing.Left = false;
                 return;
             }
         }
@@ -274,8 +280,9 @@ public sealed partial class NpcAgent
             ArmedAt = Time.time,
             Attempts = 0,
             DeferredSince = 0f,
-            OpenedFrom = transform.position,
-            Crossed = alreadyCrossed
+            OpenedSideSign = sideSign,
+            Crossed = alreadyCrossed,
+            Left = false
         });
     }
 
@@ -306,32 +313,35 @@ public sealed partial class NpcAgent
         }
 
         ArmDoorClose(gate, alreadyCrossed: true);
-        NpcLog.Log.LogInfo("[ai] Blocked '" + gate.gameObject.name +
-                           "' from closing - taking the close over");
+        NpcLog.Log.LogInfo("[ai] Blocked " + DescribeDoor(gate) +
+                           " from closing - taking the close over");
         StepOutOfDoorway(gate);
     }
 
     /// <summary>
-    /// "Behind itself" means it actually went through. A door opened ahead and shut
-    /// again three seconds later is a door slammed in its own face.
-    /// docs/invariants.md#close-only-what-you-walked-through
+    /// True when the agent's next few planned legs pass through this doorway opening.
     /// </summary>
-    private bool HasCrossed(PendingDoorClose pending, Gate gate)
+    private bool PlanCrossesGate(Vector3 gatePos, Vector3 flatNormal)
     {
-        if (pending.Crossed) return true;
+        if (flatNormal.sqrMagnitude <= 0.0001f || navPlan is not { } plan || navPathIndex >= plan.Count)
+        {
+            return false;
+        }
 
-        Vector3 gatePos = gate.transform.position;
-        Vector3 now = transform.position - gatePos;
-        Vector3 then = pending.OpenedFrom - gatePos;
-        now.y = 0f;
-        then.y = 0f;
-        if (now.sqrMagnitude > 0.25f && Vector3.Dot(now, then) < 0f) pending.Crossed = true;
+        Vector3 from = transform.position;
+        int limit = Mathf.Min(plan.Count, navPathIndex + 3);
+        for (int i = navPathIndex; i < limit; i++)
+        {
+            Vector3 to = plan[i];
+            if (DoorCloseState.SegmentCrossesOpening(from, to, gatePos, flatNormal)) return true;
 
-        return pending.Crossed;
+            from = to;
+        }
+        return false;
     }
 
     /// <summary>
-    /// Closes the doors the NPC opened, once it is clear of each doorway.
+    /// Closes the doors the NPC opened once it has crossed or walked away and the doorway is clear.
     /// Retries matter because a close issued into a blocker is undone by the door
     /// itself. Doors the NPC did not open are not tracked - see docs/doors.md.
     /// </summary>
@@ -345,16 +355,46 @@ public sealed partial class NpcAgent
             Gate gate = pending.Gate;
 
             // Destroyed with its room, already shut, or no longer ours to close.
-            if (gate == null || !gate.Opened || !settings.CanOpenDoors ||
-                gate.Locked || Time.time - pending.ArmedAt > 90f)
+            if (gate == null || !gate.Opened || !settings.CanOpenDoors || gate.Locked)
             {
                 pendingDoorCloses.RemoveAt(i);
                 continue;
             }
 
+            if (Time.time - pending.ArmedAt > 90f)
+            {
+                NpcLog.Log.LogWarning("[ai] Dropping open door " + DescribeDoor(gate) +
+                                      " after 90s (crossed=" + pending.Crossed +
+                                      ", attempts=" + pending.Attempts + ")");
+                pendingDoorCloses.RemoveAt(i);
+                continue;
+            }
+
+            // Record crossing on every slow door tick, not only after CloseAt, so a quick dip
+            // through a doorway and back within 3 s is still seen.
+            Vector3 gatePos = gate.transform.position;
+            Vector3 normal = DoorCloseState.FlatNormal(gate.transform.forward, transform.position, gatePos);
+            if (!pending.Crossed &&
+                DoorCloseState.HasCrossedPlane(transform.position, gatePos, normal, pending.OpenedSideSign))
+            {
+                pending.Crossed = true;
+            }
+
             if (Time.time < pending.CloseAt || (onlyLeft && !pending.Left)) continue;
 
-            if (!HasCrossed(pending, gate))
+            // Hold open only while still trying to walk through this door; once the agent has
+            // crossed, stopped, or turned away, close it as soon as the doorway is clear.
+            // docs/invariants.md#close-only-what-you-walked-through
+            if (DoorCloseState.ShouldHoldOpenForApproach(
+                    pending.Crossed,
+                    pending.Left,
+                    waitingGate == gate,
+                    transform.position,
+                    gatePos,
+                    normal,
+                    hasMoveTarget,
+                    currentMoveTarget,
+                    PlanCrossesGate(gatePos, normal)))
             {
                 pending.CloseAt = Time.time + 1f;
                 continue;
@@ -362,7 +402,7 @@ public sealed partial class NpcAgent
 
             // Closing into a blocker just feeds the AntiCrasher, which re-opens the
             // door and burns an attempt. docs/doors.md
-            bool selfBlocking = !pending.Left && (transform.position - gate.transform.position).sqrMagnitude <
+            bool selfBlocking = !pending.Left && (transform.position - gatePos).sqrMagnitude <
                                 DoorwaySelfRadius * DoorwaySelfRadius;
             Collider? blocker = selfBlocking ? null : DoorwayBlocker(gate);
 
@@ -399,13 +439,13 @@ public sealed partial class NpcAgent
             // the player into whatever room this doorway leads to.
             NpcDoors.NoteClosedBy(gate, this);
             pending.Attempts++;
-            NpcLog.Log.LogInfo("[ai] Closing door '" + gate.gameObject.name +
-                               "' behind itself (attempt " + pending.Attempts + ")");
+            NpcLog.Log.LogInfo("[ai] Closing door " + DescribeDoor(gate) +
+                               " behind itself (attempt " + pending.Attempts + ")");
 
             if (pending.Attempts >= 10)
             {
-                NpcLog.Log.LogWarning("[ai] Giving up on closing '" +
-                                      gate.gameObject.name + "' after " + pending.Attempts + " attempts");
+                NpcLog.Log.LogWarning("[ai] Giving up on closing " +
+                                      DescribeDoor(gate) + " after " + pending.Attempts + " attempts");
                 pendingDoorCloses.RemoveAt(i);
             }
             else
@@ -439,8 +479,8 @@ public sealed partial class NpcAgent
         followStepOffTarget = transform.position + away * 1.8f;
         followStepOffUntil = Time.time + 1.5f;
         doorwayStepOutCooldown = Time.time + 4f;
-        NpcLog.Log.LogInfo("[ai] Standing in '" + gate.gameObject.name +
-                           "' - stepping clear so it can close");
+        NpcLog.Log.LogInfo("[ai] Standing in " + DescribeDoor(gate) +
+                           " - stepping clear so it can close");
     }
 
     /// <summary>
@@ -528,10 +568,29 @@ public sealed partial class NpcAgent
         if (Time.time < doorwayBlockLogAt) return;
 
         doorwayBlockLogAt = Time.time + 5f;
-        NpcLog.Log.LogInfo("[ai] Waiting to close '" + gate.gameObject.name +
-                           "': '" + blocker.gameObject.name + "' (layer '" +
+        NpcLog.Log.LogInfo("[ai] Waiting to close " + DescribeDoor(gate) +
+                           ": '" + blocker.gameObject.name + "' (layer '" +
                            LayerMask.LayerToName(blocker.gameObject.layer) +
                            "') is in the doorway");
+    }
+
+    /// <summary>
+    /// Formats a gate with the room pair its doorway joins when available, since every station door
+    /// is named 'Door02'.
+    /// </summary>
+    private static string DescribeDoor(Gate gate)
+    {
+        foreach (EntryDetector detector in NpcDoors.Detectors)
+        {
+            if (detector == null || NpcDoors.DoorOf(detector) != gate) continue;
+
+            NpcDoors.RoomsOf(detector, out Room? inner, out Room? outer);
+            if (inner != null && outer != null)
+            {
+                return $"'{gate.gameObject.name}' ({inner.gameObject.name} <-> {outer.gameObject.name})";
+            }
+        }
+        return $"'{gate.gameObject.name}'";
     }
 
     /// <summary>

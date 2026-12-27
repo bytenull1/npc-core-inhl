@@ -14,5 +14,6 @@
     <Compile Include="../../../NPC.Core/Agents/NpcAgent.Reach.cs" Link="NpcAgent.Reach.cs" />
     <Compile Include="../../../NPC.Core/Agents/ReachTask.cs" Link="ReachTask.cs" />
     <Compile Include="../../../NPC.Core/Agents/GoalProgress.cs" Link="GoalProgress.cs" />
+    <Compile Include="../../../NPC.Core/Agents/DoorCloseState.cs" Link="DoorCloseState.cs" />
   </ItemGroup>
 </Project>

@@ -206,8 +206,10 @@ A door it opens is armed there. A brain can add a door someone else left open wi
 airlock and password doors are refused, as is any door while `CanOpenDoors` is off.
 
 - **Dropped** when the gate is destroyed, already shut, locked, `CanOpenDoors` is off, or 90 s have
-  passed since arming.
-- **Not fired** until the agent has crossed to the far side
+  passed since arming (logged as a warning if the gate is still open).
+- **Held open** while the gate is still opening or while the agent has not crossed the gate's plane
+  yet and is still within `ApproachHoldRadius` heading through the doorway; once it crosses, stops,
+  or walks away on the same side, the close proceeds as soon as the doorway is clear
   ([close-only-what-you-walked-through](invariants.md#close-only-what-you-walked-through)).
 - **Left** with `LeaveDoors()`, for a body taken out of the world (hidden, put elsewhere) that will never
   cross: every pending close counts as crossed, and the open door within `DoorwaySelfRadius` is taken
@@ -250,15 +252,15 @@ The step-off target is shared with obstacle recovery, the no-route step-off and 
 ## 9. What a healthy capture looks like
 
 ```
-[ai] Opening door 'Door02'
-[ai] Standing in 'Door02' - stepping clear so it can close      (only if it was in the way)
-[ai] Closing door 'Door02' behind itself (attempt 1)
+[ai] Opening door 'Door02' (YardCryo <-> YardLibrary)
+[ai] Standing in 'Door02' (YardCryo <-> YardLibrary) - stepping clear so it can close      (only if it was in the way)
+[ai] Closing door 'Door02' (YardCryo <-> YardLibrary) behind itself (attempt 1)
 ```
 
 If the close never happens, look for the blocker line:
 
 ```
-[ai] Waiting to close 'Door02': 'PinCodePanel' (layer 'Interactable') is in the doorway
+[ai] Waiting to close 'Door02' (YardCryo <-> YardLibrary): 'PinCodePanel' (layer 'Interactable') is in the doorway
 ```
 
 ---

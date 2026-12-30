@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BepInEx.Configuration;
@@ -5,6 +6,8 @@ using NPC.Core.Agents;
 using NPC.Core.World;
 using Space;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using InputKeyboard = UnityEngine.InputSystem.Keyboard;
 
 namespace NPC.Core.Navigation;
 
@@ -43,6 +46,7 @@ internal sealed class NodeViewer : MonoBehaviour
     private readonly List<LineRenderer> nodeVisLines = [];
     private readonly List<LineRenderer> connVisLines = [];
     private static readonly Vector3[] CrossAxes = [Vector3.up, Vector3.right, Vector3.forward];
+    private static readonly Dictionary<KeyCode, Key> ViewerKeys = [];
     private Material? lrMaterial = null;
 
     /// <summary>
@@ -67,8 +71,32 @@ internal sealed class NodeViewer : MonoBehaviour
 
     private static bool KeyDown(ConfigEntry<KeyboardShortcut> entry)
     {
-        KeyboardShortcut shortcut = entry.Value;
-        return shortcut.MainKey != KeyCode.None && Input.GetKeyDown(shortcut.MainKey);
+        InputKeyboard? keyboard = InputKeyboard.current;
+        KeyCode configured = entry.Value.MainKey;
+        if (keyboard == null || configured == KeyCode.None) return false;
+
+        if (!ViewerKeys.TryGetValue(configured, out Key key))
+        {
+            string name = configured switch
+            {
+                >= KeyCode.Alpha0 and <= KeyCode.Alpha9 => $"Digit{configured - KeyCode.Alpha0}",
+                >= KeyCode.Keypad0 and <= KeyCode.KeypadEquals => configured.ToString().Replace("Keypad", "Numpad"),
+                KeyCode.Return => nameof(Key.Enter),
+                KeyCode.LeftControl => nameof(Key.LeftCtrl),
+                KeyCode.RightControl => nameof(Key.RightCtrl),
+                KeyCode.LeftCommand => nameof(Key.LeftMeta),
+                KeyCode.RightCommand => nameof(Key.RightMeta),
+                KeyCode.LeftWindows => nameof(Key.LeftMeta),
+                KeyCode.RightWindows => nameof(Key.RightMeta),
+                KeyCode.Menu => nameof(Key.ContextMenu),
+                KeyCode.Print => nameof(Key.PrintScreen),
+                _ => configured.ToString(),
+            };
+            Enum.TryParse(name, out key);
+            ViewerKeys.Add(configured, key);
+        }
+
+        return key > Key.None && (int)key <= keyboard.allKeys.Count && keyboard[key].wasPressedThisFrame;
     }
 
     internal static string KeyName(ConfigEntry<KeyboardShortcut> entry)

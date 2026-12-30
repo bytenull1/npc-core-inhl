@@ -1,0 +1,8 @@
+{
+  "id": "bytenull1.npccore.nativeprototype",
+  "name": "NPC.Core Native Prototype",
+  "author": "bytenull1",
+  "version": "0.1.0",
+  "gameVersion": "0.9.1.1",
+  "assemblies": ["NPC.Core.NativePrototype.dll"]
+}

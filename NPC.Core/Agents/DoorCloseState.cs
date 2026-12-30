@@ -57,7 +57,8 @@ internal static class DoorCloseState
         if (flatNormal.sqrMagnitude <= 0.0001f) return 0f;
 
         float side = SideOfPlane(pos, gatePos, flatNormal);
-        return Math.Abs(side) > 0.01f ? Math.Sign(side) : 0f;
+        if (side > 0.01f) return 1f;
+        return side < -0.01f ? -1f : 0f;
     }
 
     /// <summary>

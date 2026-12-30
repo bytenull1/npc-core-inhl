@@ -2,7 +2,9 @@
 
 This project provides the collision-checked follower used by the [YourBuddy native prototype](https://github.com/bytenull1/yourbuddy-inhl/tree/exp/custom-loader/NativePrototype).
 It works on one level floor at a time. It approaches ordinary unlocked, powered gates, opens them when
-needed, and uses the doorway plane to verify crossing. It has no graph search, station streaming, or airlock control.
+needed, and uses the doorway plane to verify crossing. If the player retreats while Buddy is still on
+the approach side, Buddy abandons the doorway and follows the player again. Graph search, station
+streaming, and airlock control require the legacy implementation.
 
 Build against an Isolated Inhale v0.9.1.1 installation from the repository root.
 

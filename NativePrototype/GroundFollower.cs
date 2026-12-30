@@ -18,6 +18,7 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
     private Gate[] _gates = [];
     private float _scanAt;
     private Gate? _crossing;
+    private Vector3 _gateNormal;
     private float _startSide;
     private float _deadline;
     private float _reportAt;
@@ -69,8 +70,8 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
             if (_crossing != null)
             {
                 Vector3 center = _crossing.transform.position;
-                Vector3 normal = DoorCloseState.FlatNormal(_crossing.transform.forward, position, center);
-                _startSide = DoorCloseState.SideSign(position, center, normal);
+                _gateNormal = DoorCloseState.FlatNormal(_crossing.transform.forward, position, center);
+                _startSide = DoorCloseState.SideSign(position, center, _gateNormal);
                 _deadline = Time.time + 7f;
                 _requestedOpen = false;
             }
@@ -78,9 +79,21 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
 
         if (_crossing != null)
         {
+            Vector3 center = _crossing.transform.position;
+            float targetSide = DoorCloseState.SideOfPlane(target, center, _gateNormal) * _startSide;
+            float bodySide = DoorCloseState.SideOfPlane(position, center, _gateNormal) * _startSide;
+            if (targetSide > GateLookAhead && bodySide > 0f)
+            {
+                log($"Buddy abandoned {_crossing.name}: the target returned to the approach side.");
+                _crossing = null;
+            }
+        }
+
+        if (_crossing != null)
+        {
             Gate gate = _crossing;
             Vector3 center = gate.transform.position;
-            Vector3 normal = DoorCloseState.FlatNormal(gate.transform.forward, position, center);
+            Vector3 normal = _gateNormal;
             Vector3 near = center + normal * (_startSide * StandOff);
             Vector3 far = center - normal * (_startSide * StandOff);
 
@@ -112,12 +125,9 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
 
             // While the player waits at the threshold, keep their side of the opening clear.
             float targetSide = DoorCloseState.SideOfPlane(target, center, normal) * _startSide;
-            if (targetSide > -0.25f)
-            {
-                if (targetSide <= GateLookAhead) return false;
-                _crossing = null;
-            }
-            else if (DoorCloseState.HasCrossedPlane(position, center, normal, _startSide) &&
+            if (targetSide > -0.25f &&
+                !DoorCloseState.HasCrossedPlane(position, center, normal, _startSide)) return false;
+            if (DoorCloseState.HasCrossedPlane(position, center, normal, _startSide) &&
                 Flat(far - position).sqrMagnitude < 0.09f)
             {
                 log($"Buddy crossed {gate.name}.");

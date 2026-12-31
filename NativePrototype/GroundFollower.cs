@@ -11,6 +11,8 @@ public sealed class GroundFollower
     private const float FollowDistance = 1.35f;
     private const float StandOff = 1.15f;
     private const float GateLookAhead = 0.65f;
+    // Stock BlockStairs have a 0.25 m lip plus a sloped surface.
+    internal const float StairLip = 0.34f;
 
     private static readonly RaycastHit[] FloorHits = new RaycastHit[64];
     private readonly CharacterController body;
@@ -26,6 +28,7 @@ public sealed class GroundFollower
     private Vector3 parkedPosition;
     private Vector3[] route = [];
     private int waypoint;
+    private bool stairRoute;
     private Vector3 plannedTarget;
     private float planAt;
 
@@ -68,6 +71,9 @@ public sealed class GroundFollower
     public static bool TryFloor(Vector3 position, out Vector3 floor) => TryFloor(position, out floor, out _);
 
     internal static bool TryFloor(Vector3 position, out Vector3 floor, out Collider? collider)
+        => TryFloor(position, out floor, out collider, stairs: false);
+
+    internal static bool TryFloor(Vector3 position, out Vector3 floor, out Collider? collider, bool stairs)
     {
         const float castHeight = 1.2f;
         int count = Physics.RaycastNonAlloc(position + Vector3.up * castHeight, Vector3.down, FloorHits,
@@ -79,7 +85,8 @@ public sealed class GroundFollower
         {
             RaycastHit hit = FloorHits[i];
             float distance = Math.Abs(hit.point.y - position.y);
-            if (hit.normal.y <= 0.8f || distance >= closest || hit.collider is CharacterController)
+            if (distance >= closest || hit.collider is CharacterController ||
+                (hit.normal.y <= 0.8f && !(stairs && hit.normal.y >= 0.70f && IsStair(hit.collider))))
                 continue;
             closest = distance;
             floor = hit.point;
@@ -87,6 +94,11 @@ public sealed class GroundFollower
         }
         return count < FloorHits.Length && closest < float.PositiveInfinity;
     }
+
+    internal static bool IsStair(Collider surface) => surface.name.StartsWith("BlockStairs", StringComparison.Ordinal);
+
+    private Vector3 Feet => body.transform.position + Vector3.up * (body.center.y - body.height * 0.5f);
+    private float StairRim => body.radius + 0.06f;
 
     public bool Step(Vector3 target, float deltaTime)
     {
@@ -153,6 +165,7 @@ public sealed class GroundFollower
         route = [];
         waypoint = 0;
         routeAnchor = null;
+        stairRoute = false;
     }
 
     private bool CanMove() => body != null && body.enabled && body.gameObject.activeInHierarchy &&
@@ -181,7 +194,7 @@ public sealed class GroundFollower
             body.gameObject.SetActive(false);
             return;
         }
-        if (parkedIn != null || !TryFloor(position, out _, out Collider? floor) || floor == null) return;
+        if (parkedIn != null || !TryFloor(Feet, out _, out Collider? floor, stairs: true) || floor == null) return;
         Transform anchor = graph.AnchorFor(floor);
         if (body.transform.parent != anchor)
         {
@@ -234,15 +247,25 @@ public sealed class GroundFollower
 
     private bool FollowRoute(float deltaTime)
     {
-        if (Flat(RouteWorld(route[waypoint]) - body.transform.position).sqrMagnitude <= 0.0144f) waypoint++;
+        Vector3 remaining = RouteWorld(route[waypoint]) - Feet;
+        if (Flat(remaining).sqrMagnitude <= 0.0144f && (!stairRoute || ReachedStairSupport(remaining.y))) waypoint++;
         if (waypoint == route.Length)
         {
             ClearWaypoints();
             return false;
         }
-        bool moved = Move(RouteWorld(route[waypoint]) - body.transform.position, deltaTime);
+        bool moved = Move(RouteWorld(route[waypoint]) - body.transform.position, deltaTime, stairRoute);
         if (!moved) ClearWaypoints();
         return moved;
+    }
+
+    private bool ReachedStairSupport(float remainingHeight)
+    {
+        if (Math.Abs(remainingHeight) <= 0.19f) return true;
+        // At a downhill lip the capsule rim can remain on the ramp after its center clears it.
+        return remainingHeight < 0f && remainingHeight >= -(StairLip + StairRim) &&
+            TryFloor(Feet, out Vector3 support, out _, stairs: true) &&
+            Math.Abs(Feet.y + remainingHeight - support.y) <= 0.10f;
     }
 
     private bool StepTo(Vector3 target, float deltaTime, Gate? portal = null)
@@ -349,15 +372,16 @@ public sealed class GroundFollower
             }
         }
 
-        if (toward.sqrMagnitude <= FollowDistance * FollowDistance) return false;
-        if (!TryFloor(position, out Vector3 here) || !TryFloor(target, out Vector3 there) ||
-            Math.Abs(here.y - there.y) > 0.3f)
+        if (!TryFloor(target, out Vector3 there, out _, stairs: true) ||
+            !TryFloor(Feet, out Vector3 here, out Collider? support, stairs: true))
         {
-            Report("Buddy is waiting for a target on the same walkable floor.");
+            Report($"{body.name} found no floor from {Feet:F3} toward {target:F3}.");
             return false;
         }
-
-        return MoveToward(target, deltaTime);
+        bool onTargetDeck = Math.Abs(here.y - there.y) <= 0.3f && (support == null || !IsStair(support));
+        bool settling = stairRoute && Mathf.Abs(Feet.y - here.y) > 0.08f;
+        if (onTargetDeck && !settling && toward.sqrMagnitude <= FollowDistance * FollowDistance) return false;
+        return MoveToward(there, deltaTime);
     }
 
     private bool MoveToward(Vector3 target, float deltaTime)
@@ -365,17 +389,22 @@ public sealed class GroundFollower
         Vector3 position = body.transform.position;
         if (route.Length > 0)
         {
-            if (Flat(target - RouteWorld(plannedTarget)).sqrMagnitude <= 0.64f)
+            if ((target - RouteWorld(plannedTarget)).sqrMagnitude <= 0.64f)
                 return FollowRoute(deltaTime);
             ClearWaypoints();
         }
-        if (Move(target - position, deltaTime)) return true;
+        bool stairs = Math.Abs(target.y - Feet.y) > 0.3f ||
+            (TryFloor(Feet, out _, out Collider? support, stairs: true) && support != null && IsStair(support));
+        if (!stairs && Move(target - position, deltaTime)) return true;
         if (Time.time < planAt) return false;
         planAt = Time.time + 1f;
-        Vector3[] path = LevelWalkGraph.Find(body, target, AllowsSegment);
-        if (path.Length == 0 && _crossing != null)
+        Vector3[] path = stairs ? LevelWalkGraph.FindStairs(body, target, AllowsSegment) :
+            LevelWalkGraph.Find(body, target, AllowsSegment);
+        if (!stairs && path.Length == 0 && _crossing != null)
             path = LevelWalkGraph.Find(body, target, AllowsSegment, fine: true);
         SetRoute(path, target);
+        stairRoute = stairs;
+        if (stairs && path.Length == 0) Report($"{body.name} found no walkable stair route to {target:F3}.");
         return route.Length > 0 && FollowRoute(deltaTime);
     }
 
@@ -402,7 +431,7 @@ public sealed class GroundFollower
         return nearest;
     }
 
-    private bool Move(Vector3 toward, float deltaTime)
+    private bool Move(Vector3 toward, float deltaTime, bool stairs = false)
     {
         Vector3 shift = Flat(toward);
         float stride = speed * Math.Min(deltaTime, 0.05f);
@@ -413,9 +442,18 @@ public sealed class GroundFollower
         Vector3 previous = transform.position;
         Vector3 next = previous + shift;
         bool allowed = AllowsSegment(previous, next);
-        Vector3 feet = next + Vector3.up * (body.center.y - body.height * 0.5f);
-        bool onFloor = TryFloor(feet, out Vector3 floor, out Collider? surface) &&
-            Math.Abs(feet.y - floor.y) <= 0.25f;
+        Vector3 feet = Feet + shift;
+        bool found = TryFloor(feet, out Vector3 floor, out Collider? surface, stairs);
+        if (found && stairs)
+        {
+            // Sample beyond the capsule rim, where it first contacts the stock stair lip.
+            Vector3 rim = shift.normalized * StairRim;
+            floor.y = Mathf.Max(StairSupport(feet + rim, floor.y, rim.magnitude),
+                StairSupport(feet - rim, floor.y, rim.magnitude));
+        }
+        bool onFloor = found && (stairs
+            ? floor.y - feet.y <= StairLip && feet.y - floor.y <= StairLip + StairRim
+            : Math.Abs(feet.y - floor.y) <= 0.25f);
         if (!allowed || !onFloor)
         {
             if (Time.time >= _reportAt)
@@ -429,10 +467,20 @@ public sealed class GroundFollower
         }
 
         transform.rotation = Quaternion.LookRotation(shift, Vector3.up);
-        body.Move(shift + Vector3.down * stride);
+        float lift = -stride;
+        if (stairs) lift = Mathf.Clamp(floor.y + 0.04f - Feet.y, -stride * 2f, StairLip);
+        body.Move(shift + Vector3.up * lift);
         bool moved = Flat(transform.position - previous).sqrMagnitude > 0.000001f;
         if (!moved) Report("Buddy's path is blocked.");
         return moved;
+    }
+
+    internal static float StairSupport(Vector3 edge, float centerY, float radius)
+    {
+        Vector3 sample = new(edge.x, centerY + 0.30f, edge.z);
+        return TryFloor(sample, out Vector3 floor, out Collider? ramp, stairs: true) &&
+            ramp != null && IsStair(ramp) && floor.y - centerY <= StairLip + radius
+            ? Mathf.Max(centerY, floor.y) : centerY;
     }
 
     private void Report(string message)

@@ -194,7 +194,7 @@ internal sealed class CampaignNavigation(GameManager game, Action<Exception> log
 
     internal bool CanUse(Gate gate) => gate != null && (airlockGates.ContainsKey(gate) || IsDockGate(gate)
         ? gate.FullyOpened
-        : gate.FullyOpened || (gate.Enabled && gate.Powered && !gate.Locked && !EntryDetector.RequiresSuit(gate)));
+        : !EntryDetector.RequiresSuit(gate) && (gate.FullyOpened || (gate.Enabled && gate.Powered && !gate.Locked)));
 
     internal bool CanOpen(Gate gate) => !airlockGates.ContainsKey(gate) && !IsDockGate(gate) && CanUse(gate);
 
@@ -219,7 +219,8 @@ internal sealed class CampaignNavigation(GameManager game, Action<Exception> log
     {
         foreach (var (_, _, gate) in portals)
         {
-            if (gate != null && gate.gameObject.activeInHierarchy && !gate.FullyOpened && CrossesDoor(from, to, gate))
+            if (gate != null && gate.gameObject.activeInHierarchy &&
+                (!gate.FullyOpened || EntryDetector.RequiresSuit(gate)) && CrossesDoor(from, to, gate))
                 return false;
         }
         foreach (KeyValuePair<Gate, Airlock> pair in airlockGates)

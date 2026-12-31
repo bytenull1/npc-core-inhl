@@ -26,6 +26,25 @@ dotnet build samples/WanderingNpc/WanderingNpc.csproj -c Release
 The configuration file is `BepInEx/config/com.bytenull1.wanderingnpc.cfg`: `ShowOnLifecare` (off)
 draws wanderers on the lifecare terminal.
 
+## Built-in loader
+
+Build against the stock Windows v0.9.1.1 Managed directory:
+
+```powershell
+dotnet build samples/WanderingNpc/Native/WanderingNpc.Native.csproj -c Release "-p:GameManagedDir=<path to Managed>"
+```
+
+Copy `WanderingNpc.Native.dll` and `mod.json` from
+`samples/WanderingNpc/Native/bin/Release/net472` into `Mods/WanderingNpc`.
+Enable the [native NPC.Core package](../../NativePrototype/README.md) and WanderingNpc.
+Both WanderingNpc and YourBuddy use the same NPC.Core instance.
+
+Use `wanderer_spawn [count]`, `wanderer_wait`, `wanderer_walk`, or `wanderer_clear` in the console.
+The native sample wanders on loaded level floors and clears its bodies at the menu. It uses
+the shared core's dock and station streaming support. Wanderers in a stock airlock chamber park
+on a zero-gravity exit and resume after entry. Conversation, ragdoll interactions, lifecare
+display, and the generated ship and station routes require the legacy build.
+
 ## The body
 
 - The controller copies the player's (1 m x 0.22 m), so it fits every doorway and stair the graph was built for.

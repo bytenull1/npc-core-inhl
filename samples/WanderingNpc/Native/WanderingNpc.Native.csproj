@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../../GameReferencePaths.props" />
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../NativePrototype/NPC.Core.NativePrototype.csproj" Private="false" />
+    <Reference Include="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(GameManagedDir)/UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="$(GameManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(GameManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <None Update="mod.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

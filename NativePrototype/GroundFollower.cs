@@ -5,15 +5,29 @@ using Object = UnityEngine.Object;
 
 namespace NPC.Core.NativePrototype;
 
-/// <summary>Moves one controller on level floors and approaches ordinary gates.</summary>
-public sealed class GroundFollower(CharacterController body, Action<string> log)
+/// <summary>Moves one controller along the campaign's loaded floors and doorways.</summary>
+public sealed class GroundFollower
 {
-    private const float Speed = 1.8f;
     private const float FollowDistance = 1.35f;
     private const float StandOff = 1.15f;
     private const float GateLookAhead = 0.65f;
 
     private static readonly RaycastHit[] FloorHits = new RaycastHit[64];
+    private readonly CharacterController body;
+    private readonly Action<string> log;
+    private readonly NativeNpcRuntime? runtime;
+    private readonly float speed;
+    private readonly bool allowsOutside;
+    private Transform? routeAnchor;
+    private float locateAt;
+    private bool outside;
+    private Airlock? parkedIn;
+    private CustomRoom? suspendedRoom;
+    private Vector3 parkedPosition;
+    private Vector3[] route = [];
+    private int waypoint;
+    private Vector3 plannedTarget;
+    private float planAt;
 
     private Gate[] _gates = [];
     private float _scanAt;
@@ -24,35 +38,223 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
     private float _reportAt;
     private bool _requestedOpen;
 
-    public static bool TryFloor(Vector3 position, out Vector3 floor)
-    {
-        int mask = ~(1 << 2);
-        int playerLayer = LayerMask.NameToLayer("Player");
-        if (playerLayer >= 0) mask &= ~(1 << playerLayer);
+    public GroundFollower(CharacterController body, Action<string> log) : this(body, log, null, 1.8f, false) { }
 
+    internal GroundFollower(CharacterController body, Action<string> log, NativeNpcRuntime? runtime, float speed,
+        bool allowsOutside)
+    {
+        this.body = body;
+        this.log = log;
+        this.runtime = runtime;
+        this.speed = speed;
+        this.allowsOutside = allowsOutside;
+    }
+
+    private CampaignNavigation? Navigation => runtime?.Navigation;
+    public bool IsOutside => outside;
+    public bool IsParked => parkedIn != null;
+    internal Room? OccupiedRoom { get; private set; }
+
+    internal static int WalkMask
+    {
+        get
+        {
+            int mask = ~(1 << 2);
+            int playerLayer = LayerMask.NameToLayer("Player");
+            return playerLayer < 0 ? mask : mask & ~(1 << playerLayer);
+        }
+    }
+
+    public static bool TryFloor(Vector3 position, out Vector3 floor) => TryFloor(position, out floor, out _);
+
+    internal static bool TryFloor(Vector3 position, out Vector3 floor, out Collider? collider)
+    {
         const float castHeight = 1.2f;
         int count = Physics.RaycastNonAlloc(position + Vector3.up * castHeight, Vector3.down, FloorHits,
-            castHeight + 1.4f, mask, QueryTriggerInteraction.Ignore);
+            castHeight + 1.4f, WalkMask, QueryTriggerInteraction.Ignore);
         floor = default;
+        collider = null;
         float closest = float.PositiveInfinity;
         for (int i = 0; i < count; i++)
         {
             RaycastHit hit = FloorHits[i];
-            if (hit.normal.y <= 0.8f || hit.distance >= closest || hit.collider is CharacterController)
+            float distance = Math.Abs(hit.point.y - position.y);
+            if (hit.normal.y <= 0.8f || distance >= closest || hit.collider is CharacterController)
                 continue;
-            closest = hit.distance;
+            closest = distance;
             floor = hit.point;
+            collider = hit.collider;
         }
         return count < FloorHits.Length && closest < float.PositiveInfinity;
     }
 
     public bool Step(Vector3 target, float deltaTime)
     {
-        if (deltaTime <= 0f || body == null) return false;
+        if (deltaTime <= 0f || !CanMove()) return false;
+        if (Navigation is { } graph)
+        {
+            Vector3 position = body.transform.position;
+            if (TryFloor(target, out _, out Collider? floor) && floor != null && body.transform.parent != null &&
+                graph.TryDockPassage(body.transform.parent, graph.AnchorFor(floor), out Gate[] passage))
+            {
+                if (passage.Length == 0)
+                {
+                    Report("Waiting for the docking passage to open.");
+                    return false;
+                }
+                if (_crossing != null) return StepTo(target, deltaTime, _crossing);
+                for (int i = 0; i < passage.Length; i++)
+                {
+                    Gate gate = passage[i];
+                    Vector3 center = gate.transform.position;
+                    Vector3 next = i + 1 < passage.Length ? passage[i + 1].transform.position : target;
+                    Vector3 normal = DoorCloseState.FlatNormal(gate.transform.forward, position, center);
+                    if (DoorCloseState.SideOfPlane(position, center, normal) *
+                        DoorCloseState.SideOfPlane(next, center, normal) >= 0) continue;
+                    return StepTo(next, deltaTime, gate);
+                }
+            }
+            Room? destination = graph.RoomAt(target);
+            Gate? portal = graph.NextDoor(OccupiedRoom, destination);
+            if (portal != null)
+            {
+                Vector3 center = portal.transform.position;
+                Vector3 normal = DoorCloseState.FlatNormal(portal.transform.forward, position, center);
+                float side = portal == _crossing ? _startSide : DoorCloseState.SideSign(position, center, normal);
+                if (side != 0f)
+                {
+                    if (_crossing == null) log($"{body.name} routed through {portal.name} to reach {destination?.name}.");
+                    return StepTo(center - normal * (side * StandOff), deltaTime, portal);
+                }
+            }
+        }
+        return StepTo(target, deltaTime);
+    }
+
+    public bool Wander(float deltaTime)
+    {
+        if (deltaTime <= 0f || !CanMove()) return false;
+        if (route.Length == 0 && Time.time >= planAt)
+        {
+            planAt = Time.time + 1f;
+            SetRoute(LevelWalkGraph.Find(body, null, AllowsSegment), null);
+        }
+        return route.Length > 0 && FollowRoute(deltaTime);
+    }
+
+    public void ClearRoute()
+    {
+        ClearWaypoints();
+        _crossing = null;
+    }
+
+    private void ClearWaypoints()
+    {
+        route = [];
+        waypoint = 0;
+        routeAnchor = null;
+    }
+
+    private bool CanMove() => body != null && body.enabled && body.gameObject.activeInHierarchy &&
+        parkedIn == null && (runtime == null || runtime.Owns(body));
+
+    internal void UpdateLocation()
+    {
+        if (body == null || Time.unscaledTime < locateAt) return;
+        locateAt = Time.unscaledTime + 0.25f;
+        if (suspendedRoom != null)
+        {
+            if (!suspendedRoom.gameObject.activeInHierarchy || !suspendedRoom.ContentEnabled) return;
+            body.gameObject.SetActive(true);
+            suspendedRoom = null;
+        }
+        if (!body.gameObject.activeInHierarchy) { OccupiedRoom = null; return; }
+        CampaignNavigation? graph = Navigation;
+        if (graph == null) return;
+        Vector3 position = body.transform.position;
+        OccupiedRoom = outside || parkedIn != null ? null : graph.RoomAt(position);
+        if (OccupiedRoom is CustomRoom shipRoom && shipRoom != null && !shipRoom.ContentEnabled)
+        {
+            suspendedRoom = shipRoom;
+            OccupiedRoom = null;
+            ClearWaypoints();
+            body.gameObject.SetActive(false);
+            return;
+        }
+        if (parkedIn != null || !TryFloor(position, out _, out Collider? floor) || floor == null) return;
+        Transform anchor = graph.AnchorFor(floor);
+        if (body.transform.parent != anchor)
+        {
+            body.transform.SetParent(anchor, true);
+            ClearRoute();
+        }
+    }
+
+    internal void Cycled(Airlock airlock, bool toSpace)
+    {
+        if (body == null || !body.gameObject.activeInHierarchy ||
+            !CampaignNavigation.InChamber(airlock, body.transform.position)) return;
+        ClearRoute();
+        if (toSpace && (!allowsOutside || airlock.ExitGravity <= 0f))
+        {
+            parkedPosition = airlock.transform.InverseTransformPoint(body.transform.position);
+            body.transform.SetParent(airlock.transform, true);
+            body.enabled = false;
+            parkedIn = airlock;
+            log($"{body.name} is waiting in {airlock.name}.");
+            return;
+        }
+
+        if (parkedIn == airlock)
+        {
+            body.transform.position = airlock.transform.TransformPoint(parkedPosition);
+            body.enabled = true;
+            parkedIn = null;
+        }
+        outside = toSpace;
+        log($"{body.name} cycled {(toSpace ? "outside" : "inside")} through {airlock.name}.");
+    }
+
+    private bool AllowsSegment(Vector3 from, Vector3 to) =>
+        Navigation?.AllowsSegment(from, to, allowsOutside && outside) ?? true;
+
+    private Vector3 RouteWorld(Vector3 point) => routeAnchor != null ? routeAnchor.TransformPoint(point) : point;
+
+    private void SetRoute(Vector3[] path, Vector3? target)
+    {
+        route = path;
+        routeAnchor = body.transform.parent;
+        if (routeAnchor != null)
+        {
+            for (int i = 0; i < route.Length; i++) route[i] = routeAnchor.InverseTransformPoint(route[i]);
+        }
+        if (target.HasValue)
+            plannedTarget = routeAnchor != null ? routeAnchor.InverseTransformPoint(target.Value) : target.Value;
+    }
+
+    private bool FollowRoute(float deltaTime)
+    {
+        if (Flat(RouteWorld(route[waypoint]) - body.transform.position).sqrMagnitude <= 0.0144f) waypoint++;
+        if (waypoint == route.Length)
+        {
+            ClearWaypoints();
+            return false;
+        }
+        bool moved = Move(RouteWorld(route[waypoint]) - body.transform.position, deltaTime);
+        if (!moved) ClearWaypoints();
+        return moved;
+    }
+
+    private bool StepTo(Vector3 target, float deltaTime, Gate? portal = null)
+    {
         Vector3 position = body.transform.position;
         Vector3 toward = Flat(target - position);
 
-        if (Time.time >= _scanAt)
+        if (runtime != null)
+        {
+            _gates = runtime.ActiveGates();
+        }
+        else if (Time.time >= _scanAt)
         {
             _scanAt = Time.time + 1f;
             _gates = Object.FindObjectsByType<Gate>();
@@ -61,18 +263,19 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
         if (_crossing != null && Time.time >= _deadline)
         {
             Report($"Stopped at {_crossing.name}: doorway timed out.");
-            _crossing = null;
+            ClearRoute();
         }
 
         if (_crossing == null)
         {
-            _crossing = FindGate(position, target, toward);
+            _crossing = portal != null ? portal : FindGate(position, target, toward);
             if (_crossing != null)
             {
+                ClearWaypoints();
                 Vector3 center = _crossing.transform.position;
                 _gateNormal = DoorCloseState.FlatNormal(_crossing.transform.forward, position, center);
                 _startSide = DoorCloseState.SideSign(position, center, _gateNormal);
-                _deadline = Time.time + 7f;
+                _deadline = Time.time + (portal != null ? 18f : 7f);
                 _requestedOpen = false;
             }
         }
@@ -82,10 +285,10 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
             Vector3 center = _crossing.transform.position;
             float targetSide = DoorCloseState.SideOfPlane(target, center, _gateNormal) * _startSide;
             float bodySide = DoorCloseState.SideOfPlane(position, center, _gateNormal) * _startSide;
-            if (targetSide > GateLookAhead && bodySide > 0f)
+            if (portal == null && targetSide > GateLookAhead && bodySide > 0f)
             {
                 log($"Buddy abandoned {_crossing.name}: the target returned to the approach side.");
-                _crossing = null;
+                ClearRoute();
             }
         }
 
@@ -93,33 +296,40 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
         {
             Gate gate = _crossing;
             Vector3 center = gate.transform.position;
-            Vector3 normal = _gateNormal;
+            Vector3 normal = DoorCloseState.FlatNormal(gate.transform.forward, position, center);
+            if (normal.sqrMagnitude < 0.5f) normal = _gateNormal;
             Vector3 near = center + normal * (_startSide * StandOff);
             Vector3 far = center - normal * (_startSide * StandOff);
 
             bool nearFound = TryFloor(near, out Vector3 nearFloor);
-            bool farFound = TryFloor(far, out Vector3 farFloor);
-            if (!nearFound || !farFound || Math.Abs(nearFloor.y - farFloor.y) > 0.25f)
+            if (!nearFound)
             {
-                Report($"Waiting at {gate.name}: floor on near side {nearFound} at {nearFloor.y:F2}, far side {farFound} at {farFloor.y:F2}.");
+                Report($"Waiting at {gate.name}: no floor on the approach side.");
                 return false;
             }
 
             if (!gate.FullyOpened)
             {
                 if (Flat(near - position).sqrMagnitude > 0.12f)
-                    return Move(near - position, deltaTime);
+                    return MoveToward(nearFloor, deltaTime);
                 if (!_requestedOpen && !gate.Opened)
                 {
-                    if (!gate.Enabled || !gate.Powered || gate.Locked)
+                    if (Navigation?.CanOpen(gate) == false || !gate.Enabled || !gate.Powered || gate.Locked)
                     {
-                        Report($"Waiting at {gate.name}: gate cannot be opened.");
+                        Report($"Waiting at {gate.name}: gate cannot be opened ({Navigation?.BlockReason(gate)}).");
                         return false;
                     }
+                    Navigation?.OpenRooms(gate);
                     gate.Open();
                     _requestedOpen = true;
                     log($"Buddy opened {gate.name}.");
                 }
+                return false;
+            }
+
+            if (!TryFloor(far, out Vector3 farFloor) || Math.Abs(nearFloor.y - farFloor.y) > 0.25f)
+            {
+                Report($"Waiting at {gate.name}: no level exit floor.");
                 return false;
             }
 
@@ -131,11 +341,11 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
                 Flat(far - position).sqrMagnitude < 0.09f)
             {
                 log($"Buddy crossed {gate.name}.");
-                _crossing = null;
+                ClearRoute();
             }
             else
             {
-                return Move(far - position, deltaTime);
+                return MoveToward(farFloor, deltaTime);
             }
         }
 
@@ -147,7 +357,26 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
             return false;
         }
 
-        return Move(toward, deltaTime);
+        return MoveToward(target, deltaTime);
+    }
+
+    private bool MoveToward(Vector3 target, float deltaTime)
+    {
+        Vector3 position = body.transform.position;
+        if (route.Length > 0)
+        {
+            if (Flat(target - RouteWorld(plannedTarget)).sqrMagnitude <= 0.64f)
+                return FollowRoute(deltaTime);
+            ClearWaypoints();
+        }
+        if (Move(target - position, deltaTime)) return true;
+        if (Time.time < planAt) return false;
+        planAt = Time.time + 1f;
+        Vector3[] path = LevelWalkGraph.Find(body, target, AllowsSegment);
+        if (path.Length == 0 && _crossing != null)
+            path = LevelWalkGraph.Find(body, target, AllowsSegment, fine: true);
+        SetRoute(path, target);
+        return route.Length > 0 && FollowRoute(deltaTime);
     }
 
     private Gate? FindGate(Vector3 position, Vector3 target, Vector3 toward)
@@ -156,7 +385,8 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
         float best = 16f;
         foreach (Gate gate in _gates)
         {
-            if (gate == null || !gate.gameObject.activeInHierarchy) continue;
+            if (gate == null || !gate.gameObject.activeInHierarchy || Navigation?.IsOverheadHatch(gate) == true)
+                continue;
             Vector3 center = gate.transform.position;
             float distance = Flat(center - position).sqrMagnitude;
             if (distance >= best || Math.Abs(center.y - position.y) > 1.5f) continue;
@@ -175,15 +405,26 @@ public sealed class GroundFollower(CharacterController body, Action<string> log)
     private bool Move(Vector3 toward, float deltaTime)
     {
         Vector3 shift = Flat(toward);
-        float stride = Speed * Math.Min(deltaTime, 0.05f);
+        float stride = speed * Math.Min(deltaTime, 0.05f);
         if (shift.sqrMagnitude > stride * stride) shift = shift.normalized * stride;
         if (shift.sqrMagnitude < 0.000001f) return false;
 
         Transform transform = body.transform;
         Vector3 previous = transform.position;
-        if (!TryFloor(previous + shift, out _))
+        Vector3 next = previous + shift;
+        bool allowed = AllowsSegment(previous, next);
+        Vector3 feet = next + Vector3.up * (body.center.y - body.height * 0.5f);
+        bool onFloor = TryFloor(feet, out Vector3 floor, out Collider? surface) &&
+            Math.Abs(feet.y - floor.y) <= 0.25f;
+        if (!allowed || !onFloor)
         {
-            Report("Buddy stopped at the edge of the floor.");
+            if (Time.time >= _reportAt)
+            {
+                Gate? gate = _crossing;
+                string portal = gate != null ? $"{gate.name} at {gate.transform.position}, open={gate.FullyOpened}" : "none";
+                Report($"{body.name} stopped from {previous:F3} to {next:F3}; portal={portal}, " +
+                    $"segment allowed={allowed}, floor={onFloor} {floor:F3} ({(surface != null ? surface.name : "none")}).");
+            }
             return false;
         }
 

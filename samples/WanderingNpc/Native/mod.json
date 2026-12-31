@@ -1,0 +1,9 @@
+{
+  "id": "bytenull1.wanderingnpc",
+  "name": "WanderingNpc",
+  "author": "bytenull1",
+  "version": "1.0.0",
+  "gameVersion": "0.9.1.1",
+  "dependencies": ["bytenull1.npccore.nativeprototype"],
+  "assemblies": ["WanderingNpc.Native.dll"]
+}

@@ -9,8 +9,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../NPC.Core/Agents/DoorCloseState.cs" Link="DoorCloseState.cs" />
-    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Compile Include="../NPC.Core/IsExternalInit.cs" Link="IsExternalInit.cs" />
+    <Reference Include="$(GameManagedDir)/Assembly-CSharp.dll" Publicize="true" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(GameManagedDir)/UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(GameManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all"
+                      IncludeAssets="build; contentFiles; buildTransitive" />
   </ItemGroup>
 </Project>

@@ -271,7 +271,8 @@ Save loads clear both overrides. See [the-ai-overrides-have-one-owner](invariant
 ## 3. Node editor
 
 Toggle with **F8** or `node_viewer`. Keys are listed in the [README](../README.md#the-node-editor)
-and configurable in the `NodeViewer` config section.
+and configurable in the `NodeViewer` config section. The viewer reads these keyboard bindings
+through Unity's Input System.
 **P** (`ViewerPreviewKey`) toggles the [generated ship+station navigation overlay](navigation.md#generated-ship-and-station-navigation)
 (on by default when opened).
 **I** (`ViewerInspectKey`) toggles inspection of unreachable nodes and rejected crossings, showing

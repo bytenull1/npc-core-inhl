@@ -58,9 +58,6 @@
     <Reference Include="$(GameManagedDir)/UnityEngine.TextRenderingModule.dll">
       <Private>false</Private>
     </Reference>
-    <Reference Include="$(GameManagedDir)/UnityEngine.InputLegacyModule.dll">
-      <Private>false</Private>
-    </Reference>
     <Reference Include="$(GameManagedDir)/Unity.InputSystem.dll">
       <Private>false</Private>
     </Reference>

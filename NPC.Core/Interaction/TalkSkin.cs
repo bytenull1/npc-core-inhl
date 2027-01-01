@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 // ReSharper disable UseObjectOrCollectionInitializer
 
 namespace NPC.Core.Interaction;
@@ -406,7 +407,7 @@ internal static class TalkSkin
     private static bool Held(Rect r)
     {
         Event e = Event.current;
-        return GUIUtility.hotControl != 0 && Input.GetMouseButton(0) && r.Contains(e.mousePosition);
+        return GUIUtility.hotControl != 0 && Mouse.current?.leftButton.isPressed == true && r.Contains(e.mousePosition);
     }
 
     /// <summary>

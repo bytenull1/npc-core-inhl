@@ -55,6 +55,7 @@ gate for each NPC within 6 m. No such line after a press means the listener neve
 Styled after the game's terminal dialogs: a framed near-black panel on the right, a title bar with a
 close box, a message log, and a bottom row of *commands toggle · text field · send*. `TalkSkin` builds
 it from 1×1 fills and the game's own font and sprites, so NPC.Core stays a single DLL.
+Button styling reads the held mouse button through Unity's Input System.
 
 Each conversation keeps its own log of the last 80 lines, which lives as long as its NPC is
 registered. The commands page draws the mod's `Commands` in two columns fitted to the panel. Longer labels shrink to fit the column. Each is

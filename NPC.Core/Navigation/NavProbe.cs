@@ -383,7 +383,7 @@ public static class NavProbe
         if (gate == null) return;
 
         EntityId key = gate.GetEntityId();
-        if (GateOpenings.ContainsKey(key)) return;
+        if (GateOpenings.ContainsKey(key) || !gate.gameObject.activeInHierarchy) return;
 
         // Covers closing too: CloseRoutine clears FullyOpened and keeps Opened set
         // until the leaves are home.
@@ -662,7 +662,7 @@ public static class NavProbe
     internal static float GateClearHalfWidth(Gate gate)
     {
         if (gate == null) return 0.5625f;
-        EnsureGates();
+        MeasureOpening(gate);
         return GateOpenings.TryGetValue(gate.GetEntityId(), out GateOpening opening)
             ? opening.ClearHalfWidth
             : 0.5625f;
@@ -671,7 +671,7 @@ public static class NavProbe
     internal static bool IsPassageGate(Gate gate)
     {
         if (gate == null) return false;
-        EnsureGates();
+        MeasureOpening(gate);
         return !GateOpenings.TryGetValue(gate.GetEntityId(), out GateOpening opening) || opening.IsPassage;
     }
 

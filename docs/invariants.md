@@ -721,6 +721,18 @@ same snapshot so drawn links always match walkable links.
 **Why.** Two placements can share every module ID, and stale on-disk graphs can outlive a layout
 change or ship edit.
 
+### station-gates-come-from-the-build
+
+**Rule.** Station door approaches and the gate index use the active gates collected from the
+station and its content hierarchy at the start of the geometry build. Measure those gates on demand
+through the shared opening probe.
+
+**Why.** Docking activates the station interior. A scene-wide gate scan taken before activation can
+omit its doors, leaving a structural gap that a later door-state refresh cannot close.
+
+**Enforced in.** `StationAutoNav.DiscoverStationGeometry`, `BuildGateSpatialIndex`, and
+`NavProbe.MeasureOpening`.
+
 ### room-streaming-inactive-colliders
 
 **Rule.** Sample and validate links against the same room collision shapes in either streaming

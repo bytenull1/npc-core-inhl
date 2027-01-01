@@ -39,6 +39,8 @@ internal sealed partial class StationAutoNav
     private readonly Dictionary<Transform, bool> excludedCache = [];
     private readonly List<Transform> scanTransforms = [];
     private readonly List<Collider> scanColliders = [];
+    private readonly List<Gate> stationGates = [];
+    private readonly List<Gate> scanGates = [];
 
     private static bool StartsWithAny(string value, string[] prefixes)
     {
@@ -57,6 +59,16 @@ internal sealed partial class StationAutoNav
     /// </summary>
     private bool DiscoverStationGeometry(SpaceStation station)
     {
+        // Docking can activate the interior after the last scene-wide gate sweep.
+        // Freeze the station's live gate set alongside its floor geometry.
+        station.GetComponentsInChildren(false, stationGates);
+        if (station.contentParent != null)
+        {
+            station.contentParent.GetComponentsInChildren(false, scanGates);
+            stationGates.AddRange(scanGates);
+            scanGates.Clear();
+        }
+
         // Try Map Builder module metadata first when Map Builder is installed and owns this station.
         if (TryEnsureMapBuilder(out _) && _visit != null && _visit(station, ReadModule) &&
             (tiles.Count > 0 || flights.Count > 0))
@@ -98,12 +110,10 @@ internal sealed partial class StationAutoNav
 
         // Discover all interior passage gates on this station (excluding dock collar and airlock doors).
         Gate? dockDoor = station.Docker != null ? station.Docker.Door : null;
-        IReadOnlyList<Gate> allGates = NavProbe.Gates;
-        for (int i = 0; i < allGates.Count; i++)
+        for (int i = 0; i < stationGates.Count; i++)
         {
-            Gate gate = allGates[i];
+            Gate gate = stationGates[i];
             if (gate == null || gate == dockDoor || NpcDoors.IsAirlockGate(gate)) continue;
-            if (!IsGateOnStation(gate, station)) continue;
             if (!NavProbe.IsPassageGate(gate)) continue;
             Transform frame = gate.transform;
             if (linkedDoors.TryAdd(gate, frame))

@@ -118,6 +118,8 @@ internal sealed partial class StationAutoNav
         tempCrossedGates.Clear();
         roomColliders.Clear();
         seenGates.Clear();
+        stationGates.Clear();
+        scanGates.Clear();
         stationAirlockGates.Clear();
         colliderFlagsCache.Clear();
         scanAirlocks.Clear();
@@ -391,18 +393,16 @@ internal sealed partial class StationAutoNav
             AddGateEntry(snap, st, gate, frame, linked: true);
         }
 
-        // Include station-local gates discovered by NavProbe (dock collar, EVA airlocks, unlinked doors).
-        IReadOnlyList<Gate> allGates = NavProbe.Gates;
-        for (int i = 0; i < allGates.Count; i++)
+        // Include the dock collar, EVA airlocks, and any other unlinked station gates.
+        for (int i = 0; i < stationGates.Count; i++)
         {
-            Gate gate = allGates[i];
+            Gate gate = stationGates[i];
             if (gate == null || !seenGates.Add(gate)) continue;
             if (station.Docker != null && station.Docker.Door == gate)
             {
                 AddGateEntry(snap, st, gate, gate.transform, linked: true);
                 continue;
             }
-            if (!IsGateOnStation(gate, station)) continue;
             AddGateEntry(snap, st, gate, gate.transform, linked: false);
         }
     }
@@ -425,14 +425,6 @@ internal sealed partial class StationAutoNav
         stationAirlockGates.Contains(gate) ||
         gate.GetComponentInParent<Airlock>(true) != null ||
         NpcDoors.IsAirlockGate(gate);
-
-    private static bool IsGateOnStation(Gate gate, SpaceStation station)
-    {
-        if (gate.transform.IsChildOf(station.transform)) return true;
-        GameObject? content = station.contentParent;
-        if (content != null && gate.transform.IsChildOf(content.transform)) return true;
-        return false;
-    }
 
     private void AddGateEntry(Snapshot snap, Transform st, Gate gate, Transform frame, bool linked)
     {

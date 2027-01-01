@@ -113,9 +113,10 @@ route. In inspect mode, dark red marks unreachable nodes and rejected crossings.
    isolated interior flat tile node tries alternate offsets in its tile to recover reachable corners
    around furniture. Modules and discovered scene geometry use a stable deterministic order.
 2. **Explicit approaches.** Ramps try the adjacent on-grid landing first, then nearer and lateral
-   fallbacks. Each linked interior door has a pair of threshold approaches. Neighboring tiles
-   connect to the approach on their side, and the crossing between the two approaches carries the
-   gate permission.
+   fallbacks. A station build discovers gates in the station and its content hierarchy as it
+   samples the geometry ([station-gates-come-from-the-build](invariants.md#station-gates-come-from-the-build)).
+   Each linked interior door has a pair of threshold approaches. Neighboring tiles connect to the
+   approach on their side, and the crossing between the two approaches carries the gate permission.
 3. **Room streaming.** The clearance probe evaluates box, sphere, and capsule colliders under
    `ContentParent` analytically and creates temporary probe copies only for inactive `MeshCollider`s.
    It uses the same shapes when rooms are loaded or culled, so room streaming updates live status in

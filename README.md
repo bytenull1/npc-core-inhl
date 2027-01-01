@@ -25,6 +25,8 @@ NPC.Core adds no NPC by itself. Install it for a mod that needs it, such as
 
 ## Installation
 
+For the built-in loader, see the [native prototype instructions](NativePrototype/README.md). If BepInEx reports missing runtime members on v0.9.1.1, see the [Unity DLL override instructions](https://github.com/bytenull1/map-builder-inhl/blob/exp/custom-loader/docs/compatibility-0.9.1.1.md).
+
 You can install NPC.Core via a mod manager (such as Thunderstore Mod Manager or r2modman), which installs `BepInExPack` and `INHL_EntrypointPatcher` automatically, or manually:
 
 1. Extract the matching [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/) archive into the game folder:

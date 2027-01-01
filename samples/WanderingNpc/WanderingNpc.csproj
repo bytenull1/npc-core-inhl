@@ -17,6 +17,7 @@
   <Import Project="../../GameReferencePaths.props" />
 
   <ItemGroup>
+    <Compile Remove="Native/**/*.cs" />
     <!-- Built against the core next to it, never shipped with it: docs/invariants.md#one-core-instance.
          A mod in its own repository references lib\NPC.Core.dll instead (docs/api.md#1-depending-on-npccore). -->
     <ProjectReference Include="..\..\NPC.Core\NPC.Core.csproj">
